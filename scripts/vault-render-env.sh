@@ -26,6 +26,13 @@ if [ -z "${BAO_TOKEN:-}" ]; then
 fi
 command -v jq >/dev/null || die "jq est requis."
 
+# Le jeton de Deploy est périodique : 32 jours sans renouvellement et il expire
+# (celui du 2026-10-12 l'a fait, et Deploy a lu un 403). Chaque passage le
+# renouvelle donc. Un jeton sans bail (root) refuse : la lecture seule tranche.
+printf 'header = "X-Vault-Token: %s"\n' "$BAO_TOKEN" \
+  | curl -fsS -m 10 --cacert "$CA" -K - -X POST -o /dev/null "$VAULT_URL/v1/auth/token/renew-self" \
+  || echo "vault-render-env.sh: jeton non renouvelé (pas de bail ?) — lecture quand même." >&2
+
 # Le jeton passe par un fichier de config curl lu sur stdin, jamais par argv.
 secret="$(printf 'header = "X-Vault-Token: %s"\n' "$BAO_TOKEN" \
   | curl -fsS -m 10 --cacert "$CA" -K - "$VAULT_URL/v1/infra/data/env" \

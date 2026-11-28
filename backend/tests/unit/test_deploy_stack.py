@@ -693,3 +693,73 @@ def test_up_switches_portainer_polling_off(tmp_path: Path) -> None:
 
     assert done.returncode == 0, done.stderr
     assert bodies and all("AutoUpdate" not in body for body in bodies)
+
+
+VAULT_SCRIPT = REPO_ROOT / "scripts" / "vault-render-env.sh"
+THE_BAO_TOKEN = "s.BAO_SECRET_0123"
+
+
+def _render_env(
+    tmp_path: Path, *, renew_ok: bool = True
+) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
+    """Run vault-render-env.sh as the Deploy job does: BAO_TOKEN in the environment, a fake curl."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "curl").write_text(
+        '#!/bin/sh\necho "$*" >>"$CALLS"\ncat >/dev/null\n'
+        'case "$*" in\n'
+        '*"/v1/auth/token/renew-self"*) [ -n "$RENEW_FAILS" ] && exit 22\n'
+        "  echo '{\"auth\":{}}';;\n"
+        '*"/v1/infra/data/env"*)'
+        ' echo \'{"data":{"data":{"EA_DB_PASSWORD":"pw","EA_S3_SECRET_KEY":"s3"}}}\';;\n'
+        "*) exit 22;;\nesac\n"
+    )
+    (bin_dir / "curl").chmod(0o755)
+    ca = tmp_path / "ca.crt"
+    ca.write_text("x")
+    out = tmp_path / "ea.env"
+    out.write_text("EA_S3_ACCESS_KEY=ea\n")
+    done = subprocess.run(
+        ["bash", str(VAULT_SCRIPT)],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "CALLS": str(tmp_path / "calls"),
+            "BAO_TOKEN": THE_BAO_TOKEN,
+            # Never this machine's Infra and its .openbao.env.
+            "INFRA_DIR": str(tmp_path / "infra"),
+            "VAULT_URL": "https://vault.example.test",
+            "VAULT_CA_CERT": str(ca),
+            "EA_STACK_ENV": str(out),
+            "RENEW_FAILS": "" if renew_ok else "1",
+        },
+    )
+    calls_file = tmp_path / "calls"
+    calls = calls_file.read_text().splitlines() if calls_file.exists() else []
+    return done, calls, out.read_text()
+
+
+@needs_tools
+def test_the_deploy_renews_its_periodic_vault_token_before_reading(tmp_path: Path) -> None:
+    """A periodic token left 32 days unrenewed expires: EA's did, and Deploy read a 403."""
+    done, calls, rendered = _render_env(tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    renew = [i for i, c in enumerate(calls) if "/v1/auth/token/renew-self" in c]
+    read = [i for i, c in enumerate(calls) if "/v1/infra/data/env" in c]
+    assert renew and read and renew[0] < read[0]
+    assert "-X POST" in calls[renew[0]]
+    assert THE_BAO_TOKEN not in "".join(calls) + done.stdout + done.stderr
+    assert "EA_POSTGRES_PASSWORD=pw" in rendered and "EA_S3_ACCESS_KEY=ea" in rendered
+
+
+@needs_tools
+def test_a_token_that_cannot_be_renewed_still_reads_and_says_so(tmp_path: Path) -> None:
+    """A root token has no lease to renew; only the read decides whether the deploy goes on."""
+    done, _, rendered = _render_env(tmp_path, renew_ok=False)
+
+    assert done.returncode == 0, done.stderr
+    assert "renouvel" in done.stderr
+    assert "EA_S3_SECRET_KEY=s3" in rendered

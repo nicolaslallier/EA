@@ -6617,10 +6617,12 @@
         "operationId": "read_aggregate_analytics_aggregate_get",
         "parameters": [
           {
+            "description": "`element_type`, `layer`, or `property:<key>` for an attribute of the element.",
             "in": "query",
             "name": "by",
             "required": true,
             "schema": {
+              "description": "`element_type`, `layer`, or `property:<key>` for an attribute of the element.",
               "pattern": "^(element_type|layer|package|property:[A-Za-z][A-Za-z0-9_]{0,62})$",
               "title": "By",
               "type": "string"
@@ -6749,20 +6751,24 @@
         "operationId": "read_heatmap_analytics_heatmap_get",
         "parameters": [
           {
+            "description": "`element_type`, `layer`, or `property:<key>` for an attribute of the element.",
             "in": "query",
             "name": "rows",
             "required": true,
             "schema": {
+              "description": "`element_type`, `layer`, or `property:<key>` for an attribute of the element.",
               "pattern": "^(element_type|layer|package|property:[A-Za-z][A-Za-z0-9_]{0,62})$",
               "title": "Rows",
               "type": "string"
             }
           },
           {
+            "description": "`element_type`, `layer`, or `property:<key>` for an attribute of the element.",
             "in": "query",
             "name": "cols",
             "required": true,
             "schema": {
+              "description": "`element_type`, `layer`, or `property:<key>` for an attribute of the element.",
               "pattern": "^(element_type|layer|package|property:[A-Za-z][A-Za-z0-9_]{0,62})$",
               "title": "Cols",
               "type": "string"
@@ -15531,11 +15537,13 @@
             }
           },
           {
+            "description": "Where the previous page stopped.",
             "in": "query",
             "name": "cursor",
             "required": false,
             "schema": {
               "default": 0,
+              "description": "Where the previous page stopped.",
               "minimum": 0,
               "title": "Cursor",
               "type": "integer"
@@ -16678,10 +16686,12 @@
         "operationId": "render_report_reports_render_get",
         "parameters": [
           {
+            "description": "A template id from GET /report-templates.",
             "in": "query",
             "name": "template",
             "required": true,
             "schema": {
+              "description": "A template id from GET /report-templates.",
               "maxLength": 64,
               "minLength": 1,
               "pattern": "^[a-z0-9][a-z0-9-]*$",
