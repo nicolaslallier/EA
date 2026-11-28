@@ -4737,6 +4737,7 @@ export interface operations {
     read_aggregate_analytics_aggregate_get: {
         parameters: {
             query: {
+                /** @description `element_type`, `layer`, or `property:<key>` for an attribute of the element. */
                 by: string;
                 metric?: components["schemas"]["Metric"];
                 property?: string | null;
@@ -4790,7 +4791,9 @@ export interface operations {
     read_heatmap_analytics_heatmap_get: {
         parameters: {
             query: {
+                /** @description `element_type`, `layer`, or `property:<key>` for an attribute of the element. */
                 rows: string;
+                /** @description `element_type`, `layer`, or `property:<key>` for an attribute of the element. */
                 cols: string;
                 metric?: components["schemas"]["Metric"];
                 property?: string | null;
@@ -10882,6 +10885,7 @@ export interface operations {
                 severity?: components["schemas"]["Severity"] | null;
                 code?: components["schemas"]["RuleCode"] | null;
                 limit?: number;
+                /** @description Where the previous page stopped. */
                 cursor?: number;
                 package_id?: string | null;
                 query_id?: string | null;
@@ -11669,6 +11673,7 @@ export interface operations {
     render_report_reports_render_get: {
         parameters: {
             query: {
+                /** @description A template id from GET /report-templates. */
                 template: string;
                 subject_kind: "package" | "diagram" | "query";
                 subject_id: string;
