@@ -2,7 +2,7 @@
 # statiques par la stack Portainer deploy/ea.stack.yml, derrière le NGINX de
 # l'Infra. Voir docs/adr/0027, 0079.
 
-FROM node:26.13-alpine@sha256:c6ad9e9c1d80f6eb607c26b4b0a132ff7a2344fad1c78ea3baa2a7d4c8de6d94 AS build
+FROM node:26.13-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -22,7 +22,7 @@ ENV VITE_AUTH_AUTHORITY=$VITE_AUTH_AUTHORITY
 ENV VITE_AUTH_CLIENT_ID=$VITE_AUTH_CLIENT_ID
 RUN npm run build
 
-FROM nginx:1.31.8-alpine@sha256:785835ea65db4bba6f021acc0f3be91b0fef76a53fe41f8588c6698d2aed0606
+FROM nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
