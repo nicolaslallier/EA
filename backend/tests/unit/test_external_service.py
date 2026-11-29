@@ -512,6 +512,24 @@ class TestRefreshing:
         )
         assert await external_references.get(gone.id) is not None  # never deleted automatically
 
+    async def test_an_object_that_is_gone_is_stale_and_keeps_its_last_confirmation(
+        self,
+        external_service: ExternalReferenceService,
+        external_references: InMemoryExternalReferences,
+        service: ArchitectureService,
+    ) -> None:
+        """docs/adr/0093: `synced_at` is when the provider last confirmed the object."""
+        element = await an_element(service)
+        gone = await cite(external_references, element, 404, age_minutes=5)
+
+        view = await external_service.refresh(gone.id)
+
+        assert view.stale is True
+        assert view.reference.synced_at == gone.synced_at
+        assert view.reference.status is ExternalStatus.UNKNOWN
+        listed = await external_service.list_for_element(element)
+        assert [item.reference.status for item in listed] == [ExternalStatus.UNKNOWN]
+
     async def test_a_target_removed_from_the_configuration_is_unavailable_not_an_error(
         self,
         external_references: InMemoryExternalReferences,
@@ -1109,3 +1127,115 @@ def a_version_of(package_id: UUID) -> PackageVersion:
         published_by="approver",
         published_at=FIXED_NOW,
     )
+
+
+REPOSITORY = ExternalKind.GITHUB_REPOSITORY
+
+
+class TestRepositories:
+    """docs/adr/0093: a repository is cited by `owner/repo`, through a target of its kind."""
+
+    @pytest.fixture
+    def repositories(self) -> FakeExternalSystem:
+        system = FakeExternalSystem("github", kind=REPOSITORY, writable=False)
+        system.snapshots = {
+            "nicolaslallier/ea": ExternalSnapshot("nicolaslallier/EA", ExternalStatus.OPEN),
+            "nicolaslallier/old": ExternalSnapshot("nicolaslallier/old", ExternalStatus.CLOSED),
+        }
+        return system
+
+    @pytest.fixture
+    def references(
+        self,
+        external_references: InMemoryExternalReferences,
+        service: ArchitectureService,
+        repositories: FakeExternalSystem,
+        external_system: FakeExternalSystem,
+    ) -> ExternalReferenceService:
+        return ExternalReferenceService(
+            external_references,
+            service,
+            {"github": repositories, "main": external_system},
+            clock=lambda: FIXED_NOW,
+        )
+
+    async def test_a_repository_is_linked_lowercase_with_its_canonical_address(
+        self,
+        references: ExternalReferenceService,
+        repositories: FakeExternalSystem,
+        service: ArchitectureService,
+    ) -> None:
+        element = await an_element(service)
+
+        view = await references.link(element, kind=REPOSITORY, reference="NicolasLallier/EA")
+
+        reference = view.reference
+        assert (reference.kind, reference.target, reference.external_id, reference.url) == (
+            REPOSITORY,
+            "github",
+            "nicolaslallier/ea",
+            "https://github.test/nicolaslallier/ea",
+        )
+        assert (reference.title, reference.status) == ("nicolaslallier/EA", ExternalStatus.OPEN)
+        assert repositories.calls == ["nicolaslallier/ea"]
+
+    async def test_an_archived_repository_is_closed(
+        self, references: ExternalReferenceService, service: ArchitectureService
+    ) -> None:
+        element = await an_element(service)
+
+        view = await references.link(element, kind=REPOSITORY, reference="nicolaslallier/old")
+
+        assert view.reference.status is ExternalStatus.CLOSED
+
+    async def test_an_issue_is_not_a_repository_and_nothing_is_asked(
+        self,
+        references: ExternalReferenceService,
+        repositories: FakeExternalSystem,
+        service: ArchitectureService,
+    ) -> None:
+        element = await an_element(service)
+
+        with pytest.raises(InvalidExternalReferenceError):
+            await references.link(element, kind=REPOSITORY, reference="nicolaslallier/ea#12")
+
+        assert repositories.calls == []
+
+    async def test_an_issue_target_does_not_serve_repositories(
+        self, external_service: ExternalReferenceService, service: ArchitectureService
+    ) -> None:
+        element = await an_element(service)
+
+        with pytest.raises(UnknownExternalTargetError):
+            await external_service.link(
+                element, kind=REPOSITORY, target="main", reference="acme/billing"
+            )
+
+    async def test_a_repository_cited_twice_is_a_duplicate(
+        self, references: ExternalReferenceService, service: ArchitectureService
+    ) -> None:
+        element = await an_element(service)
+        await references.link(element, kind=REPOSITORY, reference="nicolaslallier/ea")
+
+        with pytest.raises(DuplicateExternalReferenceError):
+            await references.link(element, kind=REPOSITORY, reference="NicolasLallier/EA")
+
+    async def test_a_repository_never_opens_a_ticket(
+        self,
+        references: ExternalReferenceService,
+        repositories: FakeExternalSystem,
+        service: ArchitectureService,
+    ) -> None:
+        element = await an_element(service)
+
+        with pytest.raises(UnknownExternalTargetError):
+            await references.open_issue(
+                element,
+                target="github",
+                scope="nicolaslallier/ea",
+                title="t",
+                body="",
+                dry_run=True,
+            )
+
+        assert repositories.create_attempts == 0

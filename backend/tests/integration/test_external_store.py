@@ -179,6 +179,41 @@ async def test_a_snapshot_updates_the_cache_and_a_no_change_writes_no_event(
     assert count == 1
 
 
+async def test_a_repository_that_is_gone_keeps_the_day_it_was_last_confirmed(
+    engine_at_head: AsyncEngine,
+) -> None:
+    """docs/adr/0093: `confirmed=False` changes the state and the attempt, never `synced_at`."""
+    store, element_id, _ = await make(engine_at_head)
+    row = await store.add(
+        reference(
+            element_id,
+            kind=ExternalKind.GITHUB_REPOSITORY,
+            target="github",
+            external_id="nicolaslallier/ea",
+            url="https://github.com/nicolaslallier/ea",
+            snapshot=ExternalSnapshot.of("nicolaslallier/EA", ExternalStatus.OPEN),
+            now=NOW - timedelta(days=3),
+        ),
+        audit=(),
+    )
+    gone = ExternalSnapshot.of(row.title, ExternalStatus.UNKNOWN)
+
+    updated = await store.update_snapshot(
+        row.id, gone, now=NOW, audit=lambda before: (), confirmed=False
+    )
+
+    assert updated is not None
+    assert (updated.kind, updated.status, updated.synced_at) == (
+        ExternalKind.GITHUB_REPOSITORY,
+        ExternalStatus.UNKNOWN,
+        NOW - timedelta(days=3),
+    )
+    assert await store.get(row.id) == updated
+    # tried just now: it goes to the back of the stale queue, it does not leave it
+    stale = await store.list_stale(before=NOW - timedelta(hours=24), limit=10, targets={"github"})
+    assert [r.id for r in stale] == [row.id]
+
+
 async def test_the_stale_ones_come_oldest_first_and_only_of_a_resolved_kind(
     engine_at_head: AsyncEngine,
 ) -> None:

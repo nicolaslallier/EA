@@ -2555,7 +2555,8 @@ StaleLimit = Annotated[int, Field(ge=1, le=MAX_STALE_PAGE)]
 class ExternalReferenceCreate(_Input):
     kind: ExternalKind = Field(description="`url` is a link shown as written and never called.")
     reference: ExternalReferenceText = Field(
-        description="An identifier (`owner/repo#12`, `PROJ-1`, a page number, `INC0012345`) or "
+        description="An identifier (`owner/repo#12` for an issue, `owner/repo` for a "
+        "`github_repository`, `PROJ-1`, a page number, `INC0012345`) or "
         "the address of that object on the target's site. The server never calls an address "
         "you give: it asks the named target, which the deployment configured."
     )

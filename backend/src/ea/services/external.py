@@ -266,7 +266,8 @@ class ExternalReferenceService:
         """Ask the provider again. If it cannot be asked the line is returned as it was, stale.
 
         A provider that says the object is gone (or no longer in scope) sets its state to
-        `unknown` and keeps the title: a reference is never deleted by a refresh.
+        `unknown`, keeps the title and the date it was last confirmed, and the line is answered
+        stale (docs/adr/0093): a reference is never deleted by a refresh.
         """
         require_editor()
         row = await self._repository.get(reference_id)
@@ -285,10 +286,12 @@ class ExternalReferenceService:
             )
             await self._note_attempt(row)  # else it heads the stale queue forever
             return ExternalView(reference=row, stale=True)
+        confirmed = True
         try:
             snapshot = await self._ask(system, row.external_id)
         except ExternalRefusedError:
             snapshot = ExternalSnapshot(row.title, ExternalStatus.UNKNOWN)
+            confirmed = False
         except ExternalUnavailableError:
             await self._note_attempt(row)
             return ExternalView(reference=row, stale=True)
@@ -301,19 +304,23 @@ class ExternalReferenceService:
                     AuditAction.EXTERNAL_REFERENCE_REFRESHED,
                     entity_id=before.id,
                     before=external_reference_view(before),
-                    after=external_reference_view(before.with_snapshot(snapshot, now=self._now())),
+                    after=external_reference_view(
+                        before.with_snapshot(snapshot, now=self._now(), confirmed=confirmed)
+                    ),
                 ),
             )
 
         try:
             updated = await self._repository.update_snapshot(
-                row.id, snapshot, now=self._now(), audit=refreshed
+                row.id, snapshot, now=self._now(), audit=refreshed, confirmed=confirmed
             )
         except ElementLockedError:
             await self._note_attempt(row)  # frozen by review: back of the queue, not the front
             raise
         if updated is None:
             raise _not_found(row.id)
+        if not confirmed:
+            return ExternalView(reference=updated, stale=True)
         return self._view(updated)
 
     async def _note_attempt(self, row: ExternalReference) -> None:

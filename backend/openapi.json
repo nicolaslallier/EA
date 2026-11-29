@@ -4612,6 +4612,7 @@
         "enum": [
           "url",
           "github_issue",
+          "github_repository",
           "jira_issue",
           "confluence_page",
           "servicenow_ticket"
@@ -4627,7 +4628,7 @@
             "description": "`url` is a link shown as written and never called."
           },
           "reference": {
-            "description": "An identifier (`owner/repo#12`, `PROJ-1`, a page number, `INC0012345`) or the address of that object on the target's site. The server never calls an address you give: it asks the named target, which the deployment configured.",
+            "description": "An identifier (`owner/repo#12` for an issue, `owner/repo` for a `github_repository`, `PROJ-1`, a page number, `INC0012345`) or the address of that object on the target's site. The server never calls an address you give: it asks the named target, which the deployment configured.",
             "maxLength": 2048,
             "minLength": 1,
             "title": "Reference",

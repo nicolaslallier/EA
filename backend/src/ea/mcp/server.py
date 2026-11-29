@@ -1567,7 +1567,10 @@ def build_mcp_server(
         reference: Annotated[
             ExternalReferenceBounds,
             Field(
-                description="An identifier (`owner/repo#12`, `PROJ-1`, a page number, `INC...`)."
+                description=(
+                    "An identifier (`owner/repo#12`, `owner/repo` for `github_repository`, "
+                    "`PROJ-1`, a page number, `INC...`)."
+                )
             ),
         ],
         target: Annotated[
@@ -1579,7 +1582,10 @@ def build_mcp_server(
 
         It writes (a link on the element) and it reads from a third party. An address you
         give is only read to find the identifier, never called; if the provider cannot be
-        asked, nothing is stored. Use it to point a decision or an application at its ticket.
+        asked, nothing is stored. Use it to point a decision or an application at its ticket,
+        or an application component at its code: `kind="github_repository"` with
+        `reference="owner/repo"` cites a whole repository, read-only, `open` while active and
+        `closed` once archived.
         """
         view = await get_external().link(element_id, kind=kind, reference=reference, target=target)
         return ExternalReferenceAgentRead.of(view)

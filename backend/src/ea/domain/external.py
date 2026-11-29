@@ -59,6 +59,8 @@ class ExternalKind(StrEnum):
 
     URL = "url"
     GITHUB_ISSUE = "github_issue"
+    #: A whole repository, `owner/repo`: open while active, closed once archived (docs/adr/0093).
+    GITHUB_REPOSITORY = "github_repository"
     JIRA_ISSUE = "jira_issue"
     CONFLUENCE_PAGE = "confluence_page"
     SERVICENOW_TICKET = "servicenow_ticket"
@@ -73,18 +75,28 @@ class ExternalStatus(StrEnum):
 #: The kinds whose provider can open a ticket from here (the others are read-only).
 WRITABLE_KINDS: Final = frozenset({ExternalKind.GITHUB_ISSUE})
 
+#: The kinds GitHub serves: one API, one way to present a token.
+GITHUB_KINDS: Final = frozenset({ExternalKind.GITHUB_ISSUE, ExternalKind.GITHUB_REPOSITORY})
+
 #: The kinds a connector resolves. `url` is a link that is shown, never called.
 RESOLVED_KINDS: Final = frozenset(ExternalKind) - {ExternalKind.URL}
 
 #: `owner/repo`, lowercase — GitHub treats names case-insensitively, so the canonical form is
 #: what makes the uniqueness constraint mean something.
-GITHUB_REPO_PATTERN: Final = r"[a-z0-9](?:[a-z0-9-]{0,38})/[a-z0-9._-]{1,100}"
+GITHUB_OWNER_PATTERN: Final = r"[a-z0-9](?:[a-z0-9-]{0,38})"
+GITHUB_REPO_PATTERN: Final = rf"{GITHUB_OWNER_PATTERN}/[a-z0-9._-]{{1,100}}"
 JIRA_PROJECT_PATTERN: Final = r"[A-Z][A-Z0-9_]{1,9}"
 _NUMBER: Final = r"[1-9][0-9]{0,8}"
 _GITHUB_SHORT: Final = re.compile(rf"(?P<repo>{GITHUB_REPO_PATTERN})#(?P<number>{_NUMBER})")
 _GITHUB_PATH: Final = re.compile(
     rf"/(?P<repo>{GITHUB_REPO_PATTERN})/issues/(?P<number>{_NUMBER})/?"
 )
+_GITHUB_REPO: Final = re.compile(GITHUB_REPO_PATTERN)
+#: The suffix of a clone address: `owner/repo.git` is the repository `owner/repo`.
+_CLONE_SUFFIX: Final = ".git"
+_GITHUB_REPO_PATH: Final = re.compile(rf"/(?P<repo>{GITHUB_REPO_PATTERN})/?")
+#: `owner/` in an allow-list: every repository of that owner, and nothing else (docs/adr/0093).
+_GITHUB_OWNER_ENTRY: Final = re.compile(rf"{GITHUB_OWNER_PATTERN}/")
 _JIRA_KEY: Final = re.compile(rf"(?P<project>{JIRA_PROJECT_PATTERN})-(?P<number>{_NUMBER})")
 _JIRA_PATH: Final = re.compile(rf"/browse/(?P<key>{JIRA_PROJECT_PATTERN}-{_NUMBER})/?")
 _CONFLUENCE_ID: Final = re.compile(r"[1-9][0-9]{0,15}")
@@ -104,6 +116,9 @@ _HELP: Final = {
     ExternalKind.GITHUB_ISSUE: (
         "a GitHub issue is written owner/repo#123, or as the address of that issue "
         "on the configured GitHub"
+    ),
+    ExternalKind.GITHUB_REPOSITORY: (
+        "a GitHub repository is written owner/repo, or as its address on the configured GitHub"
     ),
     ExternalKind.JIRA_ISSUE: "a Jira issue is written PROJ-123, or as its /browse/ address",
     ExternalKind.CONFLUENCE_PAGE: (
@@ -172,6 +187,44 @@ def _parse_github(raw: str, web_base: str) -> ParsedReference:
         raise _refused(kind)
     repo, number = match["repo"], match["number"]
     return ParsedReference(f"{repo}#{number}", f"{web_base.rstrip('/')}/{repo}/issues/{number}")
+
+
+def _is_canonical_repo(repo: str) -> bool:
+    """`owner/repo` as stored: the pattern, no `.`/`..`, and never the `.git` of a clone address."""
+    return (
+        _GITHUB_REPO.fullmatch(repo) is not None
+        and _repo_is_sane(repo)
+        and not repo.endswith(_CLONE_SUFFIX)
+    )
+
+
+def split_github_repo(external_id: str) -> str:
+    """A canonical `owner/repo`, checked again on every read, like `split_github_id`."""
+    if not _is_canonical_repo(external_id):
+        raise _refused(ExternalKind.GITHUB_REPOSITORY)
+    return external_id
+
+
+def _parse_github_repo(raw: str, web_base: str) -> ParsedReference:
+    """`owner/repo` or its address; the clone address's `.git` is dropped (docs/adr/0093).
+
+    An address with a query or a fragment (`#12`, `?tab=readme`) is refused: it points at
+    something *in* the repository, and `_path_on` would otherwise read past it in silence.
+    """
+    text = raw.strip()
+    repo: str | None
+    if "://" in text:
+        decorated = "?" in text or "#" in text  # a query or a fragment, even an empty one
+        path = None if decorated else _path_on(text, web_base)
+        match = _GITHUB_REPO_PATH.fullmatch(path.lower()) if path is not None else None
+        repo = match["repo"] if match else None
+    else:
+        repo = text.lower()
+    if repo is not None and repo.endswith(_CLONE_SUFFIX):
+        repo = repo.removesuffix(_CLONE_SUFFIX)
+    if repo is None or not _is_canonical_repo(repo):
+        raise _refused(ExternalKind.GITHUB_REPOSITORY)
+    return ParsedReference(repo, f"{web_base.rstrip('/')}/{repo}")
 
 
 def split_jira_key(external_id: str) -> tuple[str, int]:
@@ -287,6 +340,7 @@ def parse_reference(kind: ExternalKind, raw: str, *, web_base: str | None) -> Pa
         raise _refused(kind)
     parsers = {
         ExternalKind.GITHUB_ISSUE: _parse_github,
+        ExternalKind.GITHUB_REPOSITORY: _parse_github_repo,
         ExternalKind.JIRA_ISSUE: _parse_jira,
         ExternalKind.CONFLUENCE_PAGE: _parse_confluence,
         ExternalKind.SERVICENOW_TICKET: _parse_servicenow,
@@ -301,12 +355,32 @@ def scope_of(kind: ExternalKind, external_id: str) -> str:
     """
     if kind is ExternalKind.GITHUB_ISSUE:
         return split_github_id(external_id)[0]
+    if kind is ExternalKind.GITHUB_REPOSITORY:
+        return split_github_repo(external_id)
     if kind is ExternalKind.JIRA_ISSUE:
         return split_jira_key(external_id)[0]
     if kind is ExternalKind.SERVICENOW_TICKET:
         servicenow_table(external_id)
         return external_id[:3] if external_id[:3] in SERVICENOW_TABLES else external_id[:4]
     return ""
+
+
+def is_owner_entry(kind: ExternalKind, entry: str) -> bool:
+    """`owner/` — an allow entry naming every repository of one owner; repositories only."""
+    return kind is ExternalKind.GITHUB_REPOSITORY and bool(_GITHUB_OWNER_ENTRY.fullmatch(entry))
+
+
+def scope_allowed(kind: ExternalKind, allow: frozenset[str], scope: str) -> bool:
+    """Whether an allow-list names `scope`: exactly, or — for a repository — by its owner.
+
+    The owner entry is an exact prefix ending at the `/`, never a glob: `acme/` covers
+    `acme/billing` and neither `acme2/billing` nor anything outside the owner.
+    """
+    if kind is not ExternalKind.GITHUB_REPOSITORY:
+        return scope in allow
+    if _GITHUB_REPO.fullmatch(scope) is None:
+        return False
+    return scope in allow or f"{scope.split('/', 1)[0]}/" in allow
 
 
 def clean_title(raw: str) -> str:
@@ -384,8 +458,13 @@ class ExternalReference:
             created_at=now,
         )
 
-    def with_snapshot(self, snapshot: ExternalSnapshot, *, now: datetime) -> ExternalReference:
-        return replace(self, title=snapshot.title, status=snapshot.status, synced_at=now)
+    def with_snapshot(
+        self, snapshot: ExternalSnapshot, *, now: datetime, confirmed: bool = True
+    ) -> ExternalReference:
+        """The cache replaced. `synced_at` is when the provider last *confirmed* the object:
+        an answer that it is gone changes the state, not that date (docs/adr/0093)."""
+        synced_at = now if confirmed else self.synced_at
+        return replace(self, title=snapshot.title, status=snapshot.status, synced_at=synced_at)
 
     def is_stale(self, now: datetime) -> bool:
         if self.kind not in RESOLVED_KINDS:

@@ -8,7 +8,7 @@ affects: backend/src/ea/domain/external.py, backend/src/ea/domain/egress.py, bac
 # 73. Références externes — des cibles nommées, une seule porte de sortie, des écritures chez un tiers fermées par défaut
 
 Date : 2026-10-11
-Statut : Proposition — amendée par [`0076`](0076-references-externes-sous-revue.md) (revue, file de rafraîchissement)
+Statut : Proposition — amendée par [`0076`](0076-references-externes-sous-revue.md) (revue, file de rafraîchissement) et [`0093`](0093-reference-a-un-depot-github.md) (genre `github_repository`, `allow` par propriétaire, `synced_at` = dernière confirmation)
 
 ## Contexte
 

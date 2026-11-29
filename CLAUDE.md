@@ -475,7 +475,13 @@ extraction: an `ExtractionFailed` is never worth repeating verbatim.
 `EA_EXTERNAL_TARGETS` (JSON) declares the systems EA may call; `EA_EXTERNAL_TOKENS` (JSON) holds their
 tokens and is the only place a secret is written (`docs/adr/0073`). A caller names a target; the host,
 the scope (`allow`: repositories, projects, table prefixes, spaces) and the account are the
-deployment's. Four rules hold for anything that leaves the machine:
+deployment's. Besides tickets and pages, a reference may cite a whole **GitHub repository**
+(`kind=github_repository`, `reference=owner/repo`, lowercased, address `{web_url}/owner/repo`; read-only,
+never in `WRITABLE_KINDS`; `open` while active, `closed` once archived) — and only for that kind an
+`allow` entry may be `owner/`, every repository of that exact owner, never a glob (`scope_allowed`,
+`docs/adr/0093`). A refresh the provider answers « gone » sets `unknown`, keeps the title and **does not
+move `synced_at`**, the date of the last confirmation; that answer is `stale`. Four rules hold for
+anything that leaves the machine:
 
 **One door out: `repositories/external_http.py`.** https only; the name is resolved once and *every*
 address checked by `domain/egress.py` (loopback, link-local, metadata never; a private range only if

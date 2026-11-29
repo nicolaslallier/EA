@@ -12,9 +12,9 @@ import { useMe } from '../../lib/me'
 import type { ElementRead } from '../elements/useElementCatalogue'
 import {
   KIND_LABELS,
-  STATUS_LABELS,
   ago,
   safeHref,
+  statusLabel,
   useExternalReferences,
   type ExternalIssue,
   type ExternalKind,
@@ -173,7 +173,7 @@ function labelOf(kind: string): string {
           </td>
           <td>
             <span :class="['pill', `pill--${item.status}`]">{{
-              STATUS_LABELS[item.status] ?? item.status
+              statusLabel(item.kind, item.status)
             }}</span>
           </td>
           <td>{{ ago(item.synced_at) || '—' }}</td>

@@ -203,6 +203,7 @@ class PostgresExternalReferenceRepository:
         *,
         now: datetime,
         audit: AuditOf[ExternalReference],
+        confirmed: bool = True,
     ) -> ExternalReference | None:
         async with work(self._sessions) as session:
             known = await session.get(Row, reference_id)  # only to learn the element
@@ -217,7 +218,8 @@ class PostgresExternalReferenceRepository:
             events = events_for(audit, _to_reference(row))
             row.title = snapshot.title
             row.status = snapshot.status.value
-            row.synced_at = now
+            if confirmed:  # a gone object keeps the date it was last confirmed (ADR 0093)
+                row.synced_at = now
             row.attempted_at = now
             write_events(session, events)
             return _to_reference(row)
