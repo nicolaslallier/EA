@@ -16,6 +16,9 @@ INFRA_DIR="${INFRA_DIR:-$HOME/OpenCode/Infra}"
 VAULT_URL="${VAULT_URL:-https://vault.infra.famillelallier.net}"
 # variable de la stack EA <- clé du coffre
 MAP="EA_POSTGRES_PASSWORD=EA_DB_PASSWORD EA_S3_SECRET_KEY=EA_S3_SECRET_KEY"
+# Réglages facultatifs (docs/adr/0082) : rendus si le coffre les porte, sinon la
+# stack applique son défaut. Une valeur objet (JSON) s'écrit sur une ligne.
+OPTIONAL="EA_QUALITY_REQUIRED=EA_QUALITY_REQUIRED EA_APPROVAL_SEPARATION=EA_APPROVAL_SEPARATION"
 
 die() { echo "vault-render-env.sh: $*" >&2; exit 1; }
 CA="${VAULT_CA_CERT:-$INFRA_DIR/certs/infra-ca.crt}"
@@ -46,6 +49,15 @@ cp "$OUT" "$tmp"
 for pair in $MAP; do
   var="${pair%%=*}"; key="${pair#*=}"
   val="$(jq -er --arg k "$key" '.[$k]' <<<"$secret")" || die "clé $key absente de infra/env."
+  grep -v "^$var=" "$tmp" > "$tmpdir/env.n" || true
+  printf '%s=%s\n' "$var" "$val" >> "$tmpdir/env.n"; mv "$tmpdir/env.n" "$tmp"
+  echo "  $var <- infra/env:$key"
+done
+for pair in $OPTIONAL; do
+  var="${pair%%=*}"; key="${pair#*=}"
+  jq -e --arg k "$key" 'has($k)' <<<"$secret" >/dev/null || continue
+  val="$(jq -r --arg k "$key" '.[$k] | if type == "string" then . else tojson end' <<<"$secret")"
+  case "$val" in *$'\n'*) die "clé $key de infra/env sur plusieurs lignes.";; esac
   grep -v "^$var=" "$tmp" > "$tmpdir/env.n" || true
   printf '%s=%s\n' "$var" "$val" >> "$tmpdir/env.n"; mv "$tmpdir/env.n" "$tmp"
   echo "  $var <- infra/env:$key"

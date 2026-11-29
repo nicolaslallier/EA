@@ -18,7 +18,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ea.domain.errors import TooManyPackagesError
-from ea.domain.packages import MAX_PACKAGES
+from ea.domain.packages import MAX_PACKAGES, validate_package_name
 from ea.domain.togaf import (
     DEFAULT_ROOT_NAME,
     TOGAF_PROFILE_NAME,
@@ -59,6 +59,8 @@ class TogafService:
     async def bootstrap(self, *, root_name: str = DEFAULT_ROOT_NAME) -> TogafRepository:
         """Create what is missing of the skeleton under `root_name`, and of the TOGAF profile."""
         require_editor()
+        # Before `name_keys`: a NUL sent to PostgreSQL is a driver error, not a 422.
+        root_name = validate_package_name(root_name)
         async with self._architecture.transaction():
             summaries = await self._packages.list_packages()
             tree = {summary.package.id: summary.package for summary in summaries}

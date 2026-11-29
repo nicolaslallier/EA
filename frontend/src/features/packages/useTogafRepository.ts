@@ -15,14 +15,19 @@ export function useTogafRepository() {
   const error = ref('')
   const pending = ref(false)
 
-  /** Resolves either way: a refusal lands in `error`, for the screen to show. */
+  /**
+   * Resolves either way: a refusal lands in `error`, for the screen to show.
+   * A blank `rootName` is not sent, so the server's default name applies — the SPA keeps no copy.
+   */
   async function create(rootName: string): Promise<TogafRepositoryRead | null> {
     pending.value = true
     error.value = ''
     result.value = null
     try {
       result.value = unwrap(
-        await api.POST('/togaf/repository', { body: { root_name: rootName } }),
+        await api.POST('/togaf/repository', {
+          body: rootName.trim() ? { root_name: rootName } : {},
+        }),
       )
     } catch (caught) {
       error.value = messageOf(caught)

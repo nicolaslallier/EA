@@ -25,8 +25,6 @@ const { canWrite } = useMe()
 
 type Mode = 'create' | 'rename' | 'move' | 'delete' | 'togaf'
 
-/** The default root of the TOGAF repository; the API holds the same default. */
-const TOGAF_ROOT = 'Architecture Repository'
 const togaf = useTogafRepository()
 
 const mode = ref<Mode | null>(null)
@@ -91,7 +89,8 @@ function open(next: Mode): void {
   failure.value = ''
   mode.value = next
   togaf.result.value = null
-  name.value = next === 'rename' ? (current.value?.name ?? '') : next === 'togaf' ? TOGAF_ROOT : ''
+  // The TOGAF root starts empty: left so, the server applies its own default name.
+  name.value = next === 'rename' ? (current.value?.name ?? '') : ''
   // "Déplacer" starts on the current parent; "Supprimer" starts on "refuse if not empty".
   target.value = next === 'move' ? (current.value?.parent_id ?? ROOT) : ''
 }
@@ -163,7 +162,8 @@ async function submit(): Promise<void> {
         <input id="togaf-root" v-model="name" maxlength="200" autocomplete="off" />
         <small>
           Les huit composants de l'Architecture Repository (TOGAF 10) sous un paquet racine, et le
-          profil « TOGAF ». Ce qui existe déjà est laissé tel quel.
+          profil « TOGAF ». Ce qui existe déjà est laissé tel quel. Laissé vide, le serveur donne
+          à la racine son nom par défaut.
         </small>
       </div>
 
