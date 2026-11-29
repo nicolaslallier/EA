@@ -8,13 +8,14 @@ left alone, and who may ask.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
 
 from ea.domain.archimate import ElementType
 from ea.domain.errors import NotAuthenticatedError, NotAuthorisedError, TooManyPackagesError
-from ea.domain.packages import MAX_PACKAGES, Package
+from ea.domain.packages import MAX_PACKAGES, Package, name_key
 from ea.domain.profiles import IconKey, StereotypeProperty
 from ea.domain.togaf import DEFAULT_ROOT_NAME, LANDSCAPE_LEVELS, TOGAF_PROFILE_NAME
 from ea.services.architecture import ArchitectureService
@@ -138,6 +139,24 @@ async def test_a_root_with_the_same_name_in_another_case_is_the_root(
     assert outcome.root_id == existing.package.id
     assert not outcome.packages[0].created
     assert outcome.packages[0].path == "ARCHITECTURE repository"
+
+
+async def test_a_root_name_holding_a_nul_is_refused_before_the_database_is_asked(
+    togaf: TogafService, packages: InMemoryPackages, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[Sequence[str]] = []
+
+    async def fold_names(names: Sequence[str]) -> list[str]:
+        asked.append(names)  # PostgreSQL would fail on the NUL, as a driver error
+        return [name_key(name) for name in names]
+
+    monkeypatch.setattr(packages, "fold_names", fold_names)
+
+    with pytest.raises(ValueError, match="NUL"):
+        await togaf.bootstrap(root_name="a\x00b")
+
+    assert asked == []
+    assert packages.packages == {}
 
 
 async def test_a_reader_is_refused(togaf: TogafService, packages: InMemoryPackages) -> None:

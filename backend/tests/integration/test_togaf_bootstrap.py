@@ -94,3 +94,12 @@ async def test_replaying_against_the_database_creates_nothing(stores: Stores) ->
     assert await stores.count("SELECT count(*) FROM profile_stereotypes") == 2
     assert await stores.count("SELECT count(*) FROM audit_events") == events
     assert await stores.count("SELECT count(*) FROM profiles WHERE name = 'TOGAF'") == 1
+
+
+async def test_a_root_name_holding_a_nul_is_a_value_error_not_a_driver_error(
+    stores: Stores,
+) -> None:
+    with pytest.raises(ValueError, match="NUL"):
+        await stores.togaf.bootstrap(root_name="a\x00b")
+
+    assert await stores.count("SELECT count(*) FROM packages") == 0

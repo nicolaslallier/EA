@@ -95,7 +95,7 @@ async def test_post_twice_answers_200_with_nothing_created(client: httpx.AsyncCl
     }
 
 
-@pytest.mark.parametrize("root_name", ["   ", "", "A/B", "x" * 201])
+@pytest.mark.parametrize("root_name", ["   ", "", "A/B", "x" * 201, "a\x00b"])
 async def test_a_root_name_that_is_not_a_package_name_is_a_422(
     client: httpx.AsyncClient, root_name: str
 ) -> None:

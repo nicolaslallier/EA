@@ -47,7 +47,7 @@ function aTogafAnswer(created: boolean) {
 async function createTogaf(rootName?: string) {
   await fireEvent.click(screen.getByRole('button', { name: /référentiel togaf/i }))
   const field = screen.getByLabelText(/nom de la racine/i)
-  expect(field).toHaveValue('Architecture Repository')
+  expect(field).toHaveValue('')
   if (rootName !== undefined) await fireEvent.update(field, rootName)
   await fireEvent.submit(screen.getByRole('form', { name: /référentiel togaf/i }))
 }
@@ -206,6 +206,18 @@ describe('PackageManager', () => {
     expect(status).toHaveTextContent('2 paquets créés, 1 déjà présent')
     expect(status).toHaveTextContent('Profil « TOGAF » créé')
     expect(screen.queryByRole('form')).toBeNull()
+  })
+
+  it('leaves the root name to the server when none is typed', async () => {
+    const { calls } = await show('', [
+      { method: 'POST', path: '/togaf/repository', body: aTogafAnswer(true) },
+    ])
+
+    await createTogaf('   ')
+
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === 'POST')?.body).toEqual({}),
+    )
   })
 
   it('says what already existed when it runs again', async () => {
