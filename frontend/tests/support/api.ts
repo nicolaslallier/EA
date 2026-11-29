@@ -722,3 +722,27 @@ export function aCoverage(
     ...overrides,
   }
 }
+
+type ViewpointRead = components['schemas']['ViewpointRead']
+
+/** Two viewpoints of Appendix C, as `/metamodel/viewpoints` serves them (docs/adr/0081). */
+export const VIEWPOINTS: ViewpointRead[] = [
+  {
+    id: 'organization',
+    name: 'Organization',
+    category: 'composition',
+    stakeholders: ['enterprise architects', 'managers'],
+    concerns: ['identification of competencies, authority, and responsibilities'],
+    element_types: ['business_actor', 'business_role', 'location', 'grouping', 'junction'],
+    relationship_types: ['composition', 'aggregation', 'assignment', 'association'],
+  },
+  {
+    id: 'application_cooperation',
+    name: 'Application Cooperation',
+    category: 'cooperation',
+    stakeholders: ['application architects'],
+    concerns: ['relationships and dependencies between applications'],
+    element_types: ['application_component', 'application_service', 'grouping', 'junction'],
+    relationship_types: ['serving', 'flow', 'association'],
+  },
+]

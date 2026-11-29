@@ -3,21 +3,28 @@
 // one, or leave it out. The type filter is the slot's own - the API refuses a
 // wrong one anyway. A slot that requires a stereotype cannot be filled by
 // creating (a new element would not carry it). Relationships are off unless
-// the box is ticked.
+// the box is ticked. A viewpoint may be declared: the API refuses a slot it does
+// not admit, before writing anything (docs/adr/0081).
 import { reactive, ref } from 'vue'
 
 import { debounce } from '../../lib/debounce'
+import type { ViewpointId, ViewpointRead } from '../metamodel/useViewpoints'
 import type { ElementRead } from './useDiagram'
 import type { DiagramTemplateRead, InstantiateRequest } from './useTemplates'
+import ViewpointSelect from './ViewpointSelect.vue'
 
 type Binding = InstantiateRequest['bindings'][number]
 
-const props = defineProps<{
-  template: DiagramTemplateRead
-  search: (term: string, elementType: string) => Promise<ElementRead[]>
-  typeLabel: (value: string) => string
-  failure: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    template: DiagramTemplateRead
+    search: (term: string, elementType: string) => Promise<ElementRead[]>
+    typeLabel: (value: string) => string
+    failure: string
+    viewpoints?: ViewpointRead[]
+  }>(),
+  { viewpoints: () => [] },
+)
 const emit = defineEmits<{ submit: [payload: InstantiateRequest]; cancel: [] }>()
 
 type Choice = {
@@ -37,6 +44,7 @@ const choices = reactive<Record<string, Choice>>(
 )
 const viewName = ref('')
 const createRelationships = ref(false)
+const viewpoint = ref('')
 
 // One pause per slot: typing in the second must not swallow the first one's lookup.
 const lookups = new Map<string, ReturnType<typeof debounce<[string, string]>>>()
@@ -76,6 +84,7 @@ function submit(): void {
     name: viewName.value.trim(),
     bindings,
     create_relationships: createRelationships.value,
+    ...(viewpoint.value ? { viewpoint: viewpoint.value as ViewpointId } : {}),
   })
 }
 </script>
@@ -85,6 +94,8 @@ function submit(): void {
     <h3>{{ template.name }}</h3>
     <label for="wizard-name">Nom de la vue</label>
     <input id="wizard-name" v-model="viewName" maxlength="200" autocomplete="off" />
+    <label for="wizard-viewpoint">Point de vue</label>
+    <ViewpointSelect id="wizard-viewpoint" v-model="viewpoint" :viewpoints="viewpoints" />
 
     <fieldset v-for="slot in template.body.slots" :key="slot.key" class="slot">
       <legend>{{ slot.label }} — {{ typeLabel(slot.element_type) }}</legend>

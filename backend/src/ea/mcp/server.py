@@ -116,6 +116,7 @@ from ea.api.schemas import (
     Search,
     SubnetDetailRead,
     SubnetRead,
+    ViewpointRead,
     package_target,
 )
 from ea.api.schemas import BaselineDescription as BaselineDescriptionBounds
@@ -133,10 +134,12 @@ from ea.api.schemas import Vrf as VrfBounds
 from ea.domain.analytics import Dimension, Metric
 from ea.domain.approval import Transition
 from ea.domain.archimate import (
+    VIEWPOINTS,
     AccessType,
     ElementType,
     Layer,
     RelationshipType,
+    ViewpointId,
 )
 from ea.domain.archimate import (
     # Aliased because the tool below carries the same name: inside
@@ -388,6 +391,14 @@ a diagram means "drawn together", never a relationship, and there is no tool tha
 moves a box: a layout is a person's gesture, not data to compute. To draw a perimeter,
 generate a view from a saved query or a package (`create_generated_diagram`) rather than
 placing boxes: it follows the catalogue by itself.
+
+A diagram may declare an ArchiMate *viewpoint* (Appendix C: organization, application
+cooperation, capability map...). `list_viewpoints` names them, with the audience, the
+concerns and the element types each one shows. Pass `viewpoint` to
+`create_generated_diagram` or `instantiate_diagram_template` to draw for that audience: a
+generated view then shows only what the viewpoint admits, and a template slot of another
+type is refused. A box drawn before the viewpoint was declared stays, and `check_model`
+reports it under the rule `outside_viewpoint`.
 
 An element may carry *stereotypes* - labels from a profile such as "database" or
 "external API", each with the properties expected on such an element. `list_profiles`
@@ -1212,6 +1223,10 @@ def build_mcp_server(
         recursive: Annotated[
             bool, Field(description="With a package: include its sub-packages.")
         ] = False,
+        viewpoint: Annotated[
+            ViewpointId | None,
+            Field(description="A viewpoint from `list_viewpoints`: show only what it admits."),
+        ] = None,
     ) -> DiagramRead:
         """Draw a perimeter: a live view of everything a saved query or a package holds.
 
@@ -1227,7 +1242,7 @@ def build_mcp_server(
         source = (
             QuerySource(query_id) if query_id is not None else PackageSource(package_id, recursive)  # type: ignore[arg-type]
         )
-        detail = await get_diagrams().generate(name=name, source=source)
+        detail = await get_diagrams().generate(name=name, source=source, viewpoint=viewpoint)
         return DiagramRead.of(detail, freezes=await get_packages().freezes())
 
     @server.tool(annotations=READS)
@@ -1321,6 +1336,10 @@ def build_mcp_server(
             bool,
             Field(description="Also create the relationships the template draws. Off by default."),
         ] = False,
+        viewpoint: Annotated[
+            ViewpointId | None,
+            Field(description="A viewpoint from `list_viewpoints`: a slot outside it is refused."),
+        ] = None,
     ) -> DiagramRead:
         """Build a diagram from a template.
 
@@ -1334,6 +1353,7 @@ def build_mcp_server(
                 name=name,
                 bindings=[binding.placed() for binding in bindings],
                 create_relationships=create_relationships,
+                viewpoint=viewpoint,
             ),
             freezes=await get_packages().freezes(),
         )
@@ -2323,6 +2343,18 @@ def build_mcp_server(
         request will change that.
         """
         return list(permitted_between(source, target))
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def list_viewpoints() -> list[ViewpointRead]:
+        """The ArchiMate 3.2 viewpoints (Appendix C): for each, its audience, its concerns
+        and the element types a diagram declaring it may show.
+
+        Read it before drawing for a given audience - a CIO, a project, an infrastructure
+        team - and pass the chosen `id` as `viewpoint` when generating or instantiating a
+        diagram. Junction and grouping are admitted by every viewpoint.
+        """
+        return [ViewpointRead.of(viewpoint) for viewpoint in VIEWPOINTS.values()]
 
     @server.tool(annotations=READS)
     @speaking_plainly

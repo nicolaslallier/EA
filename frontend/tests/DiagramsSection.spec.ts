@@ -7,7 +7,7 @@ import { createMemoryHistory } from 'vue-router'
 import DiagramsSection from '../src/features/diagrams/DiagramsSection.vue'
 import { useMe } from '../src/lib/me'
 import { createAppRouter } from '../src/router'
-import { aPackage, anElement, aPage, METAMODEL, stubApi, type Route } from './support/api'
+import { aPackage, anElement, aPage, METAMODEL, stubApi, VIEWPOINTS, type Route } from './support/api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -54,8 +54,9 @@ const FINANCE = aPackage({ id: 'f', name: 'Finance', path: 'Finance' })
 const PACKAGES: Route = { path: '/packages', body: [FINANCE] }
 
 const TEMPLATES: Route = { path: '/diagram-templates', body: [] }
+const LIBRARY: Route = { path: '/metamodel/viewpoints', body: VIEWPOINTS }
 
-const ROUTES = [LIST, READ, PALETTE, METAMODEL_ROUTE, DETAIL, SAVE, PACKAGES, TEMPLATES]
+const ROUTES = [LIST, READ, PALETTE, METAMODEL_ROUTE, DETAIL, SAVE, PACKAGES, TEMPLATES, LIBRARY]
 
 function asAReader(): void {
   vi.mocked(useMe).mockReturnValueOnce({
@@ -480,6 +481,53 @@ describe('DiagramsSection — templates', () => {
 
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: 'Modèle', description: '' }),
+    )
+  })
+})
+
+describe('DiagramsSection — the viewpoint', () => {
+  const UNDER: Route = {
+    ...READ,
+    body: {
+      ...(READ.body as object),
+      viewpoint: 'application_cooperation',
+      outside_viewpoint_element_ids: [A.id],
+    },
+  }
+
+  it('asks the palette for the types the viewpoint admits, and says what is outside', async () => {
+    const calls = stubApi([UNDER, ...ROUTES])
+    await open(`?diagram=${DIAGRAM_ID}`)
+
+    await waitFor(() =>
+      expect(
+        calls.some((call) =>
+          call.url.pathname === '/elements' &&
+          call.url.searchParams.getAll('element_type').includes('application_component'),
+        ),
+      ).toBe(true),
+    )
+    expect(await screen.findByText(/1 élément\s+hors du point de vue/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Facturation.*hors point de vue/ })).toBeInTheDocument()
+  })
+
+  it('declares a viewpoint from the toolbar with a PATCH', async () => {
+    const calls = stubApi([
+      { method: 'PATCH', path: `/diagrams/${DIAGRAM_ID}`, body: SUMMARY },
+      ...ROUTES,
+    ])
+    await open(`?diagram=${DIAGRAM_ID}`)
+    const select = await screen.findByLabelText('Point de vue')
+    await waitFor(() =>
+      expect(within(select).getByRole('option', { name: 'Organisation' })).toBeInTheDocument(),
+    )
+
+    await fireEvent.update(select, 'organization')
+
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+        viewpoint: 'organization',
+      }),
     )
   })
 })

@@ -9,6 +9,7 @@ import pytest
 from ea.domain.analytics import Dimension, Metric
 from ea.domain.archimate import ElementType as E
 from ea.domain.archimate import RelationshipType as R
+from ea.domain.archimate import ViewpointId
 from ea.domain.errors import (
     AnalysisBusyError,
     ElementNotFoundError,
@@ -18,7 +19,13 @@ from ea.domain.errors import (
     ScopeTooLargeError,
 )
 from ea.domain.matrix import MAX_MATRIX_AXIS, AxisSelection
-from ea.domain.quality import QualityParams, QualityReport, RuleCode, Severity
+from ea.domain.quality import (
+    QualityParams,
+    QualityReport,
+    RuleCode,
+    Severity,
+    ViewpointPlacement,
+)
 from ea.services.analysis import AnalysisService, analysis_admission
 from ea.services.architecture import ArchitectureService
 from ea.services.caller import acting_as
@@ -484,6 +491,7 @@ class CountingRepository(InMemoryRepository):
         super().__init__()
         self.element_limits: list[int | None] = []
         self.link_limits: list[int | None] = []
+        self.placement_limits: list[int | None] = []
 
     async def elements_by_ids(self, element_ids, *, limit=None):  # type: ignore[no-untyped-def]
         self.element_limits.append(limit)
@@ -492,6 +500,10 @@ class CountingRepository(InMemoryRepository):
     async def links_touching(self, element_ids, *, limit=None):  # type: ignore[no-untyped-def]
         self.link_limits.append(limit)
         return await super().links_touching(element_ids, limit=limit)
+
+    async def boxes_under_viewpoint(self, element_ids, *, limit=None):  # type: ignore[no-untyped-def]
+        self.placement_limits.append(limit)
+        return await super().boxes_under_viewpoint(element_ids, limit=limit)
 
 
 @pytest.mark.asyncio
@@ -597,3 +609,57 @@ class TestAScopePastTheCeilingIsRefusedEverywhere:
     ) -> None:
         with pytest.raises(ScopeTooLargeError):
             await self.over(service, repository).check(package_id=uuid4())
+
+
+@pytest.mark.asyncio
+class TestViewpointPlacements:
+    """Boxes on diagrams declaring a viewpoint, read for the scope and bounded (docs/adr/0081)."""
+
+    def _placed(self, element_id, viewpoint=ViewpointId.ORGANIZATION):  # type: ignore[no-untyped-def]
+        return ViewpointPlacement(
+            element_id=element_id,
+            diagram_id=uuid4(),
+            diagram_name="Organisation",
+            viewpoint=viewpoint,
+        )
+
+    async def test_a_run_reports_a_box_outside_its_viewpoint(
+        self,
+        service: ArchitectureService,
+        repository: InMemoryRepository,
+        analysis: AnalysisService,
+    ) -> None:
+        node = await service.create_element(element_type=E.NODE, name="srv-01")
+        repository.placements.append(self._placed(node.id))
+
+        page = await analysis.check(code=RuleCode.OUTSIDE_VIEWPOINT)
+
+        assert [f.element_id for f in page.findings] == [node.id]
+
+    async def test_a_run_reads_the_boxes_of_the_scope_only(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        inside = await service.create_element(element_type=E.NODE, name="inside")
+        outside = await service.create_element(element_type=E.NODE, name="outside")
+        repository.placements += [self._placed(inside.id), self._placed(outside.id)]
+
+        async def resolver(package_id, query_id):  # type: ignore[no-untyped-def]
+            return (inside.id,)
+
+        scoped = AnalysisService(service, repository, scope_ids=resolver)
+
+        page = await scoped.check(code=RuleCode.OUTSIDE_VIEWPOINT, package_id=uuid4())
+
+        assert [f.element_id for f in page.findings] == [inside.id]
+
+    async def test_more_boxes_than_the_ceiling_is_scope_too_large(self) -> None:
+        repository = CountingRepository()
+        service = ArchitectureService(repository, clock=lambda: FIXED_NOW)
+        small = AnalysisService(service, repository, params=QualityParams(max_placements=1))
+        node = await service.create_element(element_type=E.NODE, name="a")
+        repository.placements += [self._placed(node.id), self._placed(node.id)]
+
+        with pytest.raises(ScopeTooLargeError):
+            await small.check()
+
+        assert repository.placement_limits == [2]

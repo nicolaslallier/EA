@@ -78,7 +78,10 @@ async def list_diagrams(
 async def create_diagram(body: DiagramCreate, diagrams: Diagrams) -> DiagramSummaryRead:
     """A new, empty diagram. Its name must not be taken."""
     created = await diagrams.create(
-        name=body.name, description=body.description, package_id=body.package_id
+        name=body.name,
+        description=body.description,
+        package_id=body.package_id,
+        viewpoint=body.viewpoint,
     )
     return DiagramSummaryRead.of(created)
 
@@ -104,8 +107,13 @@ async def update_diagram(
     diagram_id: UUID, body: DiagramUpdate, diagrams: Diagrams
 ) -> DiagramSummaryRead:
     package = body.package_id if "package_id" in body.model_fields_set else UNSET
+    viewpoint = body.viewpoint if "viewpoint" in body.model_fields_set else UNSET
     updated = await diagrams.update(
-        diagram_id, name=body.name, description=body.description, package_id=package
+        diagram_id,
+        name=body.name,
+        description=body.description,
+        package_id=package,
+        viewpoint=viewpoint,
     )
     return DiagramSummaryRead.of(updated)
 
@@ -133,7 +141,9 @@ async def replace_diagram_layout(
     written and the answer is a 409 `diagram_revision_conflict`. Otherwise the
     new revision comes back in `X-Diagram-Revision`. Each element must exist
     and appear once, and a route may only name a link joining two placed
-    elements; otherwise nothing is written.
+    elements; otherwise nothing is written. Under a declared viewpoint, a box it
+    does not show cannot be *added*, nor a route drawn for a link of a type it
+    does not show: 422 `outside_viewpoint` (docs/adr/0081).
     """
     revision = await diagrams.replace_layout(
         diagram_id,
@@ -161,7 +171,9 @@ async def generate_diagram(
     It stores no box. To edit it, freeze it; to see it frozen from the start,
     freeze it right after (the layout is the SPA's, the server computes none).
     """
-    detail = await diagrams.generate(name=body.name, source=body.source.placed())
+    detail = await diagrams.generate(
+        name=body.name, source=body.source.placed(), viewpoint=body.viewpoint
+    )
     return DiagramRead.of(detail, freezes=await packages.freezes())
 
 

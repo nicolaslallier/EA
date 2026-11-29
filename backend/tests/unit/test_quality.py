@@ -4,17 +4,21 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import ClassVar
+from uuid import UUID
 
 import pytest
 
 from ea.domain.archimate import ElementType as E
 from ea.domain.archimate import RelationshipType as R
+from ea.domain.archimate import ViewpointId
+from ea.domain.model import Element
 from ea.domain.quality import (
     MAX_DUPLICATE_COMPARISONS,
     QualityParams,
     QualityReport,
     RuleCode,
     Severity,
+    ViewpointPlacement,
     check_descriptions,
     check_duplicates,
     check_naming,
@@ -22,11 +26,14 @@ from ea.domain.quality import (
     check_readable_properties,
     check_relationships,
     check_required_properties,
+    check_viewpoints,
     page_of,
     run_checks,
     scan_duplicates,
 )
 from tests.support_analysis import a_link, a_stored_link, an_element
+
+DIAGRAM_ID = UUID("00000000-0000-0000-0000-0000000000d1")
 
 
 class TestOrphans:
@@ -412,3 +419,53 @@ class TestTheDuplicateScanIsBounded:
         report = run_checks(self.anagrams(400), [], QualityParams())
 
         assert report.partial is True
+
+
+class TestViewpoints:
+    """A box a diagram's viewpoint does not admit (docs/adr/0081)."""
+
+    def _placed(self, element: Element, viewpoint: ViewpointId) -> ViewpointPlacement:
+        return ViewpointPlacement(
+            element_id=element.id,
+            diagram_id=DIAGRAM_ID,
+            diagram_name="Organisation",
+            viewpoint=viewpoint,
+        )
+
+    def test_a_box_outside_its_diagrams_viewpoint_is_a_warning(self) -> None:
+        node = an_element(E.NODE, "srv-01")
+
+        findings = check_viewpoints([node], [self._placed(node, ViewpointId.ORGANIZATION)])
+
+        assert [(f.rule, f.severity, f.element_id) for f in findings] == [
+            (RuleCode.OUTSIDE_VIEWPOINT, Severity.WARNING, node.id)
+        ]
+        assert "Organization" in findings[0].message
+
+    def test_a_conforming_box_yields_no_finding(self) -> None:
+        actor = an_element(E.BUSINESS_ACTOR, "Client")
+
+        assert check_viewpoints([actor], [self._placed(actor, ViewpointId.ORGANIZATION)]) == []
+
+    def test_the_finding_names_the_diagram_as_related(self) -> None:
+        node = an_element(E.NODE, "srv-01")
+
+        (finding,) = check_viewpoints([node], [self._placed(node, ViewpointId.ORGANIZATION)])
+
+        assert (finding.related_id, finding.related_name) == (DIAGRAM_ID, "Organisation")
+
+    def test_a_placement_of_an_element_outside_the_scope_is_ignored(self) -> None:
+        node = an_element(E.NODE, "srv-01")
+
+        assert check_viewpoints([], [self._placed(node, ViewpointId.ORGANIZATION)]) == []
+
+    def test_the_run_reports_it_and_counts_the_new_rule_at_zero(self) -> None:
+        node = an_element(E.NODE, "srv-01")
+
+        clean = run_checks([node], [], QualityParams())
+        found = run_checks(
+            [node], [], QualityParams(), placements=[self._placed(node, ViewpointId.ORGANIZATION)]
+        )
+
+        assert {c.rule: c.count for c in clean.counts}[RuleCode.OUTSIDE_VIEWPOINT] == 0
+        assert {c.rule: c.count for c in found.counts}[RuleCode.OUTSIDE_VIEWPOINT] == 1

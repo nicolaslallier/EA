@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-from ea.domain.archimate import RelationshipType
+from ea.domain.archimate import RelationshipType, ViewpointId, refuse_types_outside
 from ea.domain.audit import AuditAction, template_view
 from ea.domain.diagram_objects import DiagramObject, DiagramScene, ObjectKind
 from ea.domain.diagram_templates import (
@@ -232,8 +232,12 @@ class TemplateService:
         name: str,
         bindings: Sequence[Binding],
         create_relationships: bool = False,
+        viewpoint: ViewpointId | None = None,
     ) -> DiagramDetail:
         """Build a diagram from a template, all or nothing.
+
+        Under a `viewpoint`, a slot it does not admit is refused before anything is written
+        (docs/adr/0081).
 
         First everything that can be refused is: the bindings against the elements'
         real types and stereotypes. Then, in one transaction, the diagram (its name is
@@ -247,6 +251,7 @@ class TemplateService:
                 name=name,
                 bindings=bindings,
                 create_relationships=create_relationships,
+                viewpoint=viewpoint,
             )
 
     def _place(self, key: str) -> AbstractAsyncContextManager[Lease | None]:
@@ -259,6 +264,7 @@ class TemplateService:
         name: str,
         bindings: Sequence[Binding],
         create_relationships: bool,
+        viewpoint: ViewpointId | None,
     ) -> DiagramDetail:
         if len(bindings) > MAX_SLOTS:
             msg = f"a template has at most {MAX_SLOTS} slots to bind"
@@ -273,9 +279,15 @@ class TemplateService:
                 types[element.id] = element.element_type
                 stereotypes[element.id] = frozenset(ref.name for ref in element.stereotypes)
         plan = plan_instantiation(body, bindings, types, stereotypes)
+        refuse_types_outside(
+            viewpoint,
+            [slot.element_type for slot, _ in plan.bound]
+            + [slot.element_type for slot, _ in plan.to_create],
+            "slot(s)",
+        )
 
         async with self._architecture.transaction():
-            diagram = await self._diagrams.create(name=name)
+            diagram = await self._diagrams.create(name=name, viewpoint=viewpoint)
             ids: dict[str, UUID] = {slot.key: element_id for slot, element_id in plan.bound}
             for slot, element_name in plan.to_create:
                 created = await self._architecture.create_element(

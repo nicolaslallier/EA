@@ -54,6 +54,8 @@ const props = defineProps<{
   readonly?: boolean
   /** Elements out of period on the day read: their boxes are greyed, not removed. */
   inactiveIds?: string[]
+  /** Boxes the diagram's viewpoint does not show (docs/adr/0081): drawn, marked, kept. */
+  outsideIds?: string[]
   objects?: DiagramObject[]
   /** The links that have bends; every other link is drawn straight. */
   routed?: DiagramEdge[]
@@ -62,6 +64,7 @@ const props = defineProps<{
 }>()
 
 const inactive = computed(() => new Set(props.inactiveIds ?? []))
+const outside = computed(() => new Set(props.outsideIds ?? []))
 
 const emit = defineEmits<{
   place: [elementId: string, at: Point]
@@ -674,13 +677,14 @@ function onCanvasKey(event: KeyboardEvent): void {
           :class="{
             'canvas__node--selected': chosen.has(box.element.id),
             'canvas__node--inactive': inactive.has(box.element.id),
+            'canvas__node--outside': outside.has(box.element.id),
           }"
           role="button"
           tabindex="0"
           :aria-pressed="chosen.has(box.element.id)"
           :aria-label="`${box.element.name} — ${typeLabel(box.element.element_type)}${
             inactive.has(box.element.id) ? ' — hors période' : ''
-          }`"
+          }${outside.has(box.element.id) ? ' — hors point de vue' : ''}`"
           @pointerdown="grab($event, box)"
           @click="onClick($event, box)"
           @keydown="onNodeKey($event, box)"
@@ -940,6 +944,11 @@ svg {
 }
 .canvas__node--inactive {
   opacity: 0.35;
+}
+.canvas__node--outside rect {
+  stroke: #c62828;
+  stroke-dasharray: 5 3;
+  stroke-width: 2;
 }
 .canvas__node--selected rect {
   stroke: var(--text);

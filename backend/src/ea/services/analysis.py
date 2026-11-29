@@ -190,9 +190,19 @@ class AnalysisService:
         if len(links) > self._params.max_links:
             msg = f"the scope holds more than {self._params.max_links} links; a run takes fewer"
             raise ScopeTooLargeError(msg)
+        # The boxes of the scope on diagrams declaring a viewpoint (docs/adr/0081), same discipline.
+        placements = await self._repository.boxes_under_viewpoint(
+            [element.id for element in elements], limit=self._params.max_placements + 1
+        )
+        if len(placements) > self._params.max_placements:
+            msg = (
+                f"the scope sits in more than {self._params.max_placements} boxes of diagrams "
+                "declaring a viewpoint; a run takes fewer"
+            )
+            raise ScopeTooLargeError(msg)
         # CPU-bound (pairwise name comparison): off the event loop, and the place is held until
         # the thread has really ended, even if the client hangs up or the lease expires.
-        report = await off_the_loop(lease, run_checks, elements, links, self._params)
+        report = await off_the_loop(lease, run_checks, elements, links, self._params, placements)
         logger.info(
             "quality run: %d findings over %d elements",
             len(report.findings),

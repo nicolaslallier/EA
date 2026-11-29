@@ -69,6 +69,9 @@ class DiagramRecord(Base):
         Uuid, ForeignKey("packages.id", ondelete="RESTRICT"), nullable=True, index=True
     )
     source_recursive: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    # The Appendix C viewpoint it keeps to (docs/adr/0081). No CHECK listing the ids: the
+    # library is code, and an SQL enum would freeze it into the schema.
+    viewpoint: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class DiagramNodeRecord(Base):

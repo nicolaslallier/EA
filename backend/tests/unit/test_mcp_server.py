@@ -23,6 +23,7 @@ from ea.api.schemas import (
     ApprovalRequest,
     AxisSelect,
     BaselineCreate,
+    DiagramGenerate,
     ElementCreate,
     ElementQuerySchema,
     ElementUpdate,
@@ -42,7 +43,7 @@ from ea.api.schemas import (
     SubnetCreate,
 )
 from ea.core.config import Settings
-from ea.domain.archimate import ElementType
+from ea.domain.archimate import ElementType, ViewpointId
 from ea.domain.diagrams import DiagramNode
 from ea.domain.external import ExternalSnapshot, ExternalStatus
 from ea.domain.generated_views import QuerySource
@@ -468,9 +469,11 @@ class TestTheToolset:
         """The list is asserted whole: a tool added without a test is a failure."""
         names = {tool.name for tool in await server.list_tools()}
 
-        # seventy-six, plus the three of the package versions (docs/adr/0074)
-        assert len(names) == 79
+        # seventy-six, plus the three of the package versions (docs/adr/0074), plus the
+        # viewpoints (docs/adr/0081)
+        assert len(names) == 80
         assert names == {
+            "list_viewpoints",
             "list_package_versions",
             "publish_package",
             "reopen_package",
@@ -3131,3 +3134,72 @@ class TestReports:
         generate = tools["generate_report"]
         assert generate is not None
         assert (generate.read_only_hint, generate.destructive_hint) == (False, False)
+
+
+@pytest.mark.asyncio
+class TestViewpoints:
+    """The viewpoints of Appendix C, offered to an agent (docs/adr/0081)."""
+
+    async def test_list_viewpoints_answers_the_library_as_http_does(
+        self, server: MCPServer[Any]
+    ) -> None:
+        listed = (await call(server, "list_viewpoints"))["result"]
+
+        assert [v["id"] for v in listed] == [v.value for v in ViewpointId]
+        assert "junction" in listed[0]["element_types"]
+
+    async def test_list_viewpoints_only_reads(self, server: MCPServer[Any]) -> None:
+        tool = next(t for t in await server.list_tools() if t.name == "list_viewpoints")
+
+        assert tool.annotations is not None and tool.annotations.read_only_hint is True
+
+    async def test_a_generated_view_takes_a_viewpoint(
+        self, server: MCPServer[Any], view_sources: InMemoryViewSources
+    ) -> None:
+        app = await an_element(server, "application_component", "Facturation")
+        actor = await an_element(server, "business_actor", "Client")
+        query = uuid4()
+        view_sources.answers[QuerySource(query)] = [UUID(app["id"]), UUID(actor["id"])]
+
+        view = await call(
+            server,
+            "create_generated_diagram",
+            name="Coopération",
+            query_id=str(query),
+            viewpoint="application_cooperation",
+        )
+
+        assert view["viewpoint"] == "application_cooperation"
+        assert [e["id"] for e in view["elements"]] == [app["id"]]
+
+    async def test_the_instructions_teach_viewpoints(self) -> None:
+        assert "list_viewpoints" in INSTRUCTIONS
+        assert "outside_viewpoint" in INSTRUCTIONS
+
+    @pytest.mark.parametrize(
+        ("tool", "model"),
+        [
+            ("create_generated_diagram", DiagramGenerate),
+            ("instantiate_diagram_template", InstantiateRequest),
+        ],
+    )
+    async def test_the_viewpoint_argument_is_the_http_one(
+        self, server: MCPServer[Any], tool: str, model: type[Any]
+    ) -> None:
+        tools = {listed.name: listed for listed in await server.list_tools()}
+
+        def values(schema: dict[str, Any], defs: dict[str, Any]) -> set[str]:
+            found: set[str] = set()
+            for branch in [schema, *schema.get("anyOf", ())]:
+                if "$ref" in branch:
+                    found |= set(defs[branch["$ref"].rsplit("/", 1)[-1]]["enum"])
+                found |= set(branch.get("enum", ()))
+            return found
+
+        sent = tools[tool].input_schema
+        served = model.model_json_schema()
+        assert (
+            values(sent["properties"]["viewpoint"], sent.get("$defs", {}))
+            == values(served["properties"]["viewpoint"], served.get("$defs", {}))
+            == {v.value for v in ViewpointId}
+        )

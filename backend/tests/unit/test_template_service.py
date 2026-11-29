@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from ea.domain.archimate import ElementType, RelationshipType
+from ea.domain.archimate import ElementType, RelationshipType, ViewpointId
 from ea.domain.diagram_objects import DiagramObject, ObjectKind
 from ea.domain.diagram_templates import MAX_SLOTS, MAX_TEMPLATES, Binding, parse_body
 from ea.domain.diagrams import DiagramNode
@@ -14,6 +14,7 @@ from ea.domain.errors import (
     NotAuthorisedError,
     TemplateBusyError,
     TemplateLimitError,
+    ViewpointViolationError,
 )
 from ea.domain.ports import ElementFilter
 from ea.services.architecture import ArchitectureService
@@ -379,3 +380,57 @@ class TestAHubIsNotLinkedTwice:
         )
 
         assert len(await service.list_relationships(limit=500)) == 201
+
+
+@pytest.mark.asyncio
+class TestUnderAViewpoint:
+    """A template built under a viewpoint refuses a slot it does not admit (docs/adr/0081)."""
+
+    async def test_instantiating_under_a_viewpoint_refuses_a_slot_of_another_type_before_writing(
+        self,
+        template_service: TemplateService,
+        service: ArchitectureService,
+        diagram_service: DiagramService,
+    ) -> None:
+        template = await template_service.create_template(name="T", body=BODY)
+        before = await count(service)
+
+        with pytest.raises(ViewpointViolationError, match="node"):
+            await template_service.instantiate(
+                template.id,
+                name="Coop",
+                bindings=[Binding("app", create_name="A"), Binding("host", create_name="H")],
+                viewpoint=ViewpointId.APPLICATION_COOPERATION,
+            )
+
+        assert await count(service) == before
+        assert await diagram_service.list_diagrams() == ()
+
+    async def test_the_built_diagram_declares_the_viewpoint_asked(
+        self, template_service: TemplateService
+    ) -> None:
+        template = await template_service.create_template(name="T", body=BODY)
+
+        detail = await template_service.instantiate(
+            template.id,
+            name="Coop",
+            bindings=[Binding("app", create_name="A")],
+            viewpoint=ViewpointId.APPLICATION_COOPERATION,
+        )
+
+        assert detail.diagram.viewpoint is ViewpointId.APPLICATION_COOPERATION
+        assert detail.outside_viewpoint == frozenset()
+
+    async def test_instantiating_without_viewpoint_is_unchanged(
+        self, template_service: TemplateService
+    ) -> None:
+        template = await template_service.create_template(name="T", body=BODY)
+
+        detail = await template_service.instantiate(
+            template.id,
+            name="Libre",
+            bindings=[Binding("app", create_name="A"), Binding("host", create_name="H")],
+        )
+
+        assert detail.diagram.viewpoint is None
+        assert len(detail.nodes) == 2

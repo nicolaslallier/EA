@@ -355,7 +355,9 @@ export interface paths {
          *     written and the answer is a 409 `diagram_revision_conflict`. Otherwise the
          *     new revision comes back in `X-Diagram-Revision`. Each element must exist
          *     and appear once, and a route may only name a link joining two placed
-         *     elements; otherwise nothing is written.
+         *     elements; otherwise nothing is written. Under a declared viewpoint, a box it
+         *     does not show cannot be *added*, nor a route drawn for a link of a type it
+         *     does not show: 422 `outside_viewpoint` (docs/adr/0081).
          */
         put: operations["replace_diagram_layout_diagrams__diagram_id__layout_put"];
         post?: never;
@@ -1306,8 +1308,34 @@ export interface paths {
         /**
          * Read Permitted Relationships
          * @description Which relationships may run between two element types, strongest first.
+         *
+         *     With `viewpoint`, narrowed to what a diagram declaring it may draw (docs/adr/0081), so a
+         *     client never intersects two lists itself.
          */
         get: operations["read_permitted_relationships_metamodel_relationships_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/metamodel/viewpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Viewpoints
+         * @description The viewpoints of ArchiMate 3.2, Appendix C: audience, concerns and what each may show.
+         *
+         *     Apart from `GET /metamodel`, which nearly every screen loads: 25 viewpoints would weigh
+         *     on every call for the few that need them.
+         */
+        get: operations["read_viewpoints_metamodel_viewpoints_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2367,6 +2395,8 @@ export interface components {
             name: string;
             /** Package Id */
             package_id?: string | null;
+            /** @description An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element. */
+            viewpoint?: components["schemas"]["ViewpointId"] | null;
         };
         /**
          * DiagramEdge
@@ -2398,6 +2428,8 @@ export interface components {
             /** Name */
             name: string;
             source: components["schemas"]["ViewSource"];
+            /** @description An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element. */
+            viewpoint?: components["schemas"]["ViewpointId"] | null;
         };
         /**
          * DiagramLayout
@@ -2516,6 +2548,11 @@ export interface components {
             nodes: components["schemas"]["DiagramNode"][];
             /** Objects */
             objects: components["schemas"]["DiagramObject"][];
+            /**
+             * Outside Viewpoint Element Ids
+             * @description Boxes whose element type the declared viewpoint does not show: drawn, kept, and reported by the quality rule `outside_viewpoint`.
+             */
+            outside_viewpoint_element_ids: string[];
             /** Package Id */
             package_id: string | null;
             /**
@@ -2534,6 +2571,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            viewpoint: components["schemas"]["ViewpointId"] | null;
         };
         /** DiagramSummaryRead */
         DiagramSummaryRead: {
@@ -2561,6 +2599,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            viewpoint: components["schemas"]["ViewpointId"] | null;
         };
         /** DiagramTemplateCreate */
         DiagramTemplateCreate: {
@@ -2646,7 +2685,8 @@ export interface components {
          * @description A partial update. An omitted field keeps its stored value.
          *
          *     `package_id` is three-valued like a package's `parent_id`: absent keeps the
-         *     package, `null` puts the diagram at the root.
+         *     package, `null` puts the diagram at the root. `viewpoint` too: absent keeps it,
+         *     `null` removes it.
          */
         DiagramUpdate: {
             /** Description */
@@ -2655,6 +2695,8 @@ export interface components {
             name?: string | null;
             /** Package Id */
             package_id?: string | null;
+            /** @description An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element. */
+            viewpoint?: components["schemas"]["ViewpointId"] | null;
         };
         /**
          * Direction
@@ -3429,6 +3471,8 @@ export interface components {
             create_relationships?: boolean;
             /** Name */
             name: string;
+            /** @description An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element. */
+            viewpoint?: components["schemas"]["ViewpointId"] | null;
         };
         /**
          * IssueRead
@@ -4338,7 +4382,7 @@ export interface components {
          * RuleCode
          * @enum {string}
          */
-        RuleCode: "orphan" | "duplicate_probable" | "naming" | "missing_property" | "no_description" | "inconsistent_relationship" | "unreadable_property";
+        RuleCode: "orphan" | "duplicate_probable" | "naming" | "missing_property" | "no_description" | "inconsistent_relationship" | "unreadable_property" | "outside_viewpoint";
         /** RuleCountRead */
         RuleCountRead: {
             /** Count */
@@ -4724,6 +4768,39 @@ export interface components {
             query_id: string | null;
             /** Recursive */
             recursive: boolean;
+        };
+        /**
+         * ViewpointCategory
+         * @description How Appendix C groups its viewpoints: four kinds of basic ones, then three families.
+         * @enum {string}
+         */
+        ViewpointCategory: "composition" | "support" | "cooperation" | "realization" | "motivation" | "strategy" | "implementation_migration";
+        /**
+         * ViewpointId
+         * @description Every viewpoint of Appendix C. The value is the wire and storage form.
+         * @enum {string}
+         */
+        ViewpointId: "organization" | "application_structure" | "information_structure" | "technology" | "layered" | "physical" | "product" | "application_usage" | "technology_usage" | "business_process_cooperation" | "application_cooperation" | "service_realization" | "implementation_deployment" | "stakeholder" | "goal_realization" | "requirements_realization" | "motivation" | "strategy" | "capability" | "value_stream" | "outcome_realization" | "resource" | "project" | "migration" | "implementation_migration";
+        /**
+         * ViewpointRead
+         * @description One viewpoint of Appendix C (docs/adr/0081): who it is for, and what it may show.
+         *
+         *     `element_types` is the **effective** list - junction and grouping included - in the order
+         *     of `/metamodel`, so a client hands it as it is to `GET /elements?element_type=`.
+         */
+        ViewpointRead: {
+            category: components["schemas"]["ViewpointCategory"];
+            /** Concerns */
+            concerns: string[];
+            /** Element Types */
+            element_types: components["schemas"]["ElementType"][];
+            id: components["schemas"]["ViewpointId"];
+            /** Name */
+            name: string;
+            /** Relationship Types */
+            relationship_types: components["schemas"]["RelationshipType"][];
+            /** Stakeholders */
+            stakeholders: string[];
         };
     };
     responses: never;
@@ -9655,6 +9732,8 @@ export interface operations {
                 source: components["schemas"]["ElementType"];
                 /** @description Type of the element the link ends at. */
                 target: components["schemas"]["ElementType"];
+                /** @description Only what this viewpoint shows: nothing if either end is outside it. */
+                viewpoint?: components["schemas"]["ViewpointId"] | null;
             };
             header?: never;
             path?: never;
@@ -9696,6 +9775,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_viewpoints_metamodel_viewpoints_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewpointRead"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

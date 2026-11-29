@@ -4,14 +4,24 @@
 import { computed, ref } from 'vue'
 
 import type { components } from '../../api/schema'
+import type { ViewpointId, ViewpointRead } from '../metamodel/useViewpoints'
+import ViewpointSelect from './ViewpointSelect.vue'
 
 type ViewSource = components['schemas']['ViewSource']
 
-defineProps<{
-  queries: { id: string; name: string }[]
-  packages: { id: string; path: string }[]
+withDefaults(
+  defineProps<{
+    queries: { id: string; name: string }[]
+    packages: { id: string; path: string }[]
+    viewpoints?: ViewpointRead[]
+  }>(),
+  { viewpoints: () => [] },
+)
+const emit = defineEmits<{
+  create: [
+    payload: { name: string; source: ViewSource; frozen: boolean; viewpoint: ViewpointId | null },
+  ]
 }>()
-const emit = defineEmits<{ create: [payload: { name: string; source: ViewSource; frozen: boolean }] }>()
 
 const name = ref('')
 const kind = ref<'query' | 'package'>('query')
@@ -19,6 +29,7 @@ const queryId = ref('')
 const packageId = ref('')
 const recursive = ref(false)
 const frozen = ref(false)
+const viewpoint = ref('')
 
 const ready = computed(
   () => name.value.trim() !== '' && (kind.value === 'query' ? queryId.value !== '' : packageId.value !== ''),
@@ -29,7 +40,12 @@ function submit(): void {
     kind.value === 'query'
       ? { query_id: queryId.value, package_id: null, recursive: false }
       : { query_id: null, package_id: packageId.value, recursive: recursive.value }
-  emit('create', { name: name.value.trim(), source, frozen: frozen.value })
+  emit('create', {
+    name: name.value.trim(),
+    source,
+    frozen: frozen.value,
+    viewpoint: (viewpoint.value || null) as ViewpointId | null,
+  })
 }
 </script>
 
@@ -59,6 +75,9 @@ function submit(): void {
       </select>
       <label><input v-model="recursive" type="checkbox" /> Avec les sous-paquets</label>
     </template>
+
+    <label for="view-viewpoint">Point de vue</label>
+    <ViewpointSelect id="view-viewpoint" v-model="viewpoint" :viewpoints="viewpoints" />
 
     <fieldset>
       <legend>Comportement</legend>

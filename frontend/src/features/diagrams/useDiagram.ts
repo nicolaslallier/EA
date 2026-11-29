@@ -37,6 +37,8 @@ export type DiagramNode = components['schemas']['DiagramNode']
 export type DiagramObject = components['schemas']['DiagramObject']
 export type DiagramEdge = components['schemas']['DiagramEdge']
 export type ViewSource = components['schemas']['ViewSource']
+export type ViewpointId = components['schemas']['ViewpointId']
+export type ElementType = components['schemas']['ElementType']
 export type SourceDiffRead = components['schemas']['SourceDiffRead']
 type Generation = components['schemas']['Generation']
 export type ElementRead = components['schemas']['ElementRead']
@@ -74,6 +76,11 @@ export function useDiagram() {
   const refused = ref(false)
   /** Boxes whose element is out of period on the day asked: greyed, never removed (docs/adr/0060). */
   const inactiveIds = ref<string[]>([])
+  /** Boxes the declared viewpoint does not show, as the API lists them (docs/adr/0081). */
+  const outsideIds = ref<string[]>([])
+  const viewpoint = computed<ViewpointId | null>(() => diagram.value?.viewpoint ?? null)
+  /** The day the diagram was last opened on, so a re-read after a PATCH asks the same. */
+  let openedOn: string | undefined
   const read = useLatestRequest()
   const { status, error } = read
   const saving = ref(false)
@@ -210,6 +217,9 @@ export function useDiagram() {
           return
         }
         saveError.value = messageOf(caught)
+        if (caught instanceof ApiError && caught.code === 'outside_viewpoint') {
+          saveError.value = `Le point de vue de ce diagramme n'admet pas ce type d'élément (${caught.message})`
+        }
         if (caught instanceof ApiError && caught.status === 422) {
           // Invalid is not transient (an element of the scene is gone): resending the same
           // scene would fail the same way, so stop and let the user reload.
@@ -257,6 +267,7 @@ export function useDiagram() {
     revision.value = answer.revision
     revisions.set(answer.id, answer.revision)
     inactiveIds.value = answer.inactive_element_ids ?? []
+    outsideIds.value = answer.outside_viewpoint_element_ids ?? []
     generation.value = answer.generation ?? null
     source.value = answer.source ?? null
     diff.value = null
@@ -281,6 +292,7 @@ export function useDiagram() {
   }
 
   async function open(id: string, asOf?: string): Promise<void> {
+    openedOn = asOf
     await flush()
     await read.run(
       async (signal) =>
@@ -320,6 +332,7 @@ export function useDiagram() {
     edges.value = []
     revision.value = 0
     inactiveIds.value = []
+    outsideIds.value = []
     gestureBefore = null
     grabbed.clear()
     history.clear()
@@ -772,6 +785,24 @@ export function useDiagram() {
     relationships.value.push(created)
   }
 
+  /**
+   * Declare (or with `null`, remove) the diagram's viewpoint, then read it again: which
+   * boxes fall outside is the API's to say. Moves no revision (docs/adr/0081).
+   */
+  async function declareViewpoint(chosen: ViewpointId | null): Promise<void> {
+    const current = diagram.value
+    if (!current) {
+      return
+    }
+    unwrap(
+      await api.PATCH('/diagrams/{diagram_id}', {
+        params: { path: { diagram_id: current.id } },
+        body: { viewpoint: chosen },
+      }),
+    )
+    await open(current.id, openedOn)
+  }
+
   if (getCurrentScope()) {
     onScopeDispose(() => void flush())
   }
@@ -782,6 +813,9 @@ export function useDiagram() {
     placed,
     relationships,
     inactiveIds,
+    outsideIds,
+    viewpoint,
+    declareViewpoint,
     status,
     error,
     saving,
@@ -841,12 +875,19 @@ export function useElementPalette() {
   const listing = useLatestRequest()
   const { status, error } = listing
 
-  async function search(term: string): Promise<void> {
+  /** `types`: only those (a viewpoint's, docs/adr/0081); absent or empty, every type. */
+  async function search(term: string, types?: ElementType[]): Promise<void> {
     await listing.run(
       async (signal) =>
         unwrap(
           await api.GET('/elements', {
-            params: { query: { limit: PALETTE_LIMIT, ...(term ? { search: term } : {}) } },
+            params: {
+              query: {
+                limit: PALETTE_LIMIT,
+                ...(term ? { search: term } : {}),
+                ...(types && types.length > 0 ? { element_type: types } : {}),
+              },
+            },
             signal,
           }),
         ),

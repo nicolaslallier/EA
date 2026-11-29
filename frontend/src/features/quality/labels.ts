@@ -14,6 +14,7 @@ export const RULE_LABELS: Record<RuleCode, string> = {
   no_description: 'Sans description',
   inconsistent_relationship: 'Relation incohérente',
   unreadable_property: 'Valeur illisible',
+  outside_viewpoint: 'Hors point de vue',
 }
 
 export const SEVERITY_LABELS: Record<Severity, string> = {

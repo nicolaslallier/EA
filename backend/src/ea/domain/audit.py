@@ -237,6 +237,7 @@ def diagram_view(diagram: Diagram) -> dict[str, Any]:
         "package_id": str(diagram.package_id) if diagram.package_id else None,
         "generation": diagram.generation.value if diagram.generation else None,
         "source": _source_view(diagram),
+        "viewpoint": diagram.viewpoint.value if diagram.viewpoint else None,
     }
 
 

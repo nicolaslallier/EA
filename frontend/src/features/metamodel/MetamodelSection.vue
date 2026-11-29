@@ -9,7 +9,8 @@
 //
 // The question — which source type, which relationship — lives in the URL, so
 // a cell of the matrix is something one can send to a colleague and the back
-// button walks an exploration back. See docs/adr/0012.
+// button walks an exploration back. See docs/adr/0012. The viewpoint read in
+// full is in the URL too (`?viewpoint=`, docs/adr/0081).
 import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -24,11 +25,15 @@ import {
   useMetamodel,
 } from './useMetamodel'
 import { useMetamodelRules } from './useMetamodelRules'
+import ViewpointPanel from './ViewpointPanel.vue'
+import { useViewpoints } from './useViewpoints'
+import ViewpointSelect from '../diagrams/ViewpointSelect.vue'
 
 const route = useRoute()
 const router = useRouter()
 const metamodel = useMetamodel()
 const rules = useMetamodelRules()
+const viewpoints = useViewpoints()
 
 /** A query parameter is `string | string[] | null`; only one value means anything here. */
 function one(value: unknown): string {
@@ -39,6 +44,8 @@ function one(value: unknown): string {
 // anything else, and its refusal is the message the user should read.
 const source = computed(() => one(route.query.source) as ElementType | '')
 const relation = computed(() => one(route.query.relation) as RelationshipType | '')
+const viewpointId = computed(() => one(route.query.viewpoint))
+const viewpoint = computed(() => viewpoints.find(viewpointId.value))
 
 /** The rows to show: every target type, or only those the chosen relation reaches. */
 const rows = computed(() =>
@@ -50,7 +57,7 @@ const rows = computed(() =>
 const total = computed(() => rules.rules.value.length)
 
 onMounted(async () => {
-  await metamodel.load()
+  await Promise.all([metamodel.load(), viewpoints.load()])
 })
 
 watch(
@@ -156,6 +163,27 @@ function choose(type: string): void {
           </tbody>
         </table>
       </div>
+    </section>
+
+    <section class="panel" aria-labelledby="metamodel-viewpoints">
+      <h3 id="metamodel-viewpoints">Points de vue</h3>
+      <p class="hint">
+        Les points de vue d'ArchiMate 3.2 (annexe C) : pour qui un diagramme est fait, et
+        quels types d'éléments il peut montrer.
+      </p>
+      <p v-if="viewpoints.error.value" class="banner banner--error" role="alert">
+        {{ viewpoints.error.value }}
+      </p>
+      <div class="field">
+        <label for="metamodel-viewpoint">Point de vue</label>
+        <ViewpointSelect
+          id="metamodel-viewpoint"
+          :viewpoints="viewpoints.viewpoints.value"
+          :model-value="viewpointId"
+          @update:model-value="(value) => ask({ viewpoint: value || undefined })"
+        />
+      </div>
+      <ViewpointPanel v-if="viewpoint" :viewpoint="viewpoint" :type-label="metamodel.labelOf" />
     </section>
 
     <section class="panel" aria-labelledby="metamodel-rules">

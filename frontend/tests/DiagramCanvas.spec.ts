@@ -51,6 +51,16 @@ describe('DiagramCanvas', () => {
     )
   })
 
+  it('marks the boxes the API lists as outside the viewpoint, and keeps them', () => {
+    draw({ outsideIds: [B.id] })
+
+    const marked = screen.getByRole('button', { name: /Commandes.*hors point de vue/ })
+    expect(marked).toHaveClass('canvas__node--outside')
+    expect(screen.getByRole('button', { name: /^Facturation/ })).not.toHaveClass(
+      'canvas__node--outside',
+    )
+  })
+
   it('draws one box per element and each link as its verb', () => {
     draw()
 

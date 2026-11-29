@@ -85,6 +85,7 @@ class TestCreatingAndListing:
             "node_count",
             "generation",
             "package_id",
+            "viewpoint",
             "created_at",
             "updated_at",
         }

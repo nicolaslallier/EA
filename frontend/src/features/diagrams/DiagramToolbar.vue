@@ -6,13 +6,21 @@
 // docs/adr/0032); exporting only reads, so a reader keeps it.
 import type { AlignMode, DistributeAxis } from '../../lib/diagramGeometry'
 import type { ExportFormat } from '../../lib/diagramExport'
+import { VIEWPOINT_LABELS, type ViewpointId, type ViewpointRead } from '../metamodel/useViewpoints'
+import ViewpointSelect from './ViewpointSelect.vue'
 
-defineProps<{
-  canWrite: boolean
-  canUndo: boolean
-  canRedo: boolean
-  selectionCount: number
-}>()
+withDefaults(
+  defineProps<{
+    canWrite: boolean
+    canUndo: boolean
+    canRedo: boolean
+    selectionCount: number
+    /** The diagram's declared viewpoint (docs/adr/0081); null: any element. */
+    viewpoint?: ViewpointId | null
+    viewpoints?: ViewpointRead[]
+  }>(),
+  { viewpoint: null, viewpoints: () => [] },
+)
 
 const emit = defineEmits<{
   undo: []
@@ -21,6 +29,7 @@ const emit = defineEmits<{
   distribute: [axis: DistributeAxis]
   export: [format: ExportFormat]
   'save-template': []
+  viewpoint: [value: ViewpointId | null]
 }>()
 
 const ALIGNMENTS: { mode: AlignMode; label: string; glyph: string }[] = [
@@ -74,6 +83,24 @@ const ALIGNMENTS: { mode: AlignMode; label: string; glyph: string }[] = [
       <button type="button" @click="emit('save-template')">Enregistrer comme modèle</button>
     </div>
 
+    <div
+      v-if="canWrite || viewpoint"
+      class="toolbar__group"
+      role="group"
+      aria-label="Choix du point de vue"
+    >
+      <template v-if="canWrite">
+        <label for="diagram-viewpoint">Point de vue</label>
+        <ViewpointSelect
+          id="diagram-viewpoint"
+          :viewpoints="viewpoints"
+          :model-value="viewpoint ?? ''"
+          @update:model-value="(value) => emit('viewpoint', (value || null) as ViewpointId | null)"
+        />
+      </template>
+      <span v-else-if="viewpoint">Point de vue : {{ VIEWPOINT_LABELS[viewpoint] }}</span>
+    </div>
+
     <div class="toolbar__group" role="group" aria-label="Exporter">
       <button type="button" aria-label="Exporter en SVG" @click="emit('export', 'svg')">SVG</button>
       <button type="button" aria-label="Exporter en PNG" @click="emit('export', 'png')">PNG</button>
@@ -92,6 +119,7 @@ const ALIGNMENTS: { mode: AlignMode; label: string; glyph: string }[] = [
 }
 .toolbar__group {
   display: flex;
+  align-items: center;
   gap: 0.25rem;
 }
 </style>

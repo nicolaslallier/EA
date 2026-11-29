@@ -23,7 +23,7 @@ from typing import Final
 from uuid import UUID
 
 from ea.domain.analytics import ANALYTIC_PROPERTIES, ReadingKind, read_number, read_rank
-from ea.domain.archimate import ElementType, RelationshipType, permits
+from ea.domain.archimate import VIEWPOINTS, ElementType, RelationshipType, ViewpointId, permits
 from ea.domain.exchange import Severity as Severity  # one gravity scale for the domain
 from ea.domain.model import PROPERTY_KEY, Element, Relationship
 
@@ -33,6 +33,8 @@ MAX_FINDINGS: Final = 1000
 MAX_QUALITY_ELEMENTS: Final = 5000
 #: How many links one run takes; the read stops one past it, so the refusal costs no more.
 MAX_QUALITY_LINKS: Final = 50_000
+#: How many boxes on diagrams declaring a viewpoint one run reads; one past it is refused.
+MAX_QUALITY_PLACEMENTS: Final = 50_000
 DEFAULT_SIMILARITY: Final = 0.9
 #: Fewer letters than this is an acronym ("CRM", "SAP"), not shouting.
 _MIN_SHOUTING_LETTERS: Final = 4
@@ -46,6 +48,7 @@ class RuleCode(StrEnum):
     NO_DESCRIPTION = "no_description"
     INCONSISTENT_RELATIONSHIP = "inconsistent_relationship"
     UNREADABLE_PROPERTY = "unreadable_property"
+    OUTSIDE_VIEWPOINT = "outside_viewpoint"
 
 
 SEVERITY_OF: Final[Mapping[RuleCode, Severity]] = {
@@ -56,6 +59,7 @@ SEVERITY_OF: Final[Mapping[RuleCode, Severity]] = {
     RuleCode.NO_DESCRIPTION: Severity.INFO,
     RuleCode.INCONSISTENT_RELATIONSHIP: Severity.ERROR,
     RuleCode.UNREADABLE_PROPERTY: Severity.INFO,
+    RuleCode.OUTSIDE_VIEWPOINT: Severity.WARNING,
 }
 
 #: Containers are not expected to be linked to anything.
@@ -83,6 +87,7 @@ class QualityParams:
     required_properties: Mapping[ElementType, frozenset[str]] = field(default_factory=dict)
     max_elements: int = MAX_QUALITY_ELEMENTS
     max_links: int = MAX_QUALITY_LINKS
+    max_placements: int = MAX_QUALITY_PLACEMENTS
 
     @classmethod
     def from_settings(
@@ -414,12 +419,57 @@ class QualityReport:
 _SEVERITY_ORDER: Final = {Severity.ERROR: 0, Severity.WARNING: 1, Severity.INFO: 2}
 
 
+@dataclass(frozen=True, slots=True)
+class ViewpointPlacement:
+    """One box, on a drawn diagram that declares a viewpoint (docs/adr/0081)."""
+
+    element_id: UUID
+    diagram_id: UUID
+    diagram_name: str
+    viewpoint: ViewpointId
+
+
+def check_viewpoints(
+    elements: Sequence[Element], placements: Sequence[ViewpointPlacement]
+) -> list[Finding]:
+    """A box whose element type its diagram's viewpoint does not show: one per (box, diagram).
+
+    Declaring a viewpoint on a populated diagram is allowed, and a box already there may stay
+    (docs/adr/0081): this rule is what reports it. Centred on the element, so a scope applies.
+    """
+    by_id = {element.id: element for element in elements}
+    found: list[Finding] = []
+    for placed in placements:
+        element = by_id.get(placed.element_id)
+        viewpoint = VIEWPOINTS[placed.viewpoint]
+        if element is None or viewpoint.permits_element(element.element_type):
+            continue
+        found.append(
+            Finding(
+                rule=RuleCode.OUTSIDE_VIEWPOINT,
+                severity=SEVERITY_OF[RuleCode.OUTSIDE_VIEWPOINT],
+                element_id=element.id,
+                element_name=element.name,
+                message=(
+                    f"« {element.name} » ({element.element_type.label}) est posé sur "
+                    f"« {placed.diagram_name} », dont le point de vue « {viewpoint.name} » "
+                    "n'admet pas ce type."
+                ),
+                related_id=placed.diagram_id,
+                related_name=placed.diagram_name,
+            )
+        )
+    return found
+
+
 def run_checks(
     elements: Sequence[Element],
     relationships: Sequence[Relationship],
     params: QualityParams,
+    placements: Sequence[ViewpointPlacement] = (),
 ) -> QualityReport:
-    """Every rule over the scope. `relationships` must be the links touching it."""
+    """Every rule over the scope. `relationships` must be the links touching it, `placements`
+    the boxes of the scope on diagrams that declare a viewpoint."""
     duplicates = scan_duplicates(elements, params.similarity)
     found = [
         *check_orphans(elements, relationships),
@@ -429,6 +479,7 @@ def run_checks(
         *check_descriptions(elements),
         *check_readable_properties(elements),
         *check_relationships(elements, relationships),
+        *check_viewpoints(elements, placements),
     ]
     found.sort(
         key=lambda f: (
