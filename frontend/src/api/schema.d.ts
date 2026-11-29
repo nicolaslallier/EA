@@ -4369,14 +4369,14 @@ export interface components {
          * @description Every kind of external object the catalogue can cite — the SPA asks, never copies.
          * @enum {string}
          */
-        ExternalKind: "url" | "github_issue" | "jira_issue" | "confluence_page" | "servicenow_ticket";
+        ExternalKind: "url" | "github_issue" | "github_repository" | "jira_issue" | "confluence_page" | "servicenow_ticket";
         /** ExternalReferenceCreate */
         ExternalReferenceCreate: {
             /** @description `url` is a link shown as written and never called. */
             kind: components["schemas"]["ExternalKind"];
             /**
              * Reference
-             * @description An identifier (`owner/repo#12`, `PROJ-1`, a page number, `INC0012345`) or the address of that object on the target's site. The server never calls an address you give: it asks the named target, which the deployment configured.
+             * @description An identifier (`owner/repo#12` for an issue, `owner/repo` for a `github_repository`, `PROJ-1`, a page number, `INC0012345`) or the address of that object on the target's site. The server never calls an address you give: it asks the named target, which the deployment configured.
              */
             reference: string;
             /**

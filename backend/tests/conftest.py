@@ -3459,13 +3459,14 @@ class InMemoryExternalReferences:
         *,
         now: datetime,
         audit: AuditOf[ExternalReference],
+        confirmed: bool = True,
     ) -> ExternalReference | None:
         row = self.rows.get(reference_id)
         if row is None:
             return None
         if (row.title, row.status) != (snapshot.title, snapshot.status):
             self._refuse_a_frozen_element(row.element_id)
-        self.rows[reference_id] = row.with_snapshot(snapshot, now=now)
+        self.rows[reference_id] = row.with_snapshot(snapshot, now=now, confirmed=confirmed)
         self.attempts[reference_id] = now
         self.audit_log.append(events_for(audit, row))
         return self.rows[reference_id]

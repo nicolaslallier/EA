@@ -58,6 +58,38 @@ describe('ExternalReferencesPanel', () => {
     expect(screen.getByText('Ticket GitHub')).toBeInTheDocument()
   })
 
+  it('names a repository and says active or archived rather than open or closed', async () => {
+    show([
+      {
+        path: LIST,
+        body: [
+          aReference({
+            kind: 'github_repository',
+            target: 'github',
+            external_id: 'nicolaslallier/ea',
+            url: 'https://github.com/nicolaslallier/ea',
+            title: 'nicolaslallier/EA',
+          }),
+          aReference({
+            id: 'rrrrrrrr-2222-4222-8222-222222222222',
+            kind: 'github_repository',
+            target: 'github',
+            external_id: 'nicolaslallier/old',
+            url: 'https://github.com/nicolaslallier/old',
+            title: 'nicolaslallier/old',
+            status: 'closed',
+          }),
+        ],
+      },
+    ])
+
+    await screen.findByRole('link', { name: 'nicolaslallier/EA' })
+    expect(screen.getAllByText('Dépôt GitHub')).toHaveLength(2)
+    expect(screen.getByText('actif')).toBeInTheDocument()
+    expect(screen.getByText('archivé')).toBeInTheDocument()
+    expect(screen.queryByText('ouvert')).not.toBeInTheDocument()
+  })
+
   it('renders a third-party title as text, never as markup', async () => {
     show([{ path: LIST, body: [aReference({ title: '<img src=x onerror=alert(1)><b>gras</b>' })] }])
 

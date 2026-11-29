@@ -17,6 +17,7 @@ export type ExternalStatus = components['schemas']['ExternalStatus']
 export const KIND_LABELS: Record<string, string> = {
   url: 'Lien',
   github_issue: 'Ticket GitHub',
+  github_repository: 'Dépôt GitHub',
   jira_issue: 'Ticket Jira',
   confluence_page: 'Page Confluence',
   servicenow_ticket: 'Ticket ServiceNow',
@@ -26,6 +27,15 @@ export const STATUS_LABELS: Record<string, string> = {
   open: 'ouvert',
   closed: 'fermé',
   unknown: 'inconnu',
+}
+
+/** A repository is open while active and closed once archived (docs/adr/0093): said so. */
+const STATUS_LABELS_BY_KIND: Record<string, Record<string, string>> = {
+  github_repository: { open: 'actif', closed: 'archivé' },
+}
+
+export function statusLabel(kind: string, status: string): string {
+  return STATUS_LABELS_BY_KIND[kind]?.[status] ?? STATUS_LABELS[status] ?? status
 }
 
 /**

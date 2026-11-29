@@ -15,7 +15,9 @@ import pytest
 from ea.domain.errors import InvalidExternalReferenceError
 from ea.domain.external import (
     MAX_TITLE_LENGTH,
+    RESOLVED_KINDS,
     STALE_AFTER,
+    WRITABLE_KINDS,
     ExternalKind,
     ExternalReference,
     ExternalSnapshot,
@@ -24,6 +26,7 @@ from ea.domain.external import (
     clean_scope,
     clean_title,
     parse_reference,
+    scope_allowed,
     scope_of,
     servicenow_status,
     servicenow_table,
@@ -298,3 +301,88 @@ class TestFreshness:
             before.url,
         )
         assert (after.title, after.status, after.synced_at) == ("Done", ExternalStatus.CLOSED, NOW)
+
+
+REPOSITORY = ExternalKind.GITHUB_REPOSITORY
+REPOSITORY_WEB = "https://github.com"
+
+
+class TestGithubRepositories:
+    """docs/adr/0093: a repository is `owner/repo`, lowercase, on the configured site."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "nicolaslallier/EA",
+            "nicolaslallier/ea",
+            "  NicolasLallier/EA  ",
+            "https://github.com/nicolaslallier/EA",
+            "https://github.com/nicolaslallier/EA/",
+        ],
+    )
+    def test_every_accepted_spelling_gives_the_same_canonical_reference(self, raw: str) -> None:
+        assert parse_reference(REPOSITORY, raw, web_base=REPOSITORY_WEB) == ParsedReference(
+            "nicolaslallier/ea", "https://github.com/nicolaslallier/ea"
+        )
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "",
+            "nicolaslallier",
+            "nicolaslallier/ea#12",
+            "nicolaslallier/ea/issues/12",
+            "a/b/c",
+            "acme/..",
+            "acme/.",
+            "-acme/billing",
+            "acme/bill ing",
+            "https://github.com/nicolaslallier/ea/issues/12",
+            "https://github.com/nicolaslallier/ea/tree/main",
+            "https://gitlab.com/nicolaslallier/ea",
+            "https://github.com.evil.test/nicolaslallier/ea",
+            "http://github.com/nicolaslallier/ea",
+            "https://user:pw@github.com/nicolaslallier/ea",
+            "https://github.com/nicolaslallier/../ea",
+        ],
+    )
+    def test_an_issue_another_site_or_anything_else_is_refused(self, raw: str) -> None:
+        with pytest.raises(InvalidExternalReferenceError):
+            parse_reference(REPOSITORY, raw, web_base=REPOSITORY_WEB)
+
+    def test_the_scope_of_a_repository_is_the_repository_itself(self) -> None:
+        assert scope_of(REPOSITORY, "nicolaslallier/ea") == "nicolaslallier/ea"
+
+    def test_an_identifier_read_back_from_storage_is_checked_again(self) -> None:
+        with pytest.raises(InvalidExternalReferenceError):
+            scope_of(REPOSITORY, "nicolaslallier/ea#1")
+
+    def test_it_is_read_only_and_resolved(self) -> None:
+        assert REPOSITORY not in WRITABLE_KINDS
+        assert REPOSITORY in RESOLVED_KINDS
+
+
+class TestAllowLists:
+    """An allow entry is an exact scope; `owner/` names every repository of that owner."""
+
+    @pytest.mark.parametrize(
+        ("allow", "scope", "allowed"),
+        [
+            (("nicolaslallier/ea",), "nicolaslallier/ea", True),
+            (("nicolaslallier/ea",), "nicolaslallier/infra", False),
+            (("nicolaslallier/",), "nicolaslallier/infra", True),
+            (("nicolaslallier/",), "nicolaslallier2/infra", False),
+            (("nicolas/",), "nicolaslallier/infra", False),
+            (("nicolaslallier/",), "acme/nicolaslallier", False),
+            (("nicolaslallier/",), "nicolaslallier/", False),
+            ((), "nicolaslallier/ea", False),
+        ],
+    )
+    def test_a_repository_is_allowed_exactly_or_by_its_owner(
+        self, allow: tuple[str, ...], scope: str, allowed: bool
+    ) -> None:
+        assert scope_allowed(REPOSITORY, frozenset(allow), scope) is allowed
+
+    def test_an_owner_entry_means_nothing_for_another_kind(self) -> None:
+        assert scope_allowed(GITHUB, frozenset({"acme/"}), "acme/billing") is False
+        assert scope_allowed(GITHUB, frozenset({"acme/billing"}), "acme/billing") is True

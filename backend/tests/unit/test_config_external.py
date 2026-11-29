@@ -221,3 +221,40 @@ class TestLimits:
     def test_a_caller_never_has_more_places_than_exist(self) -> None:
         with pytest.raises(ValueError, match="external_per_caller"):
             settings(external_per_caller=9, external_max_in_flight=2)
+
+
+def repositories(**over: Any) -> dict[str, Any]:
+    return {
+        "kind": "github_repository",
+        "api_url": "https://api.github.com",
+        "web_url": "https://github.com",
+        "allow": ["NicolasLallier/"],
+        **over,
+    }
+
+
+class TestRepositoryTargets:
+    """docs/adr/0093: `owner/` names every repository of an owner; nothing looser exists."""
+
+    def test_an_owner_entry_and_an_exact_repository_are_declarable_and_lowercased(self) -> None:
+        config = settings(
+            {"github": repositories(allow=["NicolasLallier/", "Acme/Billing"])}, {"github": TOKEN}
+        )
+
+        assert config.external_targets["github"].allow == ["nicolaslallier/", "acme/billing"]
+        assert "github" in config.external_active_targets()
+
+    @pytest.mark.parametrize(
+        "allow", [["*"], ["*/"], ["nicolas*/"], ["/"], ["acme//"], ["acme/*"], ["-acme/"], ["acme"]]
+    )
+    def test_anything_looser_than_an_exact_owner_is_refused(self, allow: list[str]) -> None:
+        with pytest.raises(ValueError, match="allow"):
+            settings({"github": repositories(allow=allow)}, {"github": TOKEN})
+
+    def test_an_owner_entry_is_refused_on_an_issue_target(self) -> None:
+        with pytest.raises(ValueError, match="allow"):
+            settings({"main": github(allow=["acme/"])})
+
+    def test_a_repository_target_can_never_be_writable(self) -> None:
+        with pytest.raises(ValueError, match="writable"):
+            settings({"github": repositories(writable=True)}, {"github": TOKEN})

@@ -1512,8 +1512,11 @@ class ExternalReferenceRepository(Protocol):
         *,
         now: datetime,
         audit: AuditOf[ExternalReference],
+        confirmed: bool = True,
     ) -> ExternalReference | None:
         """Replace the cached title and state; `None` when no row holds the id.
+
+        `confirmed=False` (the provider says the object is gone) leaves `synced_at` alone.
 
         The events are a function of the row replaced: a refresh that changes nothing
         writes no line in the trail.

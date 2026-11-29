@@ -1,5 +1,7 @@
 """GitHub, Jira, Confluence and ServiceNow behind the `ExternalSystem` port — docs/adr/0073.
 
+GitHub serves two kinds: issues, and whole repositories (read-only, docs/adr/0093).
+
 Adapters in the sense this package means (like `HttpEmbedder`): each implements the port the
 domain declared, and each reaches its provider **only through an `EgressClient`**, which fixes
 the host, checks the resolved address, bounds the answer and follows no redirect. What is
@@ -34,15 +36,18 @@ from ea.domain.errors import (
     InvalidExternalReferenceError,
 )
 from ea.domain.external import (
+    GITHUB_KINDS,
     ExternalKind,
     ExternalSnapshot,
     ExternalStatus,
     IssueDraft,
+    scope_allowed,
     scope_of,
     servicenow_status,
     servicenow_table,
     split_confluence_id,
     split_github_id,
+    split_github_repo,
     split_jira_key,
 )
 from ea.repositories.external_http import (
@@ -151,11 +156,11 @@ class _Provider:
             raise self._unavailable(f"status {response.status}", status=response.status)
 
     def allows(self, scope: str) -> bool:
-        return scope in self._allow
+        return scope_allowed(self.kind, self._allow, scope)
 
     def _scope(self, kind_scope: str, what: str) -> None:
         """Refuse an object outside the allow-list before any request."""
-        if kind_scope not in self._allow:
+        if not self.allows(kind_scope):
             msg = f"{what} is not in a scope this target may read"
             raise ExternalRefusedError(msg)
 
@@ -241,6 +246,28 @@ class GithubIssues(_Provider):
             msg = "the ticket may exist but the answer was unreadable: check the provider"
             raise ExternalWriteFailedError(msg)
         return f"{scope}#{number}"
+
+
+class GithubRepositories(_Provider):
+    """A whole repository: read-only, open while active, closed once archived (ADR 0093)."""
+
+    kind = ExternalKind.GITHUB_REPOSITORY
+    label = "GitHub"
+
+    async def resolve(self, external_id: str) -> ExternalSnapshot:
+        self._identifier(external_id)
+        repo = split_github_repo(external_id)
+        payload = self._object(await self._ask(f"/repos/{repo}"), what=external_id)
+        title, archived = payload.get("full_name"), payload.get("archived")
+        if not isinstance(title, str) or not isinstance(archived, bool):
+            raise self._unavailable("the answer is not a repository")
+        return ExternalSnapshot.of(
+            title, ExternalStatus.CLOSED if archived else ExternalStatus.OPEN
+        )
+
+    async def probe(self) -> None:
+        """`/rate_limit`, as for issues: the token and the route, no quota spent."""
+        self._expect_ok(await self._ask("/rate_limit"))
 
 
 def _issue_number(body: bytes) -> int | None:
@@ -366,6 +393,7 @@ def _walk(value: object, *keys: str) -> object:
 
 _PROVIDERS: Final[dict[ExternalKind, type[_Provider]]] = {
     ExternalKind.GITHUB_ISSUE: GithubIssues,
+    ExternalKind.GITHUB_REPOSITORY: GithubRepositories,
     ExternalKind.JIRA_ISSUE: JiraIssues,
     ExternalKind.CONFLUENCE_PAGE: ConfluencePages,
     ExternalKind.SERVICENOW_TICKET: ServiceNowTickets,
@@ -373,7 +401,7 @@ _PROVIDERS: Final[dict[ExternalKind, type[_Provider]]] = {
 
 
 def _headers(kind: ExternalKind, user: str, token: str) -> dict[str, str]:
-    if kind is ExternalKind.GITHUB_ISSUE:
+    if kind in GITHUB_KINDS:
         return {
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",

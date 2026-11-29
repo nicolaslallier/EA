@@ -299,3 +299,77 @@ async def test_dry_run_is_a_strict_boolean_over_http_so_no_odd_value_opens_a_tic
 
     assert response.status_code == 422
     assert system.created == []
+
+
+@pytest_asyncio.fixture
+async def repositories_client(
+    service: ArchitectureService,
+    external_references: InMemoryExternalReferences,
+    nobody_calling: None,
+) -> AsyncIterator[httpx.AsyncClient]:
+    """docs/adr/0093: a read-only `github` target of kind `github_repository`."""
+    from ea.domain.external import ExternalKind, ExternalSnapshot, ExternalStatus
+
+    github = FakeExternalSystem("github", kind=ExternalKind.GITHUB_REPOSITORY, writable=False)
+    github.snapshots = {
+        "nicolaslallier/ea": ExternalSnapshot("nicolaslallier/EA", ExternalStatus.OPEN),
+    }
+    app = create_app(
+        Settings(debug=True, auth_enabled=True),
+        architecture_service=service,
+        external=external_references,
+        external_systems={"github": github},
+        verifier=StaticVerifier({EDITOR: an_editor(), READER: a_reader()}),
+        packages=an_empty_package_tree(),
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield client
+
+
+async def test_a_repository_is_cited_once_then_a_second_time_is_a_conflict(
+    repositories_client: httpx.AsyncClient,
+) -> None:
+    client = repositories_client
+    element = await an_element(client)
+    body = {"kind": "github_repository", "reference": "NicolasLallier/EA", "target": "github"}
+    path = f"/elements/{element}/external-references"
+
+    first = await client.post(path, json=body, headers=auth())
+    again = await client.post(path, json=body, headers=auth())
+
+    assert first.status_code == 201, first.text
+    created = first.json()
+    assert (created["kind"], created["external_id"], created["url"], created["status"]) == (
+        "github_repository",
+        "nicolaslallier/ea",
+        "https://github.test/nicolaslallier/ea",
+        "open",
+    )
+    assert (again.status_code, again.json()["error"]) == (409, "duplicate")
+    targets = await client.get("/external/targets", headers=auth(READER))
+    assert targets.json() == [
+        {"name": "github", "kind": "github_repository", "active": True, "writable": False}
+    ]
+
+
+async def test_an_issue_or_a_repository_nobody_can_see_is_refused_and_nothing_stored(
+    repositories_client: httpx.AsyncClient,
+) -> None:
+    client = repositories_client
+    element = await an_element(client)
+    path = f"/elements/{element}/external-references"
+
+    issue = await client.post(
+        path,
+        json={"kind": "github_repository", "reference": "nicolaslallier/ea#12"},
+        headers=auth(),
+    )
+    missing = await client.post(
+        path, json={"kind": "github_repository", "reference": "nicolaslallier/gone"}, headers=auth()
+    )
+
+    assert (issue.status_code, issue.json()["error"]) == (422, "invalid_external_reference")
+    assert (missing.status_code, missing.json()["error"]) == (422, "external_refused")
+    assert (await client.get(path, headers=auth())).json() == []

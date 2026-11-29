@@ -34,12 +34,14 @@ from ea.domain.exchange import (
     MAX_NEW_FOLDERS,
 )
 from ea.domain.external import (
+    GITHUB_KINDS,
     GITHUB_REPO_PATTERN,
     JIRA_PROJECT_PATTERN,
     SERVICENOW_TABLES,
     TARGET_NAME_PATTERN,
     WRITABLE_KINDS,
     ExternalKind,
+    is_owner_entry,
 )
 from ea.domain.packages import MAX_PACKAGES
 
@@ -106,11 +108,12 @@ class ExternalTargetSettings(BaseModel):
     def _allow_names_things_of_this_kind(self) -> "ExternalTargetSettings":
         normal: list[str] = []
         for entry in self.allow:
-            if self.kind is ExternalKind.GITHUB_ISSUE:
+            if self.kind in GITHUB_KINDS:
                 found = entry.strip().lower()
-                ok = bool(re.fullmatch(GITHUB_REPO_PATTERN, found)) and not found.endswith(
-                    ("/.", "/..")
-                )
+                ok = (
+                    bool(re.fullmatch(GITHUB_REPO_PATTERN, found))
+                    and not found.endswith(("/.", "/.."))
+                ) or is_owner_entry(self.kind, found)
             elif self.kind is ExternalKind.JIRA_ISSUE:
                 found = entry.strip().upper()
                 ok = bool(re.fullmatch(JIRA_PROJECT_PATTERN, found))

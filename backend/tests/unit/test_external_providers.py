@@ -35,6 +35,7 @@ from ea.repositories.external_http import EgressClient
 from ea.repositories.external_providers import (
     ConfluencePages,
     GithubIssues,
+    GithubRepositories,
     JiraIssues,
     ServiceNowTickets,
     build_provider,
@@ -86,6 +87,18 @@ def github(handler: Handler, *, allow: tuple[str, ...] = ("acme/billing",)) -> G
     )
 
 
+def repository(
+    handler: Handler, *, allow: tuple[str, ...] = ("nicolaslallier/",)
+) -> GithubRepositories:
+    return GithubRepositories(
+        "github",
+        web_url="https://github.com",
+        allow=allow,
+        writable=False,
+        egress=egress(handler, "https://api.github.test"),
+    )
+
+
 def jira(handler: Handler, *, allow: tuple[str, ...] = ("PROJ",)) -> JiraIssues:
     return JiraIssues(
         "jira",
@@ -125,6 +138,15 @@ CASES = {
         {"title": "Fix rounding", "state": "closed"},
         "Fix rounding",
         "/repos/acme/billing/issues/12",
+    ),
+    "repository": Case(
+        ExternalKind.GITHUB_REPOSITORY,
+        repository,
+        "nicolaslallier/ea",
+        {"full_name": "nicolaslallier/EA", "archived": False},
+        {"full_name": "nicolaslallier/EA", "archived": True},
+        "nicolaslallier/EA",
+        "/repos/nicolaslallier/ea",
     ),
     "jira": Case(
         ExternalKind.JIRA_ISSUE,
@@ -353,6 +375,8 @@ class TestScopes:
             (github, "acme/payroll#1"),
             (jira, "HR-1"),
             (servicenow, "CHG0000001"),
+            (repository, "acme/billing"),
+            (repository, "nicolaslallier2/ea"),
         ],
     )
     async def test_an_object_off_the_allow_list_is_refused_without_any_request(
@@ -377,6 +401,9 @@ class TestScopes:
             (jira, "PROJ-1/../x"),
             (confluence, "12/../x"),
             (servicenow, "INC0012345^x"),
+            (repository, "nicolaslallier/.."),
+            (repository, "nicolaslallier/ea#1"),
+            (repository, "nicolaslallier/ea/../../x"),
         ],
     )
     async def test_an_identifier_altered_in_storage_never_becomes_a_path(
@@ -615,6 +642,7 @@ class TestAuthentication:
     def test_a_target_with_a_free_link_kind_has_no_provider(self) -> None:
         assert ExternalKind.URL not in {
             GithubIssues.kind,
+            GithubRepositories.kind,
             JiraIssues.kind,
             ConfluencePages.kind,
             ServiceNowTickets.kind,
@@ -635,3 +663,75 @@ async def test_a_provider_states_what_the_deployment_declared_and_closes_its_cli
     )
     assert provider.allows("acme/billing") and not provider.allows("acme/other")
     await provider.aclose()
+
+
+@pytest.mark.asyncio
+class TestRepositories:
+    """docs/adr/0093: a repository is read-only, and an archive is how it closes."""
+
+    async def test_an_archived_flag_that_is_not_a_boolean_is_never_cached(self) -> None:
+        provider, _ = answering(
+            CASES["repository"],
+            httpx.Response(200, json={"full_name": "nicolaslallier/EA", "archived": "no"}),
+        )
+
+        with pytest.raises(ExternalUnavailableError):
+            await provider.resolve("nicolaslallier/ea")  # type: ignore[attr-defined]
+
+    async def test_an_exact_entry_allows_that_repository_alone(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=CASES["repository"].open_answer)
+
+        exact = repository(handler, allow=("nicolaslallier/ea",))
+
+        assert (await exact.resolve("nicolaslallier/ea")).status is ExternalStatus.OPEN
+        assert exact.allows("nicolaslallier/ea") and not exact.allows("nicolaslallier/infra")
+        with pytest.raises(ExternalRefusedError):
+            await exact.resolve("nicolaslallier/infra")
+
+    async def test_it_never_opens_a_ticket_even_if_asked(self) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(201, json={"number": 1})
+
+        with pytest.raises(ExternalWriteFailedError):
+            await repository(handler).create_issue("nicolaslallier/ea", IssueDraft.of("t", ""))
+
+        assert seen == []
+
+    def test_it_presents_its_token_as_github_does(self) -> None:
+        from ea.core.config import ExternalTargetSettings
+
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(200, json=CASES["repository"].open_answer)
+
+        target = ExternalTargetSettings(
+            kind=ExternalKind.GITHUB_REPOSITORY,
+            api_url="https://api.github.test",
+            web_url="https://github.com",
+            allow=["nicolaslallier/"],
+        )
+        import asyncio
+
+        provider = build_provider(
+            "github",
+            target,
+            token=TOKEN,
+            timeout=1,
+            total_timeout=2,
+            max_bytes=10_000,
+            ca_cert=None,
+            resolver=_resolve,
+            transport=httpx.MockTransport(handler),
+        )
+        snapshot = asyncio.run(provider.resolve("nicolaslallier/ea"))
+
+        assert isinstance(provider, GithubRepositories)
+        assert snapshot == ExternalSnapshot("nicolaslallier/EA", ExternalStatus.OPEN)
+        assert seen[0].headers["authorization"] == f"Bearer {TOKEN}"
+        assert seen[0].headers["x-github-api-version"] == "2022-11-28"

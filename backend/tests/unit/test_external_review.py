@@ -217,3 +217,28 @@ class TestTheOrderOfARiskyWrite:
             )
 
         assert len(external_system.created) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_repository_is_linked_under_the_same_guard(
+    external_references: object,
+    service: ArchitectureService,
+    repository: InMemoryRepository,
+) -> None:
+    """docs/adr/0093: the new kind passes the one guard, before the provider is asked."""
+    system = FakeExternalSystem("github", kind=ExternalKind.GITHUB_REPOSITORY, writable=False)
+    system.snapshots = {"nicolaslallier/ea": ExternalSnapshot("x", ExternalStatus.OPEN)}
+    references = ExternalReferenceService(
+        external_references,  # type: ignore[arg-type]
+        service,
+        {"github": system},
+        clock=lambda: FIXED_NOW,
+    )
+    element = await frozen(service, repository, approval_state=ApprovalState.APPROVED)
+
+    with pytest.raises(ElementLockedError):
+        await references.link(
+            element, kind=ExternalKind.GITHUB_REPOSITORY, reference="nicolaslallier/ea"
+        )
+
+    assert system.calls == []
