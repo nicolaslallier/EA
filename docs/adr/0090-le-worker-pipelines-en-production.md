@@ -1,14 +1,15 @@
 ---
 titre: Le worker pipelines/ en production — deux services de la pile ea, un registre de flows, les secrets par OpenBao
 date: 2026-11-29
-statut: Accepté
+statut: Proposition
 affects: pipelines/src/pipelines/registry.py, pipelines/src/pipelines/settings.py, pipelines/src/pipelines/__main__.py, pipelines/Dockerfile, deploy/ea.stack.yml, deploy/ea.env.example, scripts/vault-render-env.sh, scripts/portainer-stack.sh, .github/workflows/images.yml, .github/dependabot.yml
 ---
 
 # 90. Le worker `pipelines/` en production
 
 Date : 2026-11-29
-Statut : Accepté — amende la partie déploiement de [`0028`](0028-pipelines-python-dans-le-depot-ea.md)
+Statut : Proposition — amende la partie déploiement de [`0028`](0028-pipelines-python-dans-le-depot-ea.md) ;
+les deux passent à *Accepté* après le premier artefact de `rafraichir-references` en production
 
 Lot 7.0 de la vague 4 du programme « EA au standard TOGAF ». Socle des lots 7 (découverte du
 homelab), 8 (dépôts) et 9 (digest), dont les flows viendront chacune par une entrée du registre
@@ -43,7 +44,7 @@ entrent dans OpenBao **avant** la fusion (la fusion déploie, [`0079`](0079-imag
 
 | Service | Image | Réseau | Port | État |
 |---|---|---|---|---|
-| `prefect` | `prefecthq/prefect:<version du lock>-python3.12@sha256:…`, la même que la pile locale | `default` seulement | aucun | SQLite, `PREFECT_HOME=/var/lib/prefect` sur le volume `ea-prefect-data` |
+| `prefect` | `prefecthq/prefect:<version du lock>-python3.12@sha256:…`, la même que la pile locale | `default` seulement, alias `ea-prefect` | aucun | SQLite, `PREFECT_HOME=/var/lib/prefect` sur le volume `ea-prefect-data` |
 | `worker` | `ghcr.io/nicolaslallier/ea-pipelines:${EA_IMAGE_TAG}@${EA_PIPELINES_DIGEST:?}` | `default` + `infra-net` (joint l'API sous `ea-api`) | aucun | aucun |
 
 - **Un serveur Prefect propre à EA, en SQLite.** L'état de Prefect (déploiements, passages,
@@ -107,6 +108,21 @@ trois. Le paquet doit donc exister **et être public avant la fusion** :
 Un oubli de 2 ou 3 fait échouer Deploy **avant** Portainer, avec un message qui le nomme : la pile
 en ligne reste celle d'avant.
 
+**Deploy attend que `prefect` soit sain** (le worker en dépend, `condition: service_healthy`) : le
+healthcheck lui laisse `start_period` 30 s puis 10 essais à 10 s, soit **jusqu'à 130 s** de plus
+qu'avant au redéploiement, et un `prefect` qui ne devient jamais sain fait échouer le redéploiement.
+
+### Retour arrière
+
+- **Vers un tag d'avant cette décision** : `ea-pipelines` n'y existe pas, et `make app-up` ne résout
+  les digests que pour le tag demandé. Un retour arrière vers un `sha-<commit>` antérieur donne donc
+  `EA_BACKEND_DIGEST` et `EA_FRONTEND_DIGEST` explicitement (terminal ou `deploy/ea.env`), et
+  `EA_PIPELINES_DIGEST` celui d'une image `ea-pipelines` existante, tant que la pile la déclare.
+- **Un revert de ce commit** redéploie une pile sans `prefect` ni `worker`, mais `portainer-stack.sh`
+  redéploie avec `Prune: false` : les deux conteneurs restent, **orphelins**, et continuent de
+  tourner. Ils se retirent à la main dans Portainer (environnement 7), avec le volume
+  `ea-prefect-data` si on n'en veut plus.
+
 ## Alternatives envisagées et écartées
 
 | Option | Pour | Contre | Verdict |
@@ -123,14 +139,16 @@ en ligne reste celle d'avant.
   l'API et le SPA ne sont plus redéployés non plus. C'est le coût de la pile unique, payé une fois.
 - **Un worker en boucle de redémarrage n'arrête pas l'API**, mais bruite Portainer : un
   `PIPELINES_FLOWS` qui nomme une flow sans ses réglages en est la cause attendue, et son journal
-  nomme la variable.
+  nomme la variable. **Deploy reste vert** dans ce cas : Portainer a démarré le conteneur, il ne
+  surveille pas qu'il reste debout. La vérification après fusion se fait donc dans Portainer, pas
+  dans le statut du workflow.
 - **Une construction ratée d'`ea-pipelines` fait échouer Images**, donc aucun Deploy : le couplage
   de la pile unique vaut aussi pour la construction.
 - **Un cron manqué n'est pas rattrapé** (le mini s'arrête parfois) : les flows sont idempotentes, la
   suivante suffit.
 - **Le Python de `pipelines/` est désormais 3.12, comme celui du serveur Prefect** ; le changer se
   fait à la main, avec le tag du serveur.
-- **Vérification après la fusion** (ce qui fait d'`0028` une décision acceptée) : dans Portainer,
+- **Vérification après la fusion** (ce qui fera passer `0028` et cette décision à *Accepté*) : dans Portainer,
   environnement 7, `worker` est `running` et son journal liste `rafraichir-references/quotidien` ;
   `/health` de l'API reste `ok` ; le lendemain 5 h, l'artefact `rafraichir-references` existe.
   Vérifié avant la fusion sur une copie locale (image construite ici, Prefect SQLite, mêmes

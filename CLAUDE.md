@@ -18,8 +18,10 @@ catalogue through the EA API, never through `/mcp`, never through a repository
 (see `docs/adr/0028`): `alimenter-catalogue` reads a source file from MinIO and
 asks an LLM for the ArchiMate elements and relationships it describes;
 `rafraichir-references` refreshes the cache of the external references. **The
-worker is deployed** (`docs/adr/0090`, amending `0028`): two services of the
-`ea` stack, `prefect` (its own server, SQLite on the volume `ea-prefect-data`,
+worker is declared in the deployed stack, not yet verified there**
+(`docs/adr/0090`, amending `0028`, both still a *Proposition* until the first
+scheduled run leaves its artifact): two services of the `ea` stack, `prefect`
+(its own server, SQLite on the volume `ea-prefect-data`, alias `ea-prefect`,
 no port) and `worker` (`ghcr.io/nicolaslallier/ea-pipelines`, built by
 `images.yml`). `pipelines/registry.py` holds one entry per flow — deployment,
 cron in `America/Toronto`, the settings it requires, the parameters of a

@@ -71,9 +71,9 @@ updates:
       - dependency-name: prefecthq/prefect
         update-types: [version-update:semver-patch, version-update:semver-minor, version-update:semver-major]
 
-  # Les images de base des Dockerfile de frontend/ (construit par
-  # .github/workflows/images.yml) et de pipelines/, épinglées par tag et digest pour la
-  # même raison.
+  # L'image de base du Dockerfile de frontend/ (construit par
+  # .github/workflows/images.yml), épinglée par tag et digest pour la même
+  # raison. pipelines/ et backend/ ont chacun leur bloc, plus bas.
   - package-ecosystem: docker
     directories:
       - /frontend

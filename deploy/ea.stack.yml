@@ -169,8 +169,12 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+    # Un alias propre : « prefect » nu est un nom qu'un autre réseau pourrait
+    # aussi porter. Le worker le joint par lui (PREFECT_API_URL).
     networks:
-      - default
+      default:
+        aliases:
+          - ea-prefect
 
   # Le worker : `python -m pipelines` sert les flows de PIPELINES_FLOWS, avec
   # leurs planifications (pipelines/registry.py, America/Toronto). Il écrit dans
@@ -187,7 +191,7 @@ services:
     extra_hosts:
       - "keycloak.famillelallier.net:192.168.2.10"
     environment:
-      PREFECT_API_URL: http://prefect:4200/api
+      PREFECT_API_URL: http://ea-prefect:4200/api
       PREFECT_API_AUTH_STRING: ${EA_PREFECT_AUTH_STRING:?EA_PREFECT_AUTH_STRING est obligatoire (OpenBao infra/ea, utilisateur:motdepasse)}
       # Les flows servies, séparées par des virgules. Chacune exige ses réglages
       # et le worker refuse de démarrer en nommant celui qui manque :

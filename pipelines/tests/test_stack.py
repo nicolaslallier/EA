@@ -308,8 +308,17 @@ def test_the_deployed_prefect_and_its_worker_share_one_required_auth_string() ->
 
 def test_the_deployed_prefect_is_off_the_shared_network() -> None:
     """Only the worker talks to it, never another container of the mini's infra-net."""
-    assert _deployed_service("prefect")["networks"] == ["default"]
-    assert _deployed_environment("worker")["PREFECT_API_URL"] == "http://prefect:4200/api"
+    assert _deployed_service("prefect")["networks"] == {"default": {"aliases": ["ea-prefect"]}}
+    assert _deployed_environment("worker")["PREFECT_API_URL"] == "http://ea-prefect:4200/api"
+
+
+def test_only_prefect_and_the_worker_share_the_stack_network() -> None:
+    """The API and the SPA stay on infra-net alone: nothing else reaches Prefect."""
+    services = _deployed()["services"]
+    assert isinstance(services, dict)
+    on_default = {name for name, service in services.items() if "default" in service["networks"]}
+
+    assert on_default == {"prefect", "worker"}
 
 
 def test_the_deployed_worker_receives_only_its_own_settings_and_its_prefect() -> None:

@@ -739,7 +739,12 @@ THE_BAO_TOKEN = "s.BAO_SECRET_0123"
 
 THE_VAULT = {"EA_DB_PASSWORD": "pw", "EA_S3_SECRET_KEY": "s3"}
 #: infra/ea (docs/adr/0090): the worker's client secret and its Prefect's auth string.
-THE_EA_VAULT = {"PIPELINES_EA_CLIENT_SECRET": "cs", "EA_PREFECT_AUTH_STRING": "admin:pf"}
+#: A key of a later flow (lot 7) is already there: no line of the stack reads it, none is rendered.
+THE_EA_VAULT = {
+    "PIPELINES_EA_CLIENT_SECRET": "cs",
+    "EA_PREFECT_AUTH_STRING": "admin:pf",
+    "PIPELINES_INVENTORY_TOKEN": "inventory-token",
+}
 
 
 def _render_env(
@@ -861,6 +866,8 @@ def test_the_worker_secrets_are_rendered_from_infra_ea(tmp_path: Path) -> None:
     assert "PIPELINES_EA_CLIENT_SECRET=cs" in lines
     assert "EA_PREFECT_AUTH_STRING=admin:pf" in lines
     assert "EA_POSTGRES_PASSWORD=pw" in lines
+    assert "PIPELINES_INVENTORY_TOKEN" not in rendered
+    assert "inventory-token" not in rendered + done.stdout + done.stderr
 
 
 @needs_tools
