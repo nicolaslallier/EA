@@ -1,0 +1,75 @@
+{
+  "profile_format": 1,
+  "name": "Maison",
+  "description": "Les objectifs personnels du foyer et où ils en sont. L'échéance est la propriété valid_until, que la feuille de route lit déjà. Les vraies valeurs se saisissent dans EA, jamais dans le dépôt.",
+  "stereotypes": [
+    {
+      "name": "Objectif personnel",
+      "base_type": "goal",
+      "colour": null,
+      "icon_key": "user",
+      "properties": [
+        {
+          "key": "goal_status",
+          "label": "Statut",
+          "required": true,
+          "kind": "enum",
+          "allowed_values": [
+            "à démarrer",
+            "en cours",
+            "à risque",
+            "atteint"
+          ],
+          "template": null,
+          "help": "Où en est l'objectif ; le tableau de bord le lit dans cet ordre."
+        },
+        {
+          "key": "progress",
+          "label": "Progression (%)",
+          "required": true,
+          "kind": "enum",
+          "allowed_values": [
+            "0",
+            "5",
+            "10",
+            "15",
+            "20",
+            "25",
+            "30",
+            "35",
+            "40",
+            "45",
+            "50",
+            "55",
+            "60",
+            "65",
+            "70",
+            "75",
+            "80",
+            "85",
+            "90",
+            "95",
+            "100"
+          ],
+          "template": null,
+          "help": "En pour cent, par pas de cinq ; le tableau de bord en fait la moyenne."
+        },
+        {
+          "key": "domain",
+          "label": "Domaine",
+          "required": false,
+          "kind": "enum",
+          "allowed_values": [
+            "santé",
+            "finances",
+            "temps libre",
+            "apprentissage",
+            "famille"
+          ],
+          "template": null,
+          "help": "Le moteur dont l'objectif relève."
+        }
+      ]
+    }
+  ]
+}

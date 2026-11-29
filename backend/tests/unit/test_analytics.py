@@ -111,6 +111,44 @@ class TestTheTogafReadings:
         assert read_rank("time_decision", "keep") is None
 
 
+class TestTheHouseholdReadings:
+    """The two keys of the `Maison` model (docs/adr/0091): a progress and a goal's status."""
+
+    def test_progress_is_a_number(self) -> None:
+        assert read_number("42") == 42.0
+        assert read_rank("progress", "42") is None  # a number, not a rank
+
+    def test_a_goal_status_is_read_in_its_declared_order(self) -> None:
+        statuses = ("à démarrer", "en cours", "à risque", "atteint")
+        assert [read_rank("goal_status", v) for v in statuses] == [0, 1, 2, 3]
+
+    def test_a_goal_status_is_read_whatever_its_case_and_blanks(self) -> None:
+        assert read_rank("goal_status", "  À Risque ") == 2
+        assert read_rank("goal_status", "ATTEINT") == 3
+
+    @pytest.mark.parametrize("raw", ["fini", "a risque", "en-cours", ""])
+    def test_any_other_status_has_no_rank(self, raw: str) -> None:
+        assert read_rank("goal_status", raw) is None
+
+    def test_an_unknown_status_is_counted_invalid_and_an_unreadable_progress_left_out(
+        self,
+    ) -> None:
+        dims = (Dimension.parse("property:goal_status"),)
+        elements = [
+            an_element(E.GOAL, "a", properties={"goal_status": "en cours", "progress": "20"}),
+            an_element(E.GOAL, "b", properties={"goal_status": "fini", "progress": "20 %"}),
+        ]
+
+        result = summarise(group_elements(elements, dims, "progress"), dims, Metric.AVG, "progress")
+
+        assert [(b.keys, b.count) for b in result.buckets] == [
+            (("en cours",), 1),
+            ((INVALID_KEY,), 1),
+        ]
+        assert result.buckets[0].value == 20.0
+        assert result.unreadable == 1
+
+
 class TestDimensions:
     def test_they_parse_and_print_back(self) -> None:
         for text in ("element_type", "layer", "property:risk"):

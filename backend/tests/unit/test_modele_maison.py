@@ -1,0 +1,330 @@
+"""The `Maison` starter model of `docs/modeles/maison/` (docs/adr/0091).
+
+The files are imported by a person through *Échanges*, so nothing here runs them: this
+suite reads them the way the import does (`parse_csv`, the profile and template
+validators) and holds them to three promises. Every type and every link is one the
+metamodel permits — read from `domain/archimate`, never asserted from memory. The two
+sets fit together: the strategy set only names elements of its own or of the motivation
+set, which is imported first. And **nothing personal is versioned**: no figure in a name,
+a description or a property value, and a `progress` of `0` everywhere — real goals,
+amounts and dates are typed into EA, never into this repository.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from ea.api.schemas import DiagramTemplateCreate, ProfileDocument
+from ea.domain.analytics import ANALYTIC_PROPERTIES, GOAL_STATUSES, read_number, read_rank
+from ea.domain.archimate import ElementType, RelationshipType
+from ea.domain.archimate.rules import permitted_relationships
+from ea.domain.archimate.viewpoints import ViewpointId, refuse_types_outside
+from ea.domain.diagram_templates import MAX_SLOTS, MAX_TEMPLATE_LINKS, check_body, parse_body
+from ea.domain.exchange import ExchangeElement, ExchangeModel, ExchangeRelationship
+from ea.domain.profiles import PropertyKind, profile_from_document
+from ea.domain.timeline import validate_lifespan_properties
+from ea.formats.csv_files import parse_csv
+
+MODEL = Path(__file__).parents[3] / "docs" / "modeles" / "maison"
+#: In the order they are imported: the strategy set links to the motivation set.
+SETS = ("motivation", "strategie")
+FIGURE = re.compile(r"[0-9]")
+NOW = datetime(2026, 11, 29, tzinfo=UTC)
+
+
+def read_set(name: str) -> ExchangeModel:
+    folder = MODEL / name
+    return parse_csv(
+        (folder / "elements.csv").read_bytes(),
+        (folder / "relations.csv").read_bytes(),
+        (folder / "properties.csv").read_bytes(),
+    )
+
+
+@pytest.fixture(scope="module")
+def sets() -> dict[str, ExchangeModel]:
+    return {name: read_set(name) for name in SETS}
+
+
+def every_element(sets: dict[str, ExchangeModel]) -> list[ExchangeElement]:
+    return [element for name in SETS for element in sets[name].elements]
+
+
+def every_link(sets: dict[str, ExchangeModel]) -> list[ExchangeRelationship]:
+    return [link for name in SETS for link in sets[name].relationships]
+
+
+def load_json(name: str) -> dict[str, Any]:
+    loaded: dict[str, Any] = json.loads((MODEL / name).read_text(encoding="utf-8"))
+    return loaded
+
+
+class TestTheSetsRead:
+    @pytest.mark.parametrize("name", SETS)
+    def test_every_row_reads_and_nothing_is_said_about_it(
+        self, sets: dict[str, ExchangeModel], name: str
+    ) -> None:
+        model = sets[name]
+
+        assert model.unreadable == ()
+        assert [issue.code for issue in model.issues] == []
+        assert model.elements and model.relationships
+
+    def test_an_identifier_names_one_thing_across_both_sets(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        ids = [e.identifier for e in every_element(sets)] + [r.identifier for r in every_link(sets)]
+        assert [i for i, n in Counter(ids).items() if n > 1] == []
+
+    def test_a_name_is_used_once_per_type_as_the_catalogue_requires(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        keys = Counter((e.element_type, e.name.strip().lower()) for e in every_element(sets))
+        assert [key for key, n in keys.items() if n > 1] == []
+
+    def test_no_application_component_it_comes_from_the_repositories(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        types = {e.element_type for e in every_element(sets)}
+        assert ElementType.APPLICATION_COMPONENT not in types
+        assert types == {
+            ElementType.STAKEHOLDER,
+            ElementType.DRIVER,
+            ElementType.GOAL,
+            ElementType.OUTCOME,
+            ElementType.PRINCIPLE,
+            ElementType.CAPABILITY,
+            ElementType.COURSE_OF_ACTION,
+        }
+
+
+class TestEveryLinkIsOneTheMetamodelPermits:
+    def test_each_end_is_in_its_own_set_or_in_one_imported_before(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        known: set[str] = set()
+        for name in SETS:
+            known |= {e.identifier for e in sets[name].elements}
+            loose = [
+                link.identifier
+                for link in sets[name].relationships
+                if link.source not in known or link.target not in known
+            ]
+            assert loose == [], name
+
+    def test_each_link_is_permitted_between_its_two_types(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        types = {e.identifier: e.element_type for e in every_element(sets)}
+        refused = [
+            link.identifier
+            for link in every_link(sets)
+            if link.relationship_type
+            not in permitted_relationships(types[link.source], types[link.target])
+        ]
+        assert refused == []
+
+    def test_the_chain_is_the_one_the_adr_records(self, sets: dict[str, ExchangeModel]) -> None:
+        types = {e.identifier: e.element_type for e in every_element(sets)}
+        chain = {
+            (types[link.source], link.relationship_type, types[link.target])
+            for link in every_link(sets)
+        }
+        assert chain == {
+            (ElementType.STAKEHOLDER, RelationshipType.ASSOCIATION, ElementType.DRIVER),
+            (ElementType.DRIVER, RelationshipType.INFLUENCE, ElementType.GOAL),
+            (ElementType.OUTCOME, RelationshipType.REALIZATION, ElementType.GOAL),
+            (ElementType.COURSE_OF_ACTION, RelationshipType.REALIZATION, ElementType.OUTCOME),
+            (ElementType.COURSE_OF_ACTION, RelationshipType.AGGREGATION, ElementType.CAPABILITY),
+            (ElementType.CAPABILITY, RelationshipType.REALIZATION, ElementType.PRINCIPLE),
+        }
+
+    def test_the_link_the_first_plan_wanted_is_refused_hence_the_aggregation(self) -> None:
+        """`capability` realizing a `course_of_action` is not in Appendix B (docs/adr/0091)."""
+        assert RelationshipType.REALIZATION not in permitted_relationships(
+            ElementType.CAPABILITY, ElementType.COURSE_OF_ACTION
+        )
+
+    def test_no_element_is_left_without_a_link(self, sets: dict[str, ExchangeModel]) -> None:
+        linked = {end for link in every_link(sets) for end in (link.source, link.target)}
+        assert [e.name for e in every_element(sets) if e.identifier not in linked] == []
+
+
+class TestNothingPersonalIsVersioned:
+    """Open question 5 of the programme: `Maison` is readable by every account of the realm."""
+
+    def test_no_figure_in_a_name_a_description_or_a_documentation(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        texts = [
+            text for e in every_element(sets) for text in (e.name, e.description, e.documentation)
+        ] + [link.name for link in every_link(sets)]
+        assert [text for text in texts if FIGURE.search(text)] == []
+
+    def test_no_figure_in_a_property_but_a_progress_of_zero(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        figures = [
+            (e.name, key)
+            for e in every_element(sets)
+            for key, value in e.properties.items()
+            if FIGURE.search(value) and (key, value) != ("progress", "0")
+        ]
+        assert figures == []
+
+    def test_every_goal_starts_at_zero_and_not_started(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        goals = [e for e in every_element(sets) if e.element_type is ElementType.GOAL]
+
+        assert goals
+        assert {e.properties.get("progress") for e in goals} == {"0"}
+        assert {e.properties.get("goal_status") for e in goals} == {GOAL_STATUSES[0]}
+
+    def test_no_date_is_versioned(self, sets: dict[str, ExchangeModel]) -> None:
+        dated = [
+            e.name for e in every_element(sets) if {"valid_from", "valid_until"} & set(e.properties)
+        ]
+        assert dated == []
+
+    @pytest.mark.parametrize("name", ["profil-maison.json", "modele-de-diagramme.json"])
+    def test_no_figure_in_the_texts_of_the_profile_and_the_template(self, name: str) -> None:
+        texts: list[str] = []
+
+        def walk(node: object, key: str = "") -> None:
+            if isinstance(node, dict):
+                for k, v in node.items():
+                    walk(v, k)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v, key)
+            elif isinstance(node, str) and key in {"name", "description", "label", "help", "text"}:
+                texts.append(node)
+
+        walk(load_json(name))
+        assert texts
+        assert [text for text in texts if FIGURE.search(text)] == []
+
+
+class TestTheSetMeetsTheRulesOfTheDeployment:
+    def test_every_element_has_a_description(self, sets: dict[str, ExchangeModel]) -> None:
+        assert [e.name for e in every_element(sets) if not e.description.strip()] == []
+
+    def test_a_principle_states_itself_and_its_reason(self, sets: dict[str, ExchangeModel]) -> None:
+        """The deployment's `EA_QUALITY_REQUIRED` asks `statement` and `rationale` of one."""
+        principles = [e for e in every_element(sets) if e.element_type is ElementType.PRINCIPLE]
+        assert principles
+        for principle in principles:
+            assert principle.properties.get("statement", "").strip(), principle.name
+            assert principle.properties.get("rationale", "").strip(), principle.name
+
+    def test_every_analytic_value_reads(self, sets: dict[str, ExchangeModel]) -> None:
+        unreadable = [
+            (e.name, key)
+            for e in every_element(sets)
+            for key, value in e.properties.items()
+            if key in ANALYTIC_PROPERTIES
+            and read_rank(key, value) is None
+            and read_number(value) is None
+        ]
+        assert unreadable == []
+
+    def test_the_properties_pass_the_rules_of_time(self, sets: dict[str, ExchangeModel]) -> None:
+        for element in every_element(sets):
+            assert validate_lifespan_properties(element.properties) == element.properties
+
+
+@pytest.fixture(scope="module")
+def document() -> dict[str, Any]:
+    return ProfileDocument.model_validate(load_json("profil-maison.json")).model_dump(mode="python")
+
+
+@pytest.fixture(scope="module")
+def request_body() -> DiagramTemplateCreate:
+    return DiagramTemplateCreate.model_validate(load_json("modele-de-diagramme.json"))
+
+
+class TestTheProfile:
+    def test_it_is_a_document_the_import_accepts(self, document: dict[str, Any]) -> None:
+        profile = profile_from_document(document, now=NOW)
+
+        assert profile.name == "Maison"
+        assert [(s.name, s.base_type) for s in profile.stereotypes] == [
+            ("Objectif personnel", ElementType.GOAL)
+        ]
+
+    def test_the_status_it_offers_is_the_one_the_dashboard_reads(
+        self, document: dict[str, Any]
+    ) -> None:
+        props = {
+            p.key: p for p in profile_from_document(document, now=NOW).stereotypes[0].properties
+        }
+
+        assert props["goal_status"].kind is PropertyKind.ENUM
+        assert props["goal_status"].allowed_values == GOAL_STATUSES
+        assert props["goal_status"].required and props["progress"].required
+
+    def test_every_progress_it_offers_is_a_percentage(self, document: dict[str, Any]) -> None:
+        props = {
+            p.key: p for p in profile_from_document(document, now=NOW).stereotypes[0].properties
+        }
+        values = [read_number(v) for v in props["progress"].allowed_values]
+
+        assert values[0] == 0 and values[-1] == 100
+        assert all(v is not None and 0 <= v <= 100 for v in values)
+
+    def test_the_starter_goals_fit_the_profile(
+        self, sets: dict[str, ExchangeModel], document: dict[str, Any]
+    ) -> None:
+        stereotype = profile_from_document(document, now=NOW).stereotypes[0]
+        for goal in (e for e in every_element(sets) if e.element_type is ElementType.GOAL):
+            for prop in stereotype.properties:
+                value = goal.properties.get(prop.key)
+                assert value is not None or not prop.required, (goal.name, prop.key)
+                if value is not None and prop.kind is PropertyKind.ENUM:
+                    assert value in prop.allowed_values, (goal.name, prop.key)
+
+
+class TestTheDiagramTemplate:
+    def test_it_is_a_body_the_library_accepts(self, request_body: DiagramTemplateCreate) -> None:
+        body = parse_body(request_body.body.raw())
+        check_body(body)
+
+        assert len(body.slots) <= MAX_SLOTS and len(body.links) <= MAX_TEMPLATE_LINKS
+
+    def test_its_links_are_the_chain_and_the_application_realizing_a_capability(
+        self, sets: dict[str, ExchangeModel], request_body: DiagramTemplateCreate
+    ) -> None:
+        body = parse_body(request_body.body.raw())
+        slot_type = {slot.key: slot.element_type for slot in body.slots}
+        drawn = {
+            (slot_type[link.source_key], link.relationship_type, slot_type[link.target_key])
+            for link in body.links
+        }
+        types = {e.identifier: e.element_type for e in every_element(sets)}
+        imported = {
+            (types[link.source], link.relationship_type, types[link.target])
+            for link in every_link(sets)
+        }
+
+        assert drawn - imported == {
+            (
+                ElementType.APPLICATION_COMPONENT,
+                RelationshipType.REALIZATION,
+                ElementType.CAPABILITY,
+            )
+        }
+        assert imported <= drawn
+
+    def test_the_layered_viewpoint_admits_every_slot(
+        self, request_body: DiagramTemplateCreate
+    ) -> None:
+        body = parse_body(request_body.body.raw())
+        refuse_types_outside(ViewpointId.LAYERED, [slot.element_type for slot in body.slots])

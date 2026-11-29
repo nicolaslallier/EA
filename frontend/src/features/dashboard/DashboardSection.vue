@@ -10,7 +10,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { usePackages } from '../packages/usePackages'
 import HeatmapChart from './HeatmapChart.vue'
-import { keyLabel } from './presentation'
+import { keyLabel, PRESETS } from './presentation'
 import { useDashboard, type DashboardQuestion, type Metric } from './useDashboard'
 
 const route = useRoute()
@@ -95,6 +95,12 @@ const unreadable = computed(() => dashboard.heatmap.value?.unreadable ?? 0)
       </div>
     </form>
 
+    <ul class="presets" aria-label="Questions préréglées">
+      <li v-for="preset in PRESETS" :key="preset.label">
+        <RouterLink :to="{ query: preset.query }">{{ preset.label }}</RouterLink>
+      </li>
+    </ul>
+
     <p v-if="dashboard.status.value === 'error'" class="banner banner--error" role="alert">
       {{ dashboard.error.value }}
     </p>
@@ -129,6 +135,14 @@ const unreadable = computed(() => dashboard.heatmap.value?.unreadable ?? 0)
 </template>
 
 <style scoped>
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
 .tiles {
   display: flex;
   flex-wrap: wrap;

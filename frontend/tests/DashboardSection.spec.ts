@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 
 import DashboardSection from '../src/features/dashboard/DashboardSection.vue'
-import { catalogueQuery, keyLabel, swatchOf } from '../src/features/dashboard/presentation'
+import { catalogueQuery, keyLabel, PRESETS, swatchOf } from '../src/features/dashboard/presentation'
 import { createAppRouter } from '../src/router'
 import { aHeatmap, anAggregate, aPackage, stubApi, type Route } from './support/api'
 
@@ -46,7 +46,32 @@ describe('the presentation tables', () => {
   })
 })
 
+describe('the preset questions', () => {
+  it('ask the goals of the household by status, and their average progress', () => {
+    expect(PRESETS.map((preset) => preset.query)).toEqual([
+      { by: 'package', cols: 'property:goal_status', metric: 'count' },
+      { by: 'package', cols: 'property:goal_status', metric: 'avg', property: 'progress' },
+    ])
+  })
+})
+
 describe('DashboardSection', () => {
+  it('offers the preset questions as links that put the question in the URL', async () => {
+    const { router } = await open()
+
+    const presets = within(await screen.findByRole('list', { name: /questions préréglées/i }))
+    await fireEvent.click(presets.getByRole('link', { name: /progression moyenne/i }))
+
+    await waitFor(() => {
+      expect(router.currentRoute.value.query).toMatchObject({
+        by: 'package',
+        cols: 'property:goal_status',
+        metric: 'avg',
+        property: 'progress',
+      })
+    })
+  })
+
   it('shows a tile per bucket with the total', async () => {
     await open()
 

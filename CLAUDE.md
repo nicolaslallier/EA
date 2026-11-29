@@ -492,6 +492,20 @@ opened but not linked is `502 external_link_failed` naming it. The refresh queue
 the 50-reference cap is counted by the store under the element's row lock. Under a published package a
 reference is frozen like a document (migration `0022`), its cached title and state still refreshed.
 
+## The household is a model, and only its structure is versioned
+
+`docs/modeles/maison/` (`docs/adr/0091`) is the `Maison` starter model: two Archi-style CSV sets
+imported through *Échanges* — `motivation/` into `Maison / Motivation`, then `strategie/` into
+`Maison / Stratégie`, whose links name the first set's ids (found again by `source_id`) — the
+profile « Maison » and a diagram template, instantiated under the `layered` viewpoint (the only one
+admitting its eight types). **No real goal, first name, amount or date is ever written there**:
+`test_modele_maison.py` refuses a figure in any name, description or property of the set except
+`progress=0`, and checks every link against `permitted_relationships`. No `application_component`
+is in it (they come from the repositories; the matrix links them). `goal_status` (ordered, French,
+`GOAL_STATUSES`) and `progress` (a number) are read by `ANALYTIC_PROPERTIES`; the dashboard offers
+them as two preset questions, labels only. Every account of the realm reads `Maison`: there is no
+per-package read right, so titles are written to be harmless if read.
+
 ## Adding a section to the SPA
 
 Sections live in one list: `frontend/src/router/sections.ts`. Add an entry to

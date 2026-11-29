@@ -63,6 +63,10 @@ STANDARD_STATUSES: Final = ("emerging", "standard", "contained", "retired")
 MATURITY_SCALE: Final = ("0", "1", "2", "3", "4", "5")
 FIT_SCALE: Final = ("1", "2", "3", "4", "5")
 TIME_DECISIONS: Final = ("tolerate", "invest", "migrate", "eliminate")
+#: Where a personal goal of the `Maison` model stands (docs/adr/0091). In French, like
+#: `lifecycle`: a household's words, not a standard's. Imported by the test that holds the
+#: `Maison` profile to it.
+GOAL_STATUSES: Final = ("à démarrer", "en cours", "à risque", "atteint")
 
 #: How the keys the dashboards know are read. The values are stored as typed;
 #: comparing them ignores case and surrounding blanks.
@@ -80,6 +84,10 @@ ANALYTIC_PROPERTIES: Final[Mapping[str, Reading]] = MappingProxyType(
         "business_fit": Reading(ReadingKind.ORDERED, FIT_SCALE),
         "technical_fit": Reading(ReadingKind.ORDERED, FIT_SCALE),
         "time_decision": Reading(ReadingKind.ORDERED, TIME_DECISIONS),
+        "goal_status": Reading(ReadingKind.ORDERED, GOAL_STATUSES),
+        #: A percentage, 0 to 100 by convention: the reading takes any number, the profile
+        #: says the expected form (docs/adr/0091).
+        "progress": Reading(ReadingKind.NUMBER),
     }
 )
 
