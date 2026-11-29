@@ -3199,9 +3199,23 @@ class TestReports:
     ) -> None:
         templates = (await call(server, "list_report_templates"))["result"]
 
-        assert [t["id"] for t in templates] == ["fiche-diagramme", "inventaire-paquet"]
+        assert [t["id"] for t in templates] == [
+            "fiche-diagramme",
+            "inventaire-paquet",
+            "togaf-architecture-vision",
+            "togaf-architecture-definition",
+            "togaf-requirements-specification",
+            "togaf-migration-plan",
+        ]
         assert templates[0]["subjects"] == ["diagram"]
         assert templates[0]["formats"] == ["html"]
+        assert templates[0]["family"] == "general"
+        assert templates[2]["family"] == "togaf"
+        assert templates[2]["deliverable_kind"] == "architecture_vision"
+
+    async def test_the_instructions_name_the_togaf_deliverables(self) -> None:
+        for phrase in ("togaf-architecture-vision", "togaf-migration-plan", "sub-package"):
+            assert phrase in INSTRUCTIONS, phrase
 
     async def test_a_report_is_deposited_and_answered_by_its_record_never_its_bytes(
         self,

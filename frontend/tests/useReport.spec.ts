@@ -9,8 +9,8 @@ afterEach(() => {
 })
 
 const TEMPLATES = [
-  { id: 'fiche-diagramme', version: 1, title: 'Fiche de diagramme', subjects: ['diagram'], formats: ['html', 'pdf'] },
-  { id: 'inventaire-paquet', version: 1, title: "Inventaire d'un paquet", subjects: ['package'], formats: ['html'] },
+  { id: 'fiche-diagramme', version: 1, title: 'Fiche de diagramme', subjects: ['diagram'], formats: ['html', 'pdf'], family: 'general', deliverable_kind: null },
+  { id: 'inventaire-paquet', version: 1, title: "Inventaire d'un paquet", subjects: ['package'], formats: ['html'], family: 'general', deliverable_kind: null },
 ]
 
 describe('filenameOf', () => {

@@ -497,7 +497,17 @@ the bucket under `reports/` and answers with its path and record, never its
 bytes: read an html report with `read_file`, or give the path to the person. A
 report is a snapshot and writes a file, so ask first; it is refused past 500
 elements, 20 diagrams, 2 MiB of attached documents or 30 seconds — narrow the
-scope when it is.\
+scope when it is.
+
+Four templates are TOGAF deliverables over a package (`family` is `togaf`,
+`deliverable_kind` names the deliverable): `togaf-architecture-vision`,
+`togaf-architecture-definition`, `togaf-requirements-specification` and
+`togaf-migration-plan`. Their chapters are read from the package (stakeholders,
+drivers, goals, principles, one catalogue per layer, matrices, the requirements
+coverage, the plateaus and what changes between them); an empty chapter says
+« Aucun … », which tells you what the model lacks — fill the model, never the
+document. A matrix past 30 rows or columns is given as a list, and a package with
+more than 6 plateaus or too large a document is refused: report on a sub-package.\
 """
 
 #: The services the tools call, looked up per call. See the module docstring.

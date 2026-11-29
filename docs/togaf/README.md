@@ -63,6 +63,7 @@ Un livrable qui ne s'applique pas se **dispense avec un motif**, qui reste.
 | Projet d'architecture (cycle ADM) | Un engagement : phases, itérations, livrables, dispenses | [adr/0083](../adr/0083-engagements-adm.md) |
 | Livrables (vision, ADD, ARS, feuille de route, contrat…) | Des éléments `deliverable` / `contract`, leur revue faisant foi | [adr/0084](../adr/0084-un-livrable-togaf-est-un-element.md) |
 | Plan de transition | Plateaux, écarts et feuille de route | [adr/0061](../adr/0061-plateaux-ecart-et-feuille-de-route.md) |
+| Documents des livrables (Vision, ADD, ARS, plan de migration) | Quatre gabarits de rapport `togaf-*` sur un paquet, en HTML, PDF ou DOCX, téléchargés ou déposés sous `reports/` | [adr/0088](../adr/0088-gabarits-de-livrables-togaf.md) |
 | Registre de conformité, demandes de changement | **Non couvert** — lot suivant | — |
 
 ## À écrire ici au fil de l'eau

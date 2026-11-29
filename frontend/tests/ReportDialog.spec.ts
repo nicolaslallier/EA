@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/vue'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, ref } from 'vue'
 import { createMemoryHistory } from 'vue-router'
@@ -14,9 +14,19 @@ afterEach(() => {
 })
 
 const ID = 'dddddddd-0000-4000-8000-000000000000'
+const GENERAL = { family: 'general', deliverable_kind: null }
 const TEMPLATES = [
-  { id: 'fiche-diagramme', version: 1, title: 'Fiche de diagramme', subjects: ['diagram'], formats: ['html', 'pdf'] },
-  { id: 'inventaire-paquet', version: 1, title: "Inventaire d'un paquet", subjects: ['package'], formats: ['html'] },
+  { id: 'fiche-diagramme', version: 1, title: 'Fiche de diagramme', subjects: ['diagram'], formats: ['html', 'pdf'], ...GENERAL },
+  { id: 'inventaire-paquet', version: 1, title: "Inventaire d'un paquet", subjects: ['package'], formats: ['html'], ...GENERAL },
+  {
+    id: 'togaf-architecture-vision',
+    version: 1,
+    title: "Vision d'architecture (TOGAF)",
+    subjects: ['package'],
+    formats: ['html'],
+    family: 'togaf',
+    deliverable_kind: 'architecture_vision',
+  },
 ]
 
 async function open(props: Record<string, unknown> = {}) {
@@ -38,6 +48,26 @@ describe('ReportDialog', () => {
 
     expect(await screen.findByRole('option', { name: 'Fiche de diagramme' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: "Inventaire d'un paquet" })).toBeNull()
+  })
+
+  it('groups the templates by family, in the order the server lists them', async () => {
+    stubApi([{ path: '/report-templates', body: TEMPLATES }])
+
+    await open({ subjectKind: 'package' })
+
+    const general = await screen.findByRole('group', { name: 'Rapports' })
+    const togaf = screen.getByRole('group', { name: 'Livrables TOGAF' })
+    expect(within(general).getByRole('option', { name: "Inventaire d'un paquet" })).toBeInTheDocument()
+    expect(within(togaf).getByRole('option', { name: "Vision d'architecture (TOGAF)" })).toBeInTheDocument()
+  })
+
+  it('shows no empty family for a subject none of its templates take', async () => {
+    stubApi([{ path: '/report-templates', body: TEMPLATES }])
+
+    await open()
+
+    await screen.findByRole('option', { name: 'Fiche de diagramme' })
+    expect(screen.queryByRole('group', { name: 'Livrables TOGAF' })).toBeNull()
   })
 
   it('downloads for everybody, and an editor may also deposit', async () => {

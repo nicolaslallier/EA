@@ -26,6 +26,7 @@ from tests.conftest import (
     InMemoryFileMetadata,
     InMemoryObjectStore,
     InMemoryPackages,
+    InMemoryRepository,
     StaticVerifier,
     a_reader,
     an_editor,
@@ -154,13 +155,15 @@ class TestTemplates:
         response = await client.get("/report-templates")
 
         assert response.status_code == 200
-        assert response.json() == [
+        assert response.json()[:2] == [
             {
                 "id": "fiche-diagramme",
                 "version": 1,
                 "title": "Fiche de diagramme",
                 "subjects": ["diagram"],
                 "formats": ["html"],
+                "family": "general",
+                "deliverable_kind": None,
             },
             {
                 "id": "inventaire-paquet",
@@ -168,7 +171,26 @@ class TestTemplates:
                 "title": "Inventaire d'un paquet",
                 "subjects": ["package"],
                 "formats": ["html"],
+                "family": "general",
+                "deliverable_kind": None,
             },
+        ]
+
+    async def test_report_templates_list_the_togaf_ones_with_their_family(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        response = await client.get("/report-templates")
+
+        togaf = [t for t in response.json() if t["family"] == "togaf"]
+        assert [(t["id"], t["deliverable_kind"], t["subjects"]) for t in togaf] == [
+            ("togaf-architecture-vision", "architecture_vision", ["package"]),
+            ("togaf-architecture-definition", "architecture_definition_document", ["package"]),
+            (
+                "togaf-requirements-specification",
+                "architecture_requirements_specification",
+                ["package"],
+            ),
+            ("togaf-migration-plan", "implementation_migration_plan", ["package"]),
         ]
 
 
@@ -543,3 +565,84 @@ class TestTheDocxFormat:
             assert "Facturation" in archive.read("word/document.xml").decode()
         assert deposit.status_code == 201
         assert deposit.json()["key"].endswith(".docx")
+
+
+class TestTheTogafDeliverables:
+    @pytest_asyncio.fixture
+    async def togaf(
+        self,
+        service: ArchitectureService,
+        diagrams: InMemoryDiagrams,
+        documents: InMemoryDocuments,
+        packages: InMemoryPackages,
+        files_store: InMemoryObjectStore,
+        files_metadata: InMemoryFileMetadata,
+        repository: InMemoryRepository,
+    ) -> AsyncIterator[httpx.AsyncClient]:
+        app = an_app(
+            service,
+            diagrams,
+            documents,
+            files_store,
+            files_metadata,
+            packages=packages,
+            requirements=repository,
+            timeline=repository,
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            yield client
+
+    async def test_rendering_a_togaf_template_on_a_diagram_is_a_422(
+        self, togaf: httpx.AsyncClient
+    ) -> None:
+        diagram_id = await a_diagram(togaf, "A")
+
+        response = await togaf.get(
+            "/reports/render",
+            params=render_params(diagram_id, template="togaf-architecture-vision"),
+        )
+
+        assert (response.status_code, response.json()["error"]) == (422, "unsupported_subject")
+
+    async def test_a_togaf_report_is_an_attachment_with_the_closed_policy(
+        self, togaf: httpx.AsyncClient
+    ) -> None:
+        package = (await togaf.post("/packages", json={"name": "Finance"})).json()
+        stakeholder = (
+            await togaf.post(
+                "/elements", json={"element_type": "stakeholder", "name": "Direction financière"}
+            )
+        ).json()
+        await togaf.post(
+            "/elements/move",
+            json={"element_ids": [stakeholder["id"]], "package_id": package["id"]},
+        )
+
+        responses = [
+            await togaf.get(
+                "/reports/render",
+                params={
+                    "template": template,
+                    "subject_kind": "package",
+                    "subject_id": package["id"],
+                    "format": "html",
+                },
+            )
+            for template in (
+                "togaf-architecture-vision",
+                "togaf-architecture-definition",
+                "togaf-requirements-specification",
+                "togaf-migration-plan",
+            )
+        ]
+
+        for response in responses:
+            assert response.status_code == 200, response.text
+            assert response.headers["content-disposition"].startswith("attachment;")
+            assert response.headers["x-content-type-options"] == "nosniff"
+            assert "default-src 'none'" in response.headers["content-security-policy"]
+        assert "Direction financière" in responses[0].text
+        assert "Aucune exigence dans ce périmètre." in responses[2].text
+        assert "Aucun plateau dans ce périmètre." in responses[3].text

@@ -7696,6 +7696,21 @@
       },
       "ReportTemplateRead": {
         "properties": {
+          "deliverable_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliverableKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The TOGAF deliverable the template produces; null for a general one."
+          },
+          "family": {
+            "$ref": "#/components/schemas/TemplateFamily",
+            "description": "`togaf` for a TOGAF deliverable (docs/adr/0088), `general` otherwise."
+          },
           "formats": {
             "description": "The formats this deployment can produce.",
             "items": {
@@ -7740,7 +7755,9 @@
           "version",
           "title",
           "subjects",
-          "formats"
+          "formats",
+          "family",
+          "deliverable_kind"
         ],
         "title": "ReportTemplateRead",
         "type": "object"
@@ -9297,6 +9314,13 @@
         ],
         "title": "TemplateBodySchema",
         "type": "object"
+      },
+      "TemplateFamily": {
+        "enum": [
+          "general",
+          "togaf"
+        ],
+        "type": "string"
       },
       "TemplateGroupSchema": {
         "additionalProperties": false,

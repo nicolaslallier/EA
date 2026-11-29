@@ -786,6 +786,8 @@ def _attach_reports(app: FastAPI, *, detect_engines: bool = False) -> None:
         getattr(app.state, "document_service", None),
         files,
         packages=getattr(app.state, "package_service", None),
+        requirements=getattr(app.state, "requirement_service", None),
+        timeline=getattr(app.state, "timeline_service", None),
         admission=app.state.report_admission,
         extra_renderers=renderers,
         app_version=app.version,
