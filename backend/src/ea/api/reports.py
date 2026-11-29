@@ -87,8 +87,16 @@ async def render_report(
 
 
 @router.post(
-    "/reports", response_model=FileRead, status_code=status.HTTP_201_CREATED, responses=REFUSED
+    "/reports",
+    response_model=FileRead,
+    status_code=status.HTTP_201_CREATED,
+    responses={**REFUSED, status.HTTP_409_CONFLICT: _ERROR},
 )
 async def create_report(body: ReportCreate, reports: Reports) -> FileRead:
-    """Build a report and deposit it in the bucket under `reports/`. Editors only."""
-    return FileRead.of(await reports.deposit(body.request()))
+    """Build a report and deposit it in the bucket under `reports/`. Editors only.
+
+    With `deliverable`, the report is also the template's TOGAF deliverable on the engagement
+    it is about: judged before the build, linked after the file is stored. A link that fails
+    then is `409 deliverable_link_failed`, naming the file stored (docs/adr/0089).
+    """
+    return FileRead.of(await reports.deposit(body.request(), deliverable=body.target()))

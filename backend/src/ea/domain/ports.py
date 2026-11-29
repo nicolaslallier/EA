@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from ea.domain.compliance import (
         ContractView,
         Dispensation,
+        DispensationCover,
         DispensationFact,
         DispensationState,
         DispensationWrite,
@@ -1240,9 +1241,11 @@ class ComplianceRepository(Protocol):
         today: date,
         limit: int,
         offset: int,
+        cover: DispensationCover | None = None,
     ) -> tuple[tuple[Dispensation, ...], int]:
         """One page of the register, soonest expiry first. `expired` is computed against
-        `today`, for a granted one only: "expired" is not a state."""
+        `today`, for a granted one only: "expired" is not a state. `cover` keeps the
+        dispensations an engagement's reviews may count (`DispensationCover`, docs/adr/0089)."""
         ...
 
     async def get_dispensation(self, dispensation_id: UUID) -> Dispensation | None: ...

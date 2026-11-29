@@ -220,6 +220,7 @@ from ea.domain.query import (
     RelationTest,
 )
 from ea.domain.reports import (
+    DeliverableTarget,
     ReportFormat,
     ReportRequest,
     ReportSubject,
@@ -2949,6 +2950,18 @@ class ReportCreate(_Input):
     template: ReportTemplateId
     subject: ReportSubjectBody
     format: ReportFormat
+    deliverable: ReportDeliverableBody | None = Field(
+        default=None,
+        description=(
+            "Also make the report the template's TOGAF deliverable on the engagement it is "
+            "about (docs/adr/0089): the file is stored first, then the element is linked."
+        ),
+    )
+
+    def target(self) -> DeliverableTarget | None:
+        if self.deliverable is None:
+            return None
+        return DeliverableTarget(self.deliverable.element_id, self.deliverable.expected_revision)
 
     def request(self) -> ReportRequest:
         return ReportRequest(
@@ -3116,6 +3129,15 @@ EngagementRevision = Annotated[
     ),
 ]
 MemberIds = Annotated[list[UUID], Field(max_length=MAX_ENGAGEMENT_MEMBERS)]
+
+
+class ReportDeliverableBody(_Input):
+    """The element that evidences the report's deliverable, and the engagement's revision read."""
+
+    element_id: UUID = Field(
+        description="A `deliverable` element (a `contract` for the architecture contract)."
+    )
+    expected_revision: EngagementRevision
 
 
 class EngagementCreate(BaseModel):

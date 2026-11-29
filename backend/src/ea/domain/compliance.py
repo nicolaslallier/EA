@@ -503,6 +503,28 @@ class Dispensation:
 
 
 @dataclass(frozen=True, slots=True)
+class DispensationCover:
+    """The dispensations an engagement's reviews may count, whatever their state (docs/adr/0089).
+
+    One is covered when it was requested in the engagement, when it names one of the
+    engagement's reviews (it then carries no engagement of its own), or when it lets off the
+    subject of one of the engagement's element reviews: `granted_for_review` counts all three,
+    so a register that printed fewer would contradict the outcome printed above it.
+    """
+
+    engagement_id: UUID
+    review_ids: frozenset[UUID] = frozenset()
+    subject_ids: frozenset[UUID] = frozenset()
+
+    def covers(self, dispensation: Dispensation) -> bool:
+        return (
+            dispensation.engagement_id == self.engagement_id
+            or dispensation.review_id in self.review_ids
+            or dispensation.subject_element_id in self.subject_ids
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class DispensationWrite:
     """A decision as the repository wrote it: the row it locked, the row it stored, and the
     dispensations in force for the same pair that granting this one superseded, as they were."""

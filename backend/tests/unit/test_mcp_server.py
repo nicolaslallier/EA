@@ -46,6 +46,7 @@ from ea.api.schemas import (
     RelationshipCreate,
     RelationshipUpdate,
     ReopenPackage,
+    ReportDeliverableBody,
     RestoreRequest,
     ReviewCreate,
     SavedQueryCreate,
@@ -2388,6 +2389,7 @@ class TestTheSameBoundsAsTheHttpAdapter:
             ("submit_change_request", "title", ChangeRequestCreate, "title"),
             ("submit_change_request", "description", ChangeRequestCreate, "description"),
             ("submit_change_request", "element_ids", ChangeRequestCreate, "element_ids"),
+            ("generate_report", "expected_revision", ReportDeliverableBody, "expected_revision"),
         ],
     )
     async def test_a_body_field_and_its_tool_argument_agree(
@@ -3206,6 +3208,7 @@ class TestReports:
             "togaf-architecture-definition",
             "togaf-requirements-specification",
             "togaf-migration-plan",
+            "togaf-compliance-assessment",
         ]
         assert templates[0]["subjects"] == ["diagram"]
         assert templates[0]["formats"] == ["html"]
@@ -3276,6 +3279,37 @@ class TestReports:
                     "subject_kind": "diagram",
                     "subject_id": diagram_id,
                     "format": "pdf",
+                },
+            )
+
+    async def test_a_deliverable_takes_its_element_and_its_revision_together(
+        self, server: MCPServer[Any]
+    ) -> None:
+        with pytest.raises(ToolError, match="together"):
+            await server.call_tool(
+                "generate_report",
+                {
+                    "template": "fiche-diagramme",
+                    "subject_kind": "engagement",
+                    "subject_id": str(uuid4()),
+                    "deliverable_element_id": str(uuid4()),
+                },
+            )
+
+    async def test_generate_report_takes_an_optional_deliverable(
+        self, server: MCPServer[Any]
+    ) -> None:
+        # Handed on to the service, which judges it before anything is built: a template
+        # producing no deliverable, on a subject that is not an engagement, is refused there.
+        with pytest.raises(ToolError, match="subject is the engagement"):
+            await server.call_tool(
+                "generate_report",
+                {
+                    "template": "inventaire-paquet",
+                    "subject_kind": "package",
+                    "subject_id": str(uuid4()),
+                    "deliverable_element_id": str(uuid4()),
+                    "expected_revision": 2,
                 },
             )
 

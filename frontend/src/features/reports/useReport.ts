@@ -16,6 +16,8 @@ export type ReportFormat = ReportTemplateRead['formats'][number]
 export type SubjectKind = ReportTemplateRead['subjects'][number]
 export type TemplateFamily = ReportTemplateRead['family']
 type FileRead = components['schemas']['FileRead']
+/** The element a deposit fills as an engagement's deliverable, and the board revision read. */
+export type ReportDeliverable = components['schemas']['ReportDeliverableBody']
 
 /** The name an `attachment; filename*=UTF-8''…` header carries, or `fallback`. */
 export function filenameOf(header: string | null, fallback: string): string {
@@ -80,13 +82,14 @@ export function useReport() {
     kind: SubjectKind,
     id: string,
     format: ReportFormat,
+    deliverable?: ReportDeliverable,
   ): Promise<void> {
     deposited.value = null
     await work.run(
       async (signal) =>
         unwrap(
           await api.POST('/reports', {
-            body: { template, subject: { kind, id }, format },
+            body: { template, subject: { kind, id }, format, ...(deliverable ? { deliverable } : {}) },
             signal,
           }),
         ),

@@ -18,12 +18,31 @@ from types import MappingProxyType
 from typing import Final, Literal
 from uuid import UUID
 
-from ea.domain.adm import DeliverableKind
+from ea.domain.adm import (
+    Board,
+    Deliverable,
+    DeliverableKind,
+    DeliverableState,
+    EngagementStatus,
+    Phase,
+    PhaseState,
+)
 from ea.domain.archimate import ElementType, Layer, RelationshipType
 from ea.domain.archimate.viewpoints import ViewpointId
+from ea.domain.change_requests import ChangeClass, ChangeRequest, ChangeRequestState
+from ea.domain.compliance import (
+    ComplianceReview,
+    ContractView,
+    Dispensation,
+    DispensationState,
+    ReviewOutcome,
+    ReviewResult,
+    ReviewState,
+)
 from ea.domain.diagram_render import render_svg, verb_of
 from ea.domain.diagrams import DiagramDetail
 from ea.domain.model import Element, Relationship
+from ea.domain.quality import RuleCode, RuleCount, Severity
 from ea.domain.requirements import (
     SOURCE_PROPERTY,
     UNSET,
@@ -61,7 +80,7 @@ MAX_REPORT_MATRIX_AXIS: Final = 30
 MAX_REPORT_PLATEAUS: Final = 6
 
 ReportFormat = Literal["html", "pdf", "docx"]
-SubjectKind = Literal["package", "diagram", "query"]
+SubjectKind = Literal["package", "diagram", "query", "engagement"]
 REPORT_FORMATS: Final[tuple[ReportFormat, ...]] = ("html", "pdf", "docx")
 CONTENT_TYPES: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -186,6 +205,33 @@ class PlateausSection:
     view: PlateauView = "plateaus"
 
 
+type PhasesView = Literal["phases", "deliverables"]
+
+
+@dataclass(frozen=True, slots=True)
+class PhasesSection:
+    """The phases of the engagement reported on, or its expected deliverables (docs/adr/0089).
+
+    Printed only on an engagement: on a package the chapter is left out, heading included —
+    a package has no phases, so nothing is missing from the model.
+    """
+
+    title: str
+    view: PhasesView = "phases"
+
+
+type GovernanceView = Literal["reviews", "dispensations", "contracts", "change_requests", "quality"]
+
+
+@dataclass(frozen=True, slots=True)
+class ComplianceSection:
+    """One register of the engagement's governance (docs/adr/0086, 0087), or the quality
+    findings of its scope counted by rule (docs/adr/0057) — read through their services."""
+
+    title: str
+    view: GovernanceView
+
+
 type Section = (
     TextSection
     | ElementTableSection
@@ -196,6 +242,8 @@ type Section = (
     | MatrixSection
     | CoverageSection
     | PlateausSection
+    | PhasesSection
+    | ComplianceSection
 )
 
 type TemplateFamily = Literal["general", "togaf"]
@@ -253,6 +301,10 @@ class ReportTemplate:
     def needs_plateaus(self) -> bool:
         return any(isinstance(section, PlateausSection) for section in self.sections)
 
+    @property
+    def needs_governance(self) -> bool:
+        return any(isinstance(section, ComplianceSection) for section in self.sections)
+
 
 DIAGRAM_SHEET: Final = ReportTemplate(
     id="fiche-diagramme",
@@ -304,6 +356,10 @@ class ReportScope:
     #: Read only for a template that needs it, and already narrowed to the scope.
     coverage: Coverage | None = None
     timeline: ScopedTimeline | None = None
+    #: The engagement reported on, its phases and deliverables: set on an engagement only.
+    engagement: Board | None = None
+    #: Read only for a template that needs it, on an engagement (docs/adr/0089).
+    governance: ScopedGovernance | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,6 +383,37 @@ def coverage_within(coverage: Coverage, element_ids: Collection[UUID]) -> Covera
     requirement realized by an element of another package would read as a gap (docs/adr/0088).
     """
     return Coverage(tuple(t for t in coverage.traces if t.requirement.id in element_ids))
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedReview:
+    review: ComplianceReview
+    result: ReviewResult
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedGovernance:
+    """The engagement's registers as their services read them, and the quality run of its
+    scope, every one read whole — a register past its ceiling is refused, never cut."""
+
+    today: date
+    reviews: tuple[ScopedReview, ...] = ()
+    dispensations: tuple[Dispensation, ...] = ()
+    contracts: tuple[ContractView, ...] = ()
+    change_requests: tuple[ChangeRequest, ...] = ()
+    quality: tuple[RuleCount, ...] = ()
+    #: A rule was cut short (the duplicate scan's budget): a zero there proves nothing.
+    quality_partial: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DeliverableTarget:
+    """Where a deposited report goes besides the bucket: the element that evidences the
+    template's deliverable on the engagement reported on, at the revision read (docs/adr/0089).
+    """
+
+    element_id: UUID
+    expected_revision: int
 
 
 # --- The neutral document ---------------------------------------------------
@@ -645,6 +732,227 @@ def _plateaus(section: PlateausSection, timeline: ScopedTimeline | None) -> list
     return blocks
 
 
+# --- The engagement and its governance (docs/adr/0089) ----------------------
+# Translation tables, the same words as the SPA's (`admLabels.ts`, `complianceLabels.ts`):
+# a document is read by people, a code is not. Exhaustive, so a value added to an enum fails
+# the test that builds every view rather than printing a raw code.
+
+PHASE_LABELS: Final[Mapping[Phase, str]] = {
+    Phase.PRELIMINARY: "Phase préliminaire",
+    Phase.A: "Phase A — Vision d'architecture",
+    Phase.B: "Phase B — Architecture métier",
+    Phase.C: "Phase C — Systèmes d'information",
+    Phase.D: "Phase D — Architecture technologique",
+    Phase.E: "Phase E — Opportunités et solutions",
+    Phase.F: "Phase F — Planification de la migration",
+    Phase.G: "Phase G — Gouvernance de la mise en œuvre",
+    Phase.H: "Phase H — Gestion du changement",
+    Phase.REQUIREMENTS: "Gestion des exigences",
+}
+_PHASE_STATES: Final[Mapping[PhaseState, str]] = {
+    PhaseState.NOT_STARTED: "Pas commencée",
+    PhaseState.IN_PROGRESS: "En cours",
+    PhaseState.COMPLETED: "Terminée",
+    PhaseState.SKIPPED: "Passée",
+}
+_ENGAGEMENT_STATUSES: Final[Mapping[EngagementStatus, str]] = {
+    EngagementStatus.DRAFT: "Brouillon",
+    EngagementStatus.ACTIVE: "Actif",
+    EngagementStatus.CLOSED: "Clos",
+    EngagementStatus.CANCELLED: "Annulé",
+}
+DELIVERABLE_LABELS: Final[Mapping[DeliverableKind, str]] = {
+    DeliverableKind.ARCHITECTURE_VISION: "Vision d'architecture",
+    DeliverableKind.STATEMENT_OF_ARCHITECTURE_WORK: "Énoncé de travail d'architecture",
+    DeliverableKind.ARCHITECTURE_DEFINITION_DOCUMENT: "Document de définition de l'architecture",
+    DeliverableKind.ARCHITECTURE_REQUIREMENTS_SPECIFICATION: (
+        "Spécification des exigences d'architecture"
+    ),
+    DeliverableKind.ARCHITECTURE_ROADMAP: "Feuille de route d'architecture",
+    DeliverableKind.IMPLEMENTATION_MIGRATION_PLAN: "Plan de mise en œuvre et de migration",
+    DeliverableKind.ARCHITECTURE_CONTRACT: "Contrat d'architecture",
+    DeliverableKind.COMPLIANCE_ASSESSMENT: "Évaluation de conformité",
+    DeliverableKind.CHANGE_REQUEST: "Demande de changement",
+}
+_DELIVERABLE_STATES: Final[Mapping[DeliverableState, str]] = {
+    DeliverableState.EXPECTED: "Attendu",
+    DeliverableState.DRAFT: "Brouillon",
+    DeliverableState.IN_REVIEW: "En revue",
+    DeliverableState.ACCEPTED: "Accepté",
+    DeliverableState.WAIVED: "Dispensé",
+}
+_REVIEW_STATES: Final[Mapping[ReviewState, str]] = {
+    ReviewState.DRAFT: "Brouillon",
+    ReviewState.SUBMITTED: "Soumise",
+    ReviewState.APPROVED: "Approuvée",
+    ReviewState.REJECTED: "Rejetée",
+}
+_OUTCOMES: Final[Mapping[ReviewOutcome, str]] = {
+    ReviewOutcome.NOT_ASSESSED: "Non évaluée",
+    ReviewOutcome.CONFORMANT: "Conforme",
+    ReviewOutcome.CONFORMANT_WITH_DISPENSATIONS: "Conforme avec dérogations",
+    ReviewOutcome.NON_CONFORMANT: "Non conforme",
+}
+_DISPENSATION_STATES: Final[Mapping[DispensationState, str]] = {
+    DispensationState.REQUESTED: "Demandée",
+    DispensationState.GRANTED: "Accordée",
+    DispensationState.REFUSED: "Refusée",
+    DispensationState.REVOKED: "Révoquée",
+    DispensationState.SUPERSEDED: "Remplacée",
+}
+#: A contract's signature is its element's review, read as the register serves it (a string).
+_APPROVALS: Final[Mapping[str, str]] = {
+    "draft": "Brouillon",
+    "in_review": "En revue",
+    "approved": "Approuvé (signé)",
+}
+_CHANGE_STATES: Final[Mapping[ChangeRequestState, str]] = {
+    ChangeRequestState.SUBMITTED: "Soumise",
+    ChangeRequestState.ASSESSED: "Évaluée",
+    ChangeRequestState.APPROVED: "Approuvée",
+    ChangeRequestState.REJECTED: "Rejetée",
+    ChangeRequestState.CLOSED: "Close",
+}
+_CHANGE_CLASSES: Final[Mapping[ChangeClass, str]] = {
+    ChangeClass.SIMPLIFICATION: "Simplification",
+    ChangeClass.INCREMENTAL: "Incrémental",
+    ChangeClass.REARCHITECTING: "Ré-architecture",
+}
+_RULES: Final[Mapping[RuleCode, str]] = {
+    RuleCode.ORPHAN: "Orphelin",
+    RuleCode.DUPLICATE_PROBABLE: "Doublon probable",
+    RuleCode.NAMING: "Nommage",
+    RuleCode.MISSING_PROPERTY: "Propriété manquante",
+    RuleCode.NO_DESCRIPTION: "Sans description",
+    RuleCode.INCONSISTENT_RELATIONSHIP: "Relation incohérente",
+    RuleCode.UNREADABLE_PROPERTY: "Valeur illisible",
+    RuleCode.OUTSIDE_VIEWPOINT: "Hors point de vue",
+    RuleCode.DISPENSATION_EXPIRED: "Dérogation expirée",
+}
+_SEVERITIES: Final[Mapping[Severity, str]] = {
+    Severity.ERROR: "Erreur",
+    Severity.WARNING: "Avertissement",
+    Severity.INFO: "Information",
+}
+
+
+def _evidence(deliverable: Deliverable) -> str:
+    if deliverable.element_id is None:
+        return f"Dispensé : {deliverable.waived_reason or NONE_CELL}"
+    return deliverable.element_name or NONE_CELL
+
+
+def _phases(section: PhasesSection, board: Board | None) -> list[Block]:
+    if board is None:
+        return []  # a package has no phases: the chapter is the engagement's alone
+    blocks: list[Block] = [Heading(2, section.title)]
+    engagement = board.state.engagement
+    if section.view == "phases":
+        status = _ENGAGEMENT_STATUSES[engagement.status]
+        blocks.append(Paragraph(f"Statut de l'engagement : {status}."))
+        rows: tuple[tuple[str, ...], ...] = tuple(
+            (
+                PHASE_LABELS[row.phase],
+                _PHASE_STATES[row.state],
+                str(row.iteration) if row.iteration else NONE_CELL,
+                ", ".join(DELIVERABLE_LABELS[kind] for kind in row.missing) or NONE_CELL,
+            )
+            for row in board.phases
+        )
+        return [*blocks, Table(("Phase", "État", "Itération", "Livrables manquants"), rows)]
+    rows = tuple(
+        (
+            DELIVERABLE_LABELS[row.kind],
+            _DELIVERABLE_STATES[row.state],
+            "; ".join(_evidence(d) for d in board.state.deliverables if d.kind is row.kind)
+            or NONE_CELL,
+        )
+        for row in board.kinds
+    )
+    return [*blocks, Table(("Livrable", "État", "Pièces"), rows)]
+
+
+def _governance(section: ComplianceSection, governance: ScopedGovernance | None) -> list[Block]:
+    blocks: list[Block] = [Heading(2, section.title)]
+    if governance is None:
+        return [*blocks, Paragraph("Non lu : ce chapitre se remplit sur un engagement.")]
+    match section.view:
+        case "reviews":
+            if not governance.reviews:
+                return [*blocks, Paragraph("Aucune revue de conformité.")]
+            headers: tuple[str, ...] = (
+                "Revue",
+                "Sujet",
+                "État",
+                "Résultat",
+                "Non-conformités couvertes",
+                "Non-conformités non couvertes",
+            )
+            rows: tuple[tuple[str, ...], ...] = tuple(
+                (
+                    r.review.title,
+                    r.review.subject_name or "L'engagement",
+                    _REVIEW_STATES[r.review.state],
+                    _OUTCOMES[r.result.outcome],
+                    str(r.result.covered),
+                    str(r.result.uncovered),
+                )
+                for r in governance.reviews
+            )
+        case "dispensations":
+            if not governance.dispensations:
+                return [*blocks, Paragraph("Aucune dérogation.")]
+            headers = ("Sujet", "Critère", "État", "Échéance", "En vigueur")
+            rows = tuple(
+                (
+                    d.subject_name,
+                    d.criterion_name,
+                    _DISPENSATION_STATES[d.state],
+                    d.expires_on.isoformat(),
+                    "oui" if d.in_force(governance.today) else "non",
+                )
+                for d in governance.dispensations
+            )
+        case "contracts":
+            if not governance.contracts:
+                return [*blocks, Paragraph("Aucun contrat d'architecture.")]
+            headers = ("Contrat", "Signature", "Début", "Fin")
+            rows = tuple(
+                (
+                    c.name,
+                    _APPROVALS.get(c.approval, c.approval),
+                    c.valid_from or NONE_CELL,
+                    c.valid_until or NONE_CELL,
+                )
+                for c in governance.contracts
+            )
+        case "change_requests":
+            if not governance.change_requests:
+                return [*blocks, Paragraph("Aucune demande de changement.")]
+            headers = ("Demande", "État", "Classement", "Éléments touchés")
+            rows = tuple(
+                (
+                    c.title,
+                    _CHANGE_STATES[c.state],
+                    _CHANGE_CLASSES[c.classification] if c.classification else NONE_CELL,
+                    str(len(c.elements)),
+                )
+                for c in governance.change_requests
+            )
+        case "quality":
+            headers = ("Règle", "Gravité", "Constats")
+            rows = tuple(
+                (_RULES[c.rule], _SEVERITIES[c.severity], str(c.count)) for c in governance.quality
+            )
+            if governance.quality_partial:
+                blocks.append(
+                    Paragraph(
+                        "La recherche des doublons a été écourtée : un compte nul n'y prouve rien."
+                    )
+                )
+    return [*blocks, Table(headers, rows)]
+
+
 def build_model(
     template: ReportTemplate,
     scope: ReportScope,
@@ -705,6 +1013,10 @@ def build_model(
                         Heading(3, kind.value.replace("_", " ").capitalize()),
                         Table(("Source", "Relation", "Cible"), tuple(rows)),
                     ]
+            case PhasesSection():
+                blocks += _phases(section, scope.engagement)
+            case ComplianceSection():
+                blocks += _governance(section, scope.governance)
             case DocumentsSection():
                 blocks.append(Heading(2, section.title))
                 if not documents:

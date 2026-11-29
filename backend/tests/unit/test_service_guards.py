@@ -93,6 +93,7 @@ WRITES = {
         "approve_phase",
         "set_members",
         "link_deliverable",
+        "ready_to_link",
         "waive_deliverable",
         "unlink_deliverable",
     },

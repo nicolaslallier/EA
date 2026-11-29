@@ -29,15 +29,22 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+from ea.domain.adm import DeliverableKind
 from ea.domain.archimate import ElementType
+from ea.domain.compliance import MAX_GOVERNANCE_PAGE, DispensationCover
 from ea.domain.errors import (
+    DeliverableLinkFailedError,
     DocumentNotFoundError,
+    DomainError,
     ElementNotFoundError,
     FileStorageUnavailableError,
+    InvalidAnalysisError,
+    InvalidEngagementError,
     PackageNotFoundError,
     ReportBusyError,
     ReportFormatUnavailableError,
     ReportTooLargeError,
+    ReviewNotFoundError,
     ScopeTooLargeError,
     UnsupportedReportSubjectError,
 )
@@ -48,6 +55,7 @@ from ea.domain.report_html import to_html
 from ea.domain.report_templates import BUILT_IN_TEMPLATES, template_by_id
 from ea.domain.reports import (
     CONTENT_TYPES,
+    DELIVERABLE_LABELS,
     MAX_REPORT_BOXES,
     MAX_REPORT_DIAGRAMS,
     MAX_REPORT_DOCUMENT_BYTES,
@@ -58,6 +66,7 @@ from ea.domain.reports import (
     MAX_REPORT_TEXT_BYTES,
     REPORT_FORMATS,
     REPORT_TIMEOUT_SECONDS,
+    DeliverableTarget,
     RenderedReport,
     Renderer,
     ReportFormat,
@@ -67,6 +76,8 @@ from ea.domain.reports import (
     ReportSubject,
     ReportTemplate,
     ScopedDocument,
+    ScopedGovernance,
+    ScopedReview,
     ScopedTimeline,
     build_model,
     chronological,
@@ -82,11 +93,16 @@ from ea.services.caller import require_caller, require_editor
 from ea.services.exchange_admission import Admission, Lease
 
 if TYPE_CHECKING:
+    from ea.domain.adm import Board
     from ea.domain.diagrams import DiagramDetail
     from ea.domain.files import CatalogedFile
+    from ea.services.analysis import AnalysisService
     from ea.services.architecture import ArchitectureService
+    from ea.services.change_requests import ChangeRequestService
+    from ea.services.compliance import ComplianceService
     from ea.services.diagrams import DiagramService
     from ea.services.documents import DocumentService
+    from ea.services.engagements import EngagementService
     from ea.services.files import FileService
     from ea.services.packages import PackageService
     from ea.services.requirements import RequirementService
@@ -182,6 +198,10 @@ class ReportService:
         packages: PackageService | None = None,
         requirements: RequirementService | None = None,
         timeline: TimelineService | None = None,
+        engagements: EngagementService | None = None,
+        compliance: ComplianceService | None = None,
+        change_requests: ChangeRequestService | None = None,
+        analysis: AnalysisService | None = None,
         admission: Admission | None = None,
         extra_renderers: Mapping[ReportFormat, Renderer] | None = None,
         clock: Clock = _utc_now,
@@ -198,6 +218,10 @@ class ReportService:
         self._packages = packages
         self._requirements = requirements
         self._timeline = timeline
+        self._engagements = engagements
+        self._compliance = compliance
+        self._change_requests = change_requests
+        self._analysis = analysis
         self._admission = admission
         self._renderers: dict[ReportFormat, Renderer] = {"html": _html_bytes}
         self._renderers.update(extra_renderers or {})
@@ -223,21 +247,31 @@ class ReportService:
         self._log(request, rendered, deposited=False)
         return rendered
 
-    async def deposit(self, request: ReportRequest) -> CatalogedFile:
+    async def deposit(
+        self, request: ReportRequest, *, deliverable: DeliverableTarget | None = None
+    ) -> CatalogedFile:
         """Build the report, then store it under `reports/` with its catalogue record.
 
         One more file each time, never a replacement: the key holds the day and eight
         random hex digits, so regenerating a report keeps the true date of the first.
         The write goes through `FileService.upload` and nothing else (docs/adr/0036).
+
+        With a `deliverable`, the report is also the template's TOGAF deliverable on the
+        engagement reported on (docs/adr/0089): the right to attach it is judged before the
+        build, the file is stored first, then the element is linked by the engagement's own
+        write — so a failure in between leaves a file and names it, never a link to nothing.
         """
         caller = require_editor()
         if not self._files.available:
             # Before the build: a report nobody can store is not worth its minutes.
             msg = "file storage is not configured on this deployment (EA_S3_ENABLED is off)"
             raise FileStorageUnavailableError(msg)
+        template = template_by_id(request.template_id)
+        attach = None
+        if deliverable is not None:
+            attach = await self._may_attach(request, template, deliverable)
         rendered = await self._produce(request, caller.subject)
         now = self._now()
-        template = template_by_id(request.template_id)
         name = report_filename(
             now=now,
             subject_name=rendered.subject_name,
@@ -246,21 +280,81 @@ class ReportService:
             unique=self._new_id(),
         )
         title = f"Rapport {template.title} — {rendered.subject_name}"[:200]
+        description = (
+            f"{request.subject.kind}:{request.subject.id}; "
+            f"modèle {template.id} v{template.version}; application {self._version}"
+        )
+        if deliverable is not None and attach is not None:
+            description += f"; livrable {attach[1].value} : élément {deliverable.element_id}"
         stored = await self._files.upload(
             report_key(name, now),
             rendered.content,
             content_type=rendered.content_type,
             details=FileDetails(
                 title=title,
-                description=(
-                    f"{request.subject.kind}:{request.subject.id}; "
-                    f"modèle {template.id} v{template.version}; application {self._version}"
-                ),
-                tags=("rapport", template.id),
+                description=description,
+                tags=("rapport", template.id, *(("livrable",) if attach is not None else ())),
             ),
         )
         self._log(request, rendered, deposited=True)
+        if deliverable is not None and attach is not None and not attach[2]:
+            await self._attach(attach[0], attach[1], request.subject.id, deliverable, stored.key)
         return stored
+
+    async def _may_attach(
+        self, request: ReportRequest, template: ReportTemplate, deliverable: DeliverableTarget
+    ) -> tuple[EngagementService, DeliverableKind, bool]:
+        """The engagement's own judgement of the link, made before anything is built, and
+        whether the element already evidences the kind — the new file is then its new version,
+        and nothing is left to link."""
+        engagements = self._engagements
+        if request.subject.kind != "engagement" or engagements is None:
+            msg = "a report fills a deliverable only when its subject is the engagement"
+            raise UnsupportedReportSubjectError(msg)
+        kind = template.deliverable_kind
+        if kind is None:
+            msg = f"the template {template.id!r} produces no TOGAF deliverable"
+            raise InvalidEngagementError(msg)
+        linked = await engagements.ready_to_link(
+            request.subject.id,
+            kind,
+            deliverable.element_id,
+            expected_revision=deliverable.expected_revision,
+        )
+        return engagements, kind, linked
+
+    @staticmethod
+    async def _attach(
+        engagements: EngagementService,
+        kind: DeliverableKind,
+        engagement_id: UUID,
+        deliverable: DeliverableTarget,
+        key: str,
+    ) -> None:
+        """Link the element after the file is stored; a refusal now names the file."""
+        try:
+            await engagements.link_deliverable(
+                engagement_id,
+                kind,
+                deliverable.element_id,
+                expected_revision=deliverable.expected_revision,
+            )
+        except Exception as failure:
+            logger.error(
+                "a report was stored and could not be attached",
+                extra={
+                    "action": "report_deliverable_orphaned",
+                    "engagement_id": str(engagement_id),
+                    "deliverable": kind.value,
+                    "reason": type(failure).__name__,
+                },
+            )
+            why = f" ({failure})" if isinstance(failure, DomainError) else ""
+            msg = (
+                f"the report was stored as {key!r} but could not be attached to the "
+                f"{DELIVERABLE_LABELS[kind]}{why}: link the element by hand, the file is there"
+            )
+            raise DeliverableLinkFailedError(msg) from None
 
     # --- internals ----------------------------------------------------------
 
@@ -280,6 +374,8 @@ class ReportService:
             msg = f"the {request.format} format is not available on this deployment; html is"
             raise ReportFormatUnavailableError(msg)
         self._can_read_what(template)
+        # Refused before anything is read, like `_can_read_what`.
+        governors = self._governors() if template.needs_governance else None
         started = self._monotonic()
         async with self._place(subject_sub) as lease:
             scope = await self._scope(request.subject, diagrams=template.needs_diagrams)
@@ -287,6 +383,8 @@ class ReportService:
                 raise _too_much_text()
             self._within_time(started)
             scope = await self._extras_of(template, scope, started)
+            if governors is not None and scope.engagement is not None:
+                scope = await self._governance_of(scope, scope.engagement, governors, started)
             documents = await self._documents_of(scope) if template.needs_documents else ()
             self._within_time(started)
             now = self._now()
@@ -366,6 +464,8 @@ class ReportService:
             return await self._diagram_scope(subject.id)
         if subject.kind == "package":
             return await self._package_scope(subject.id, diagrams=diagrams)
+        if subject.kind == "engagement":
+            return await self._engagement_scope(subject.id, diagrams=diagrams)
         msg = f"reports on a {subject.kind!r} are not available on this deployment"
         raise UnsupportedReportSubjectError(msg)
 
@@ -457,6 +557,105 @@ class ReportService:
             diagrams=tuple(details),
             elements=graph.elements,
             relationships=graph.relationships,
+        )
+
+    async def _engagement_scope(self, engagement_id: UUID, *, diagrams: bool) -> ReportScope:
+        """The engagement's scope package, under the package's very ceilings, with the
+        engagement's name, description and board (docs/adr/0089): one path, one set of bounds."""
+        if self._engagements is None:
+            msg = "reports on an engagement are not available on this deployment"
+            raise UnsupportedReportSubjectError(msg)
+        view = await self._engagements.get(engagement_id)  # 404 before anything else is read
+        engagement = view.state.engagement
+        scope = await self._package_scope(engagement.scope_package_id, diagrams=diagrams)
+        return replace(
+            scope,
+            kind="engagement",
+            name=engagement.name,
+            description=engagement.description,
+            engagement=view.board,
+        )
+
+    def _governors(self) -> tuple[ComplianceService, ChangeRequestService, AnalysisService]:
+        if self._compliance is None or self._change_requests is None or self._analysis is None:
+            msg = "the governance of an engagement is not served by this deployment"
+            raise UnsupportedReportSubjectError(msg)
+        return self._compliance, self._change_requests, self._analysis
+
+    async def _governance_of(
+        self,
+        scope: ReportScope,
+        board: Board,
+        governors: tuple[ComplianceService, ChangeRequestService, AnalysisService],
+        started: float,
+    ) -> ReportScope:
+        """The engagement's registers and the quality of its scope, through their services.
+
+        Each register is read whole, up to `MAX_GOVERNANCE_PAGE`: past it the report is
+        refused, never cut — an assessment that leaves out reviews reads as a clean one.
+        """
+        compliance, change_requests, analysis = governors
+        engagement = board.state.engagement
+        page = MAX_GOVERNANCE_PAGE
+
+        def whole(total: int, what: str) -> None:
+            self._within_time(started)
+            if total > page:
+                msg = (
+                    f"a report lists at most {page} {what} and this engagement has {total}; "
+                    "read them in the governance section"
+                )
+                raise ReportTooLargeError(msg)
+
+        summaries, total = await compliance.list_reviews(engagement_id=engagement.id, limit=page)
+        whole(total, "compliance reviews")
+        reviews = []
+        for summary in summaries:
+            # A review deleted while the report was being built is left out, like a plateau.
+            with contextlib.suppress(ReviewNotFoundError):
+                view = await compliance.get_review(summary.id)
+                reviews.append(ScopedReview(view.review, view.result))
+            self._within_time(started)
+        # Every dispensation the printed outcomes count, not only those asked in the engagement:
+        # one naming a review carries no engagement, and an element review counts all of its
+        # subject's (`DispensationCover`).
+        cover = DispensationCover(
+            engagement.id,
+            review_ids=frozenset(r.review.id for r in reviews),
+            subject_ids=frozenset(
+                r.review.subject_element_id
+                for r in reviews
+                if r.review.subject_element_id is not None
+            ),
+        )
+        dispensations, total = await compliance.list_dispensations(cover=cover, limit=page)
+        whole(total, "dispensations")
+        contracts, total = await compliance.list_contracts(engagement_id=engagement.id, limit=page)
+        whole(total, "contracts")
+        requests, total = await change_requests.list_requests(
+            engagement_id=engagement.id, limit=page
+        )
+        whole(total, "change requests")
+        try:
+            quality = await analysis.check(package_id=engagement.scope_package_id, limit=1)
+        except (ScopeTooLargeError, InvalidAnalysisError) as refused:
+            msg = (
+                "this template prints the quality findings of the engagement's package, and the "
+                f"analyses refused to check it ({refused}); choose a template without them"
+            )
+            raise ReportTooLargeError(msg) from None
+        self._within_time(started)
+        return replace(
+            scope,
+            governance=ScopedGovernance(
+                today=self._now().date(),
+                reviews=tuple(reviews),
+                dispensations=tuple(d.dispensation for d in dispensations),
+                contracts=contracts,
+                change_requests=tuple(r.request for r in requests),
+                quality=quality.report.counts,
+                quality_partial=quality.report.partial,
+            ),
         )
 
     async def _documents_of(self, scope: ReportScope) -> tuple[ScopedDocument, ...]:

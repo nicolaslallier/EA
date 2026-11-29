@@ -8,26 +8,39 @@ to the package, and the plateaus compared through the real recursive reads.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ea.db.postgres import create_session_factory
+from ea.domain.adm import EngagementAction
 from ea.domain.archimate import ElementType as E
 from ea.domain.archimate import RelationshipType as R
 from ea.domain.model import Element
-from ea.domain.reports import ReportRequest, ReportSubject
+from ea.domain.ports import ElementFilter
+from ea.domain.reports import DeliverableTarget, ReportRequest, ReportSubject
 from ea.repositories.architecture_store import PostgresArchitectureRepository
+from ea.repositories.change_request_store import PostgresChangeRequestRepository
+from ea.repositories.compliance_store import PostgresComplianceRepository
 from ea.repositories.diagram_store import PostgresDiagramRepository
 from ea.repositories.document_store import PostgresDocumentRepository
+from ea.repositories.engagement_store import PostgresEngagementRepository
 from ea.repositories.package_store import PostgresPackageRepository
+from ea.services.analysis import AnalysisService
 from ea.services.architecture import ArchitectureService
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.files import FileService
 from ea.services.packages import PackageService
 from ea.services.reports import ReportService
 from ea.services.requirements import RequirementService
 from ea.services.timeline import TimelineService
+from tests.conftest import InMemoryObjectStore
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres, pytest.mark.asyncio]
 
@@ -123,3 +136,95 @@ async def test_every_togaf_template_builds_over_a_seeded_package(stores: Stores)
     plan = html["togaf-migration-plan"]
     assert "Lot migration" in plan
     assert "2026-06-01" in plan
+
+
+class EngagementStores(Stores):
+    """The same stores, with the engagements, their governance and a bucket double."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        super().__init__(engine)
+        sessions = create_session_factory(engine)
+        graph = PostgresArchitectureRepository(sessions)
+        self.engagements = EngagementService(
+            PostgresEngagementRepository(sessions), self.architecture, self.packages
+        )
+        engagements = self.engagements
+        packages = self.packages
+
+        async def in_scope(engagement_id: UUID, package_id: UUID | None) -> bool:
+            scope = (await engagements.get(engagement_id)).state.engagement.scope_package_id
+            return await packages.contains(scope, package_id)
+
+        async def scope_ids(package_id: UUID | None, _query: UUID | None) -> tuple[UUID, ...]:
+            found = await self.architecture.list_elements(
+                ElementFilter(package_id=package_id, include_subpackages=True, limit=1000)
+            )
+            return tuple(e.id for e in found)
+
+        self.compliance = ComplianceService(
+            PostgresComplianceRepository(sessions), self.architecture, engagement_scope=in_scope
+        )
+        self.requests = ChangeRequestService(
+            PostgresChangeRequestRepository(sessions), self.architecture
+        )
+        self.bucket = InMemoryObjectStore()
+        self.reports = ReportService(
+            DiagramService(
+                PostgresDiagramRepository(sessions),
+                self.architecture,
+                packages=PostgresPackageRepository(sessions),
+            ),
+            self.architecture,
+            self.documents,
+            FileService(self.bucket, metadata=None),
+            packages=self.packages,
+            requirements=RequirementService(graph),
+            timeline=TimelineService(self.architecture, graph),
+            engagements=self.engagements,
+            compliance=self.compliance,
+            change_requests=self.requests,
+            analysis=AnalysisService(self.architecture, graph, scope_ids=scope_ids),
+        )
+
+
+async def test_the_engagement_reports_and_a_deliverable_through_the_real_stores(
+    engine_at_head: AsyncEngine,
+) -> None:
+    stores = EngagementStores(engine_at_head)
+    scope = (await stores.packages.create(name="Facturation")).package
+    app = await stores.element(E.APPLICATION_COMPONENT, "Facturation")
+    principle = await stores.element(E.PRINCIPLE, "Chiffrer au repos")
+    await stores.packages.move_elements([app.id], scope.id)
+    made = await stores.engagements.create(name="Refonte", scope_package_id=scope.id)
+    engagement = (
+        await stores.engagements.transition(
+            made.state.engagement.id, EngagementAction.ACTIVATE, expected_revision=1
+        )
+    ).state.engagement
+    await stores.compliance.create_review(title="Revue du socle", engagement_id=engagement.id)
+    await stores.compliance.request_dispensation(
+        subject_element_id=app.id,
+        criterion_element_id=principle.id,
+        justification="Migration en cours",
+        expires_on=datetime.now(UTC).date() + timedelta(days=30),
+        engagement_id=engagement.id,
+    )
+    await stores.requests.submit(title="Ajouter un canal", engagement_id=engagement.id)
+    on = ReportSubject("engagement", engagement.id)
+
+    assessment = (
+        await stores.reports.build(ReportRequest("togaf-compliance-assessment", on, "html"))
+    ).content.decode()
+    evidence = await stores.element(E.DELIVERABLE, "Vision 2027")
+    stored = await stores.reports.deposit(
+        ReportRequest("togaf-architecture-vision", on, "html"),
+        deliverable=DeliverableTarget(evidence.id, expected_revision=engagement.revision),
+    )
+
+    for text in ("Revue du socle", "Chiffrer au repos", "Ajouter un canal", "Orphelin"):
+        assert text in assessment
+    assert stored.key in stores.bucket.objects
+    board = await stores.engagements.get(engagement.id)
+    [linked] = board.state.deliverables
+    assert linked.element_id == evidence.id
+    assert board.state.engagement.revision == engagement.revision + 1

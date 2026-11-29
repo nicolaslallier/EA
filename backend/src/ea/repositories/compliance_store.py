@@ -36,6 +36,7 @@ from ea.domain.compliance import (
     ContractEngagement,
     ContractView,
     Dispensation,
+    DispensationCover,
     DispensationFact,
     DispensationState,
     DispensationWrite,
@@ -379,8 +380,17 @@ class PostgresComplianceRepository:
         today: date,
         limit: int,
         offset: int,
+        cover: DispensationCover | None = None,
     ) -> tuple[tuple[Dispensation, ...], int]:
         where: list[Any] = []
+        if cover is not None:
+            where.append(
+                or_(
+                    DispensationRecord.engagement_id == cover.engagement_id,
+                    DispensationRecord.review_id.in_(cover.review_ids),
+                    DispensationRecord.subject_element_id.in_(cover.subject_ids),
+                )
+            )
         if state is not None:
             where.append(DispensationRecord.state == state.value)
         if element_id is not None:

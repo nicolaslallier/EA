@@ -580,6 +580,14 @@ class ExternalLinkFailedError(DomainError):
     """
 
 
+class DeliverableLinkFailedError(DomainError):
+    """A report was stored but could not be attached to its engagement's deliverable (a 409).
+
+    The message names the file's key — never its content — and says to link the element by
+    hand: the file is there, generating it again would store a second one (docs/adr/0089).
+    """
+
+
 class TooManyExternalReferencesError(DomainError):
     """An element cites as many objects as it may (a 422): remove one before adding another."""
 

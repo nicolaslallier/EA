@@ -121,6 +121,7 @@ class TestListingTemplates:
             "togaf-architecture-definition",
             "togaf-requirements-specification",
             "togaf-migration-plan",
+            "togaf-compliance-assessment",
         ]
         assert reports.formats == ("html",)
 

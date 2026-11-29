@@ -662,10 +662,11 @@ def _lifespan(
                 # there whenever the store is — and `None` only on the test
                 # seam that builds an app without PostgreSQL at all.
                 app.state.file_service = FileService(store, metadata=metadata_store)
-            _attach_reports(app, detect_engines=True)
             _attach_togaf(app)
             _attach_engagements(app)
             _attach_governance(app)
+            # After the engagements and their governance, which an engagement report reads.
+            _attach_reports(app, detect_engines=True)
             # Published once every probe has run: `/health` reads it, and it is
             # the only place an operator is told which store is missing without
             # opening the logs — see docs/adr/0037.
@@ -788,6 +789,10 @@ def _attach_reports(app: FastAPI, *, detect_engines: bool = False) -> None:
         packages=getattr(app.state, "package_service", None),
         requirements=getattr(app.state, "requirement_service", None),
         timeline=getattr(app.state, "timeline_service", None),
+        engagements=getattr(app.state, "engagement_service", None),
+        compliance=getattr(app.state, "compliance_service", None),
+        change_requests=getattr(app.state, "change_request_service", None),
+        analysis=getattr(app.state, "analysis_service", None),
         admission=app.state.report_admission,
         extra_renderers=renderers,
         app_version=app.version,
@@ -1105,7 +1110,6 @@ def create_app(
             )
     if files is not None:
         app.state.file_service = FileService(files, metadata=file_metadata)
-    _attach_reports(app)
     _attach_togaf(app)
     if engagements is not None:
         app.state.engagement_store = engagements
@@ -1115,6 +1119,8 @@ def create_app(
     if change_requests is not None:
         app.state.change_request_store = change_requests
     _attach_governance(app)
+    # After the engagements and their governance, which an engagement report reads.
+    _attach_reports(app)
     if audit is not None:
         app.state.audit_service = AuditService(audit)
     if baselines is not None:

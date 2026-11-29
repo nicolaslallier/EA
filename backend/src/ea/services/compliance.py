@@ -31,6 +31,7 @@ from ea.domain.compliance import (
     ComplianceReview,
     ContractView,
     Dispensation,
+    DispensationCover,
     DispensationDecision,
     DispensationState,
     DispensationWrite,
@@ -444,6 +445,7 @@ class ComplianceService:
         state: DispensationState | None = None,
         element_id: UUID | None = None,
         expired: bool | None = None,
+        cover: DispensationCover | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[tuple[DispensationView, ...], int]:
@@ -455,6 +457,7 @@ class ComplianceService:
             state=state,
             element_id=element_id,
             expired=expired,
+            cover=cover,
             today=today,
             limit=limit,
             offset=offset,

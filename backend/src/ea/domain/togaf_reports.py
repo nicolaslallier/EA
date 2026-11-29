@@ -1,10 +1,15 @@
-"""The TOGAF deliverables as report templates, over a package (docs/adr/0088).
+"""The TOGAF deliverables as report templates, over a package or an ADM engagement
+(docs/adr/0088, 0089).
 
 Each one is a composition of sections over the neutral `ReportModel` of docs/adr/0062: a
 catalogue, a matrix, a coverage and a timeline are all tables, so no serialiser learns a new
 block. The narrative comes from what the model already holds - the subject's description, the
 descriptions of its elements, the documents attached to them - and a chapter with nothing to
 say prints « Aucun … »: the document shows what the model lacks, it does not invent it.
+
+On an engagement the scope is its package, and the vision and the migration plan add the
+engagement's phases and deliverables; the Compliance Assessment takes an engagement only, since
+its registers are the engagement's (docs/adr/0089).
 
 A Word file carries no drawing (docs/adr/0062, point 9): each diagram becomes a note pointing
 to the HTML or the PDF, and the introductions say so.
@@ -19,17 +24,20 @@ from ea.domain.archimate import ElementType, Layer
 from ea.domain.archimate.viewpoints import ViewpointId
 from ea.domain.reports import (
     CatalogueSection,
+    ComplianceSection,
     CoverageSection,
     DiagramSection,
     DocumentsSection,
     MatrixSection,
+    PhasesSection,
     PlateausSection,
     ReportTemplate,
     SubjectKind,
     TextSection,
 )
 
-_PACKAGE: Final[frozenset[SubjectKind]] = frozenset({"package"})
+#: A package, or an engagement — whose scope is its package (docs/adr/0089).
+_SCOPES: Final[frozenset[SubjectKind]] = frozenset({"package", "engagement"})
 
 _WORD_NOTE: Final = (
     "La version Word ne porte pas les dessins des diagrammes : ils figurent dans les "
@@ -39,7 +47,7 @@ _WORD_NOTE: Final = (
 
 def _introduction(what: str, chapters: str) -> TextSection:
     return TextSection(
-        f"{what} du paquet **{{{{subject.name}}}}**.\n\n"
+        f"{what} — **{{{{subject.name}}}}**.\n\n"
         "{{subject.description}}\n\n"
         f"{chapters} Chaque chapitre est lu dans le modèle au moment de la génération ; "
         "un chapitre vide dit ce qui manque au modèle, il ne l'invente pas.\n\n"
@@ -56,9 +64,9 @@ _PRINCIPLES: Final = CatalogueSection(
 
 ARCHITECTURE_VISION: Final = ReportTemplate(
     id="togaf-architecture-vision",
-    version=1,
+    version=2,
     title="Vision d'architecture (TOGAF)",
-    subjects=_PACKAGE,
+    subjects=_SCOPES,
     family="togaf",
     deliverable_kind=DeliverableKind.ARCHITECTURE_VISION,
     sections=(
@@ -67,6 +75,8 @@ ARCHITECTURE_VISION: Final = ReportTemplate(
             "Elle rassemble les parties prenantes, leurs pilotes, les buts et les résultats "
             "visés, et les principes qui encadrent le travail.",
         ),
+        PhasesSection("Phases de l'engagement", view="phases"),
+        PhasesSection("Livrables attendus", view="deliverables"),
         CatalogueSection(
             "Parties prenantes",
             element_types=frozenset({ElementType.STAKEHOLDER}),
@@ -110,9 +120,9 @@ ARCHITECTURE_VISION: Final = ReportTemplate(
 
 ARCHITECTURE_DEFINITION: Final = ReportTemplate(
     id="togaf-architecture-definition",
-    version=1,
+    version=2,
     title="Document de définition d'architecture (TOGAF)",
-    subjects=_PACKAGE,
+    subjects=_SCOPES,
     family="togaf",
     deliverable_kind=DeliverableKind.ARCHITECTURE_DEFINITION_DOCUMENT,
     sections=(
@@ -165,9 +175,9 @@ ARCHITECTURE_DEFINITION: Final = ReportTemplate(
 
 REQUIREMENTS_SPECIFICATION: Final = ReportTemplate(
     id="togaf-requirements-specification",
-    version=1,
+    version=2,
     title="Spécification des exigences d'architecture (TOGAF)",
-    subjects=_PACKAGE,
+    subjects=_SCOPES,
     family="togaf",
     deliverable_kind=DeliverableKind.ARCHITECTURE_REQUIREMENTS_SPECIFICATION,
     sections=(
@@ -186,9 +196,9 @@ REQUIREMENTS_SPECIFICATION: Final = ReportTemplate(
 
 MIGRATION_PLAN: Final = ReportTemplate(
     id="togaf-migration-plan",
-    version=1,
+    version=2,
     title="Plan de mise en œuvre et de migration (TOGAF)",
-    subjects=_PACKAGE,
+    subjects=_SCOPES,
     family="togaf",
     deliverable_kind=DeliverableKind.IMPLEMENTATION_MIGRATION_PLAN,
     sections=(
@@ -197,6 +207,7 @@ MIGRATION_PLAN: Final = ReportTemplate(
             "Il donne les plateaux dans l'ordre, ce qui change de l'un au suivant, et les "
             "lots de travail et livrables qui portent ce changement.",
         ),
+        PhasesSection("Phases de l'engagement", view="phases"),
         PlateausSection("Plateaux", view="plateaus"),
         PlateausSection("Écarts entre plateaux consécutifs", view="gaps"),
         CatalogueSection(
@@ -214,10 +225,36 @@ MIGRATION_PLAN: Final = ReportTemplate(
     ),
 )
 
+COMPLIANCE_ASSESSMENT: Final = ReportTemplate(
+    id="togaf-compliance-assessment",
+    version=1,
+    title="Évaluation de conformité (TOGAF)",
+    subjects=frozenset({"engagement"}),
+    family="togaf",
+    deliverable_kind=DeliverableKind.COMPLIANCE_ASSESSMENT,
+    sections=(
+        _introduction(
+            "Évaluation de conformité",
+            "Elle rassemble la couverture des exigences du périmètre et ses écarts, les revues "
+            "de conformité de l'engagement avec leur résultat du jour, les dérogations, les "
+            "contrats d'architecture, les demandes de changement et les constats du contrôle "
+            "qualité, comptés par règle.",
+        ),
+        CoverageSection("Synthèse de couverture", view="summary"),
+        CoverageSection("Écarts", view="gaps"),
+        ComplianceSection("Revues de conformité", "reviews"),
+        ComplianceSection("Dérogations", "dispensations"),
+        ComplianceSection("Contrats d'architecture", "contracts"),
+        ComplianceSection("Demandes de changement", "change_requests"),
+        ComplianceSection("Constats qualité par règle", "quality"),
+    ),
+)
+
 #: In the order `GET /report-templates` lists them, after the general ones.
 TOGAF_TEMPLATES: Final = (
     ARCHITECTURE_VISION,
     ARCHITECTURE_DEFINITION,
     REQUIREMENTS_SPECIFICATION,
     MIGRATION_PLAN,
+    COMPLIANCE_ASSESSMENT,
 )

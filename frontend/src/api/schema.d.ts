@@ -2331,6 +2331,10 @@ export interface paths {
         /**
          * Create Report
          * @description Build a report and deposit it in the bucket under `reports/`. Editors only.
+         *
+         *     With `deliverable`, the report is also the template's TOGAF deliverable on the engagement
+         *     it is about: judged before the build, linked after the file is stored. A link that fails
+         *     then is `409 deliverable_link_failed`, naming the file stored (docs/adr/0089).
          */
         post: operations["create_report_reports_post"];
         delete?: never;
@@ -5756,6 +5760,8 @@ export interface components {
         };
         /** ReportCreate */
         ReportCreate: {
+            /** @description Also make the report the template's TOGAF deliverable on the engagement it is about (docs/adr/0089): the file is stored first, then the element is linked. */
+            deliverable?: components["schemas"]["ReportDeliverableBody"] | null;
             /**
              * Format
              * @enum {string}
@@ -5767,6 +5773,23 @@ export interface components {
              * @description A template id from GET /report-templates.
              */
             template: string;
+        };
+        /**
+         * ReportDeliverableBody
+         * @description The element that evidences the report's deliverable, and the engagement's revision read.
+         */
+        ReportDeliverableBody: {
+            /**
+             * Element Id
+             * Format: uuid
+             * @description A `deliverable` element (a `contract` for the architecture contract).
+             */
+            element_id: string;
+            /**
+             * Expected Revision
+             * @description The `revision` of the engagement as you read it: a newer one is a 409.
+             */
+            expected_revision: number;
         };
         /**
          * ReportSubjectBody
@@ -5782,7 +5805,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "package" | "diagram" | "query";
+            kind: "package" | "diagram" | "query" | "engagement";
         };
         /** ReportTemplateRead */
         ReportTemplateRead: {
@@ -5801,7 +5824,7 @@ export interface components {
              * Subjects
              * @description The kinds of subject the template takes.
              */
-            subjects: ("package" | "diagram" | "query")[];
+            subjects: ("package" | "diagram" | "query" | "engagement")[];
             /** Title */
             title: string;
             /** Version */
@@ -15782,6 +15805,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -15816,7 +15848,7 @@ export interface operations {
             query: {
                 /** @description A template id from GET /report-templates. */
                 template: string;
-                subject_kind: "package" | "diagram" | "query";
+                subject_kind: "package" | "diagram" | "query" | "engagement";
                 subject_id: string;
                 format: "html" | "pdf" | "docx";
             };

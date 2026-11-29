@@ -148,6 +148,9 @@ def render_params(
     }
 
 
+BOTH = ["engagement", "package"]
+
+
 class TestTemplates:
     async def test_the_templates_name_their_subjects_and_the_formats_served(
         self, client: httpx.AsyncClient
@@ -183,14 +186,15 @@ class TestTemplates:
 
         togaf = [t for t in response.json() if t["family"] == "togaf"]
         assert [(t["id"], t["deliverable_kind"], t["subjects"]) for t in togaf] == [
-            ("togaf-architecture-vision", "architecture_vision", ["package"]),
-            ("togaf-architecture-definition", "architecture_definition_document", ["package"]),
+            ("togaf-architecture-vision", "architecture_vision", BOTH),
+            ("togaf-architecture-definition", "architecture_definition_document", BOTH),
             (
                 "togaf-requirements-specification",
                 "architecture_requirements_specification",
-                ["package"],
+                BOTH,
             ),
-            ("togaf-migration-plan", "implementation_migration_plan", ["package"]),
+            ("togaf-migration-plan", "implementation_migration_plan", BOTH),
+            ("togaf-compliance-assessment", "compliance_assessment", ["engagement"]),
         ]
 
 
