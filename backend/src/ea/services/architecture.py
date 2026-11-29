@@ -375,6 +375,8 @@ class ArchitectureService:
                             document_ids=removal.documents.ids,
                             diagram_count=removal.diagrams.count,
                             diagram_ids=removal.diagrams.ids,
+                            engagement_count=removal.engagements.count,
+                            engagement_ids=removal.engagements.ids,
                         ),
                     },
                 ),

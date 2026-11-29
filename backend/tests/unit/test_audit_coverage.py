@@ -34,6 +34,7 @@ from ea.repositories import (
     baseline_store,
     diagram_store,
     document_store,
+    engagement_store,
     external_store,
     package_store,
     profile_store,
@@ -76,6 +77,10 @@ AUDITED_STORES = {
     baseline_store.PostgresBaselineRepository: (
         ports.BaselineRepository,
         conftest_module.InMemoryBaselines,
+    ),
+    engagement_store.PostgresEngagementRepository: (
+        ports.EngagementRepository,
+        conftest_module.InMemoryEngagements,
     ),
     external_store.PostgresExternalReferenceRepository: (
         ports.ExternalReferenceRepository,

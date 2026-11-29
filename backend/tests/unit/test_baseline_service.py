@@ -385,6 +385,7 @@ class TestTheTrailSaysEverythingThatWentAndMoved:
             },
             "documents": {"count": 1, "ids": [str(note.id)]},
             "diagrams": {"count": 1, "ids": [str(view.id)]},
+            "engagements": {"count": 0, "ids": []},
         }
         # The same shape as a plain delete, so one reader serves both.
         again = await service.create_element(element_type=E.NODE, name="again")

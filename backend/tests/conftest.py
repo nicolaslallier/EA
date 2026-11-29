@@ -29,6 +29,17 @@ from uuid import UUID, uuid4
 import pytest
 
 from ea.db.unit_of_work import BATCH_SIZE, MAX_REFUSED_ROWS
+from ea.domain.adm import (
+    Deliverable,
+    Engagement,
+    EngagementChange,
+    EngagementState,
+    EngagementStatus,
+    EngagementSummary,
+    EngagementWrite,
+    Member,
+    in_progress,
+)
 from ea.domain.analytics import Dimension, RawGroup, group_elements
 from ea.domain.approval import WriteKind, guard_all, guard_element_write, is_frozen
 from ea.domain.archimate import ElementType
@@ -70,12 +81,14 @@ from ea.domain.errors import (
     DuplicateBaselineError,
     DuplicateDiagramError,
     DuplicateDocumentError,
+    DuplicateEngagementError,
     DuplicateExternalReferenceError,
     DuplicatePackageError,
     DuplicateProfileError,
     DuplicateSavedQueryError,
     DuplicateTemplateError,
     ElementNotFoundError,
+    EngagementNotFoundError,
     ExternalBusyError,
     ExternalRefusedError,
     ImportInProgressError,
@@ -166,6 +179,7 @@ from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as, current_caller
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.exchange_admission import Admission
 from ea.services.exchanges import ExchangeService
 from ea.services.external import ExternalReferenceService
@@ -2046,6 +2060,125 @@ class InMemoryPackages:
             )
 
 
+class InMemoryEngagements:
+    """The four `adm_*` tables, over the element double they reference (docs/adr/0083).
+
+    A deliverable or a member is read with its element joined, as the SQL does; an id the
+    graph does not hold is refused as the foreign key would. The engagement's lock is the
+    event loop: `change` decides and writes without an `await` in between.
+    """
+
+    def __init__(self, graph: InMemoryRepository, packages: InMemoryPackages) -> None:
+        self.audit_log = graph.audit_log
+        self._graph = graph
+        self._packages = packages
+        self.states: dict[UUID, EngagementState] = {}
+
+    def _joined(self, state: EngagementState) -> EngagementState:
+        def deliverable(found: Deliverable) -> Deliverable:
+            element = self._graph.elements.get(found.element_id) if found.element_id else None
+            if element is None:
+                return found
+            return replace(
+                found,
+                element_name=element.name,
+                element_type=element.element_type,
+                approval=element.approval_state,
+            )
+
+        def member(found: Member) -> Member:
+            return replace(found, name=self._graph.elements[found.element_id].name)
+
+        return replace(
+            state,
+            deliverables=tuple(deliverable(d) for d in state.deliverables),
+            members=tuple(member(m) for m in state.members),
+        )
+
+    def _refuse(self, state: EngagementState) -> None:
+        engagement = state.engagement
+        if any(
+            other.engagement.name == engagement.name and other.engagement.id != engagement.id
+            for other in self.states.values()
+        ):
+            raise DuplicateEngagementError("an engagement already has that name")
+        if engagement.scope_package_id not in self._packages.packages:
+            raise PackageNotFoundError("the scope package does not exist")
+        named = [d.element_id for d in state.deliverables if d.element_id is not None]
+        named += [m.element_id for m in state.members]
+        if engagement.work_package_id is not None:
+            named.append(engagement.work_package_id)
+        if any(element_id not in self._graph.elements for element_id in named):
+            raise ElementNotFoundError("an element named by the engagement does not exist")
+
+    async def list_page(
+        self, *, status: EngagementStatus | None, limit: int, offset: int
+    ) -> tuple[tuple[EngagementSummary, ...], int]:
+        chosen = sorted(
+            (s for s in self.states.values() if status is None or s.engagement.status is status),
+            key=lambda s: (-s.engagement.updated_at.timestamp(), s.engagement.id),
+        )
+        return (
+            tuple(
+                EngagementSummary(
+                    id=s.engagement.id,
+                    name=s.engagement.name,
+                    status=s.engagement.status,
+                    scope_package_id=s.engagement.scope_package_id,
+                    updated_at=s.engagement.updated_at,
+                    in_progress=in_progress(s.runs),
+                )
+                for s in chosen[offset : offset + limit]
+            ),
+            len(chosen),
+        )
+
+    async def get(self, engagement_id: UUID) -> EngagementState | None:
+        state = self.states.get(engagement_id)
+        return None if state is None else self._joined(state)
+
+    async def add(
+        self, engagement: Engagement, *, audit: AuditOf[EngagementState]
+    ) -> EngagementState:
+        state = EngagementState(engagement, (), (), ())
+        self._refuse(state)
+        self.states[engagement.id] = state
+        self.audit_log.append(events_for(audit, state))
+        return state
+
+    async def change(
+        self,
+        engagement_id: UUID,
+        decide: Callable[[EngagementState], EngagementChange],
+        *,
+        audit: AuditOf[EngagementWrite],
+    ) -> EngagementState:
+        before = await self.get(engagement_id)
+        if before is None:
+            raise EngagementNotFoundError(f"no engagement with id {engagement_id}")
+        change = decide(before)
+        after = change.applied_to(before)
+        self._refuse(after)
+        self.states[engagement_id] = after
+        self.audit_log.append(events_for(audit, EngagementWrite(before, change)))
+        return self._joined(after)
+
+    async def delete(
+        self,
+        engagement_id: UUID,
+        decide: Callable[[EngagementState], None],
+        *,
+        audit: AuditOf[EngagementState],
+    ) -> bool:
+        before = await self.get(engagement_id)
+        if before is None:
+            return False
+        decide(before)
+        del self.states[engagement_id]
+        self.audit_log.append(events_for(audit, before))
+        return True
+
+
 class InMemorySavedQueries:
     """A dictionary pretending to be `saved_queries`, with its unique name.
 
@@ -2638,6 +2771,18 @@ def packages(repository: InMemoryRepository, diagrams: InMemoryDiagrams) -> InMe
 @pytest.fixture
 def package_service(packages: InMemoryPackages) -> PackageService:
     return PackageService(packages, clock=lambda: FIXED_NOW)
+
+
+@pytest.fixture
+def engagements(repository: InMemoryRepository, packages: InMemoryPackages) -> InMemoryEngagements:
+    return InMemoryEngagements(repository, packages)
+
+
+@pytest.fixture
+def engagement_service(
+    engagements: InMemoryEngagements, service: ArchitectureService, package_service: PackageService
+) -> EngagementService:
+    return EngagementService(engagements, service, package_service, clock=lambda: FIXED_NOW)
 
 
 @pytest.fixture

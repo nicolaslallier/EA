@@ -44,6 +44,7 @@ from ea.api.schemas import (
     Address,
     AddressLocationRead,
     AddressRead,
+    AdmCatalogueRead,
     Against,
     AggregateRead,
     AsOf,
@@ -67,6 +68,12 @@ from ea.api.schemas import (
     ElementPage,
     ElementQuerySchema,
     ElementRead,
+    EngagementDescription,
+    EngagementName,
+    EngagementPage,
+    EngagementRead,
+    EngagementRevision,
+    EngagementSummaryRead,
     ExternalIssueRead,
     ExternalReferenceRead,
     ExternalTargetRead,
@@ -92,6 +99,7 @@ from ea.api.schemas import (
     PackageTarget,
     PackageVersionRead,
     PassageRead,
+    PhaseNote,
     PlateauGapRead,
     PlateauRead,
     ProfileRead,
@@ -118,6 +126,7 @@ from ea.api.schemas import (
     SubnetRead,
     TogafRepositoryRead,
     ViewpointRead,
+    WaiverReason,
     package_target,
 )
 from ea.api.schemas import BaselineDescription as BaselineDescriptionBounds
@@ -132,6 +141,7 @@ from ea.api.schemas import IssueScope as IssueScopeBounds
 from ea.api.schemas import IssueTitle as IssueTitleBounds
 from ea.api.schemas import PlanDigest as PlanDigestBounds
 from ea.api.schemas import Vrf as VrfBounds
+from ea.domain.adm import DeliverableKind, EngagementStatus, Phase, PhaseAction, needs_approver
 from ea.domain.analytics import Dimension, Metric
 from ea.domain.approval import Transition
 from ea.domain.archimate import (
@@ -186,6 +196,7 @@ from ea.services.baselines import BaselineService
 from ea.services.caller import require_editor
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.exchanges import ExchangeService
 from ea.services.external import ExternalReferenceService
 from ea.services.files import FileService
@@ -290,6 +301,19 @@ root, and adds the profile "TOGAF" whose stereotypes label a `principle`
 interest). Calling it again creates only what is missing and changes nothing
 that exists. Write a principle's statement and rationale as its properties,
 each at most 500 characters; longer text goes in its documentation.
+
+An architecture project is an ADM engagement: Preliminary, phases A to H, and
+Requirements Management at the centre, scoped to a package. `describe_adm` lists
+the phases and the deliverables each one expects; always call `get_engagement`
+before `advance_engagement_phase`, and pass the `revision` you read as
+`expected_revision`. Completing a phase is refused while an expected deliverable
+is missing — the refusal names the kinds: link an element that evidences it with
+`link_engagement_deliverable` (a `deliverable`, or a `contract` for the
+Architecture Contract), and have it approved where the phase asks for it
+accepted. Never waive a deliverable on your own initiative: a waiver needs a
+reason the person gave you. Closing an engagement completes Requirements
+Management, so it waits for the requirements specification the same way.
+Closing an engagement and completing phase G need the `ea-approver` role.
 
 To find elements, prefer `search_elements` to paging through `list_elements`:
 it combines types, layers, a name fragment, a package (with or without its
@@ -450,6 +474,7 @@ TemplateProvider = Callable[[], TemplateService]
 RequirementProvider = Callable[[], RequirementService]
 ReportProvider = Callable[[], ReportService]
 TogafProvider = Callable[[], TogafService]
+EngagementProvider = Callable[[], EngagementService]
 
 # --- Argument constraints --------------------------------------------------
 # Every bound an HTTP endpoint also enforces — a name, a page, a depth, a
@@ -466,6 +491,9 @@ SubjectIdArgument = Annotated[
 ]
 ElementId = Annotated[
     UUID, Field(description="The id of an element, as returned when it was created.")
+]
+EngagementId = Annotated[
+    UUID, Field(description="The id of an ADM engagement, as `list_engagements` reports it.")
 ]
 
 
@@ -869,17 +897,18 @@ def build_mcp_server(
     get_requirements: RequirementProvider,
     get_reports: ReportProvider,
     get_togaf: TogafProvider,
+    get_engagements: EngagementProvider,
     *,
     version: str = "1.0.0",
     token_verifier: TokenVerifier | None = None,
     auth: AuthSettings | None = None,
 ) -> MCPServer[Any]:
-    """Assemble the tool set over the eighteen services.
+    """Assemble the tool set over the nineteen services.
 
     They are the graph, the documents, the IP addressing, the files, the packages, the saved
     queries, the audit trail, the baselines, the exchanges, the analyses, the time, the
-    diagrams, the profiles, the diagram templates, the requirements, the reports and the TOGAF
-    repository.
+    diagrams, the profiles, the diagram templates, the requirements, the reports, the TOGAF
+    repository and the ADM engagements.
 
     Taking providers rather than the services keeps this callable before the
     application has opened its databases, and lets a test hand over the same
@@ -893,7 +922,8 @@ def build_mcp_server(
     `get_packages`, `get_queries`, `get_audit`, `get_baselines`, `get_exchanges` and
     `get_analysis`, `get_timeline` and `get_external` are required for the same reason.
     `get_analysis`, `get_timeline`, `get_diagrams`, `get_profiles`, `get_templates` and
-    `get_requirements` are required for the same reason, and so is `get_togaf`.
+    `get_requirements` are required for the same reason, and so are `get_togaf` and
+    `get_engagements`.
 
     `token_verifier` and `auth` make the transport a resource server of the
     realm `ea` (`ea.mcp.auth`); left out, it authenticates nobody.
@@ -1929,6 +1959,140 @@ def build_mcp_server(
         return PackageRead.of(
             await get_packages().create(name=name, description=description, parent_id=parent_id)
         )
+
+    # --- ADM engagements (docs/adr/0083) ------------------------------------------------
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def describe_adm() -> AdmCatalogueRead:
+        """The method: the phases (Preliminary, A to H, Requirements Management), the
+        deliverables, what completing each phase waits for (`present` or `accepted`), and
+        which element types evidence which deliverable. Read it before driving an engagement.
+        """
+        return AdmCatalogueRead.read()
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def list_engagements(
+        status: Annotated[
+            EngagementStatus | None,
+            Field(description="draft, active, closed or cancelled; leave out for all."),
+        ] = None,
+        limit: Limit = 50,
+        offset: Offset = 0,
+    ) -> EngagementPage:
+        """The ADM engagements, most recently changed first, each with its phases in progress."""
+        items, total = await get_engagements().list_engagements(
+            status=status, limit=limit, offset=offset
+        )
+        return EngagementPage(
+            items=[EngagementSummaryRead.of(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def get_engagement(engagement_id: EngagementId) -> EngagementRead:
+        """One engagement's board: every phase with its state, iteration, the `actions` it
+        offers now and the deliverables it still waits for (`missing`), every deliverable with
+        its state, the stakeholders and principles, and the `revision` to pass back.
+        """
+        return EngagementRead.of(await get_engagements().get(engagement_id))
+
+    @server.tool(annotations=ADDS)
+    @speaking_plainly
+    async def create_engagement(
+        name: EngagementName,
+        scope_package_id: Annotated[
+            UUID, Field(description="The package whose subtree the engagement covers.")
+        ],
+        description: EngagementDescription = "",
+        work_package_id: Annotated[
+            UUID | None,
+            Field(description="A `work_package` element that puts it on the roadmap."),
+        ] = None,
+    ) -> EngagementRead:
+        """Open a draft ADM engagement on a package's subtree. Activating it (from the web
+        interface or the API) starts Requirements Management; phases move only then.
+        """
+        return EngagementRead.of(
+            await get_engagements().create(
+                name=name,
+                scope_package_id=scope_package_id,
+                description=description,
+                work_package_id=work_package_id,
+            )
+        )
+
+    @server.tool(annotations=EDITS)
+    @speaking_plainly
+    async def advance_engagement_phase(
+        engagement_id: EngagementId,
+        phase: Annotated[Phase, Field(description="preliminary, a … h.")],
+        action: Annotated[PhaseAction, Field(description="start, complete or skip.")],
+        expected_revision: EngagementRevision,
+        note: PhaseNote = "",
+    ) -> EngagementRead:
+        """Start, complete or skip one phase of an active engagement.
+
+        `complete` is refused while a deliverable the phase expects is neither linked (and
+        approved, where the phase asks for it accepted) nor waived: the refusal names the
+        missing kinds. Starting a finished phase opens its next iteration. Completing G needs
+        the `ea-approver` role. Requirements Management follows the engagement and is never
+        moved by hand. Call `get_engagement` first: a stale `expected_revision` is refused.
+        """
+        engagements = get_engagements()
+        if needs_approver(phase, action):
+            view = await engagements.approve_phase(
+                engagement_id, phase, expected_revision=expected_revision, note=note
+            )
+        else:
+            view = await engagements.advance_phase(
+                engagement_id, phase, action, expected_revision=expected_revision, note=note
+            )
+        return EngagementRead.of(view)
+
+    @server.tool(annotations=EDITS)
+    @speaking_plainly
+    async def link_engagement_deliverable(
+        engagement_id: EngagementId,
+        kind: Annotated[
+            DeliverableKind, Field(description="Which deliverable, as `describe_adm` lists it.")
+        ],
+        expected_revision: EngagementRevision,
+        element_id: Annotated[
+            UUID | None,
+            Field(
+                description=(
+                    "The element that evidences it: a `deliverable`, or a `contract` for the "
+                    "architecture_contract."
+                )
+            ),
+        ] = None,
+        waived_reason: Annotated[
+            WaiverReason | None,
+            Field(description="Instead of an element: why it is waived — the person's words."),
+        ] = None,
+    ) -> EngagementRead:
+        """Link an element as a deliverable of the engagement — its review state becomes the
+        deliverable's — or waive the deliverable with the reason the person gave. Give exactly
+        one of `element_id` and `waived_reason`; never waive on your own initiative.
+        """
+        engagements = get_engagements()
+        if (element_id is None) == (waived_reason is None):
+            msg = "give either element_id or waived_reason, not both and not neither"
+            raise ValueError(msg)
+        if element_id is not None:
+            view = await engagements.link_deliverable(
+                engagement_id, kind, element_id, expected_revision=expected_revision
+            )
+        else:
+            view = await engagements.waive_deliverable(
+                engagement_id, kind, waived_reason or "", expected_revision=expected_revision
+            )
+        return EngagementRead.of(view)
 
     @server.tool(annotations=EDITS)
     @speaking_plainly

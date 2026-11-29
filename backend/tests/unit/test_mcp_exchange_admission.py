@@ -25,6 +25,7 @@ from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.external import ExternalReferenceService
 from ea.services.files import FileService
 from ea.services.ipam import IpamService
@@ -35,7 +36,14 @@ from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService
 from ea.services.timeline import TimelineService
 from ea.services.togaf import TogafService
-from tests.conftest import InMemoryAuditLog, InMemoryExchange, InMemoryRepository
+from tests.conftest import (
+    InMemoryAuditLog,
+    InMemoryDiagrams,
+    InMemoryEngagements,
+    InMemoryExchange,
+    InMemoryPackages,
+    InMemoryRepository,
+)
 from tests.exchange_files import DATA
 from tests.unit.test_exchange_admission import Parser, Wire, run, settle
 from tests.unit.test_exchange_admission_callers import ALICE, BOB, CAROL, build, hold
@@ -83,6 +91,13 @@ def mcp_over(
         lambda: RequirementService(InMemoryRepository()),
         lambda: app.state.report_service,
         lambda: TogafService(package_service, profile_service, service),
+        lambda: EngagementService(
+            InMemoryEngagements(
+                InMemoryRepository(), InMemoryPackages(InMemoryRepository(), InMemoryDiagrams())
+            ),
+            service,
+            package_service,
+        ),
     )
 
 

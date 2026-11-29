@@ -81,6 +81,7 @@ class TestTheGraph:
             },
             "documents": {"count": 0, "ids": []},
             "diagrams": {"count": 0, "ids": []},
+            "engagements": {"count": 0, "ids": []},
         }
 
     async def test_a_hub_deleted_lists_a_hundred_links_and_counts_them_all(

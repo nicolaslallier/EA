@@ -24,6 +24,7 @@ from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.exchanges import ExchangeService
 from ea.services.external import ExternalReferenceService
 from ea.services.files import FileService
@@ -80,6 +81,19 @@ WRITES = {
         "create_from_diagram",
         "instantiate",
     },
+    EngagementService: {
+        "create",
+        "update",
+        "delete",
+        "transition",
+        "govern",
+        "advance_phase",
+        "approve_phase",
+        "set_members",
+        "link_deliverable",
+        "waive_deliverable",
+        "unlink_deliverable",
+    },
     DocumentService: {"attach", "attach_text", "revise", "revise_text", "discard", "reindex_all"},
     ExchangeService: {"import_exchange"},
     ExternalReferenceService: {"link", "refresh", "refresh_element", "unlink", "open_issue"},
@@ -93,7 +107,10 @@ WRITES = {
 }
 
 
-APPROVALS = {PackageService: {"publish", "reopen"}}  # the approver's gestures (docs/adr/0048)
+APPROVALS = {
+    PackageService: {"publish", "reopen"},
+    EngagementService: {"govern", "approve_phase"},  # docs/adr/0083
+}  # the approver's gestures (docs/adr/0048)
 
 
 def first_call(method: object) -> str | None:

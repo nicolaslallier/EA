@@ -34,6 +34,7 @@ from ea.domain.errors import (
     LiveViewInSubtreeError,
     PackageAlreadyFrozenError,
     PackageHasVersionsError,
+    PackageInEngagementError,
     PackageNotEmptyError,
     PackageNotFoundError,
     PackageNotFrozenError,
@@ -110,6 +111,10 @@ def _refusal(error: IntegrityError, name: str, *, deleting: bool = False) -> Dom
     constraint = constraint_of(error)
     if constraint == "fk_diagrams_source_package_id_packages":
         return SourceInUseError("a generated view reads this package: delete the view first")
+    if constraint == "fk_adm_engagements_scope_package_id_packages":
+        return PackageInEngagementError(
+            "an ADM engagement is scoped to this package: re-scope or delete it first"
+        )
     if constraint == "fk_package_versions_package_id_packages":
         return PackageHasVersionsError("a package that was ever published cannot be deleted")
     if constraint in NAME_TAKEN:

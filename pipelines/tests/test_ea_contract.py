@@ -124,7 +124,10 @@ def test_create_relationship_fields_and_statuses_exist() -> None:
 
 
 def test_error_response_has_error_and_detail() -> None:
-    assert set(_schema("ErrorResponse")["properties"]) == {"error", "detail"}
+    # What EaRefused reads. An optional field beside them (`missing`, docs/adr/0083) is not ours.
+    schema = _schema("ErrorResponse")
+    assert {"error", "detail"} <= set(schema["properties"])
+    assert {"error", "detail"} <= set(schema.get("required", []))
 
 
 # --- The limit EaClient pages with is the API's own maximum ------------------

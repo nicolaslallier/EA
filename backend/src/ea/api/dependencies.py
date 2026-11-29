@@ -18,6 +18,7 @@ from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.exchanges import ExchangeService
 from ea.services.external import ExternalReferenceService
 from ea.services.files import FileService
@@ -161,6 +162,22 @@ def get_togaf_service(request: Request) -> TogafService:
 
 
 Togaf = Annotated[TogafService, Depends(get_togaf_service)]
+
+
+def engagement_service_of(app: FastAPI) -> EngagementService:
+    """The ADM engagements, or a clear failure: they need the tree, the graph and their tables."""
+    service: EngagementService | None = getattr(app.state, "engagement_service", None)
+    if service is None:
+        msg = "no engagement service on the application - is postgres_enabled on?"
+        raise RuntimeError(msg)
+    return service
+
+
+def get_engagement_service(request: Request) -> EngagementService:
+    return engagement_service_of(request.app)
+
+
+Engagements = Annotated[EngagementService, Depends(get_engagement_service)]
 
 
 def ipam_service_of(app: FastAPI) -> IpamService:

@@ -405,6 +405,7 @@ async def test_the_journal_of_a_restoration_lets_one_rebuild_everything_that_dis
         },
         "documents": {"count": 1, "ids": [str(note.id)]},
         "diagrams": {"count": 1, "ids": [str(model.diagram.id)]},
+        "engagements": {"count": 0, "ids": []},
     }
     assert deleted.correlation == f"restore:{empty.id}"
 

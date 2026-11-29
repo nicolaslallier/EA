@@ -363,6 +363,10 @@ class Cascade:
     document_ids: tuple[UUID, ...] = ()
     box_count: int = 0
     diagram_ids: tuple[UUID, ...] = ()
+    #: The ADM engagements it is a deliverable, a member or the work package of (docs/adr/0083):
+    #: not part of a baseline either, filled in by the repository like the documents.
+    engagement_count: int = 0
+    engagement_ids: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

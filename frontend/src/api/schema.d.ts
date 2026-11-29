@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/adm/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Adm Catalogue
+         * @description The phases, the deliverables, what each phase expects, which element types evidence what.
+         */
+        get: operations["read_adm_catalogue_adm_catalogue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/aggregate": {
         parameters: {
             query?: never;
@@ -801,6 +821,175 @@ export interface paths {
          */
         put: operations["set_element_stereotypes_elements__element_id__stereotypes_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Engagements
+         * @description Most recently changed first, with the phases each has in progress.
+         */
+        get: operations["list_engagements_engagements_get"];
+        put?: never;
+        /**
+         * Create Engagement
+         * @description A draft engagement on a package's subtree. 404 if the package does not exist.
+         */
+        post: operations["create_engagement_engagements_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Engagement */
+        get: operations["read_engagement_engagements__engagement_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Engagement
+         * @description Only a draft or a cancelled engagement: never its package, never an element.
+         */
+        delete: operations["delete_engagement_engagements__engagement_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Engagement */
+        patch: operations["update_engagement_engagements__engagement_id__patch"];
+        trace?: never;
+    };
+    "/engagements/{engagement_id}/deliverables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link Deliverable
+         * @description Link an element as a deliverable (its review is its state), or waive the kind.
+         */
+        post: operations["link_deliverable_engagements__engagement_id__deliverables_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagement_id}/deliverables/{deliverable_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink Deliverable
+         * @description Take a deliverable or a waiver off the engagement. The element itself stays.
+         */
+        delete: operations["unlink_deliverable_engagements__engagement_id__deliverables__deliverable_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagement_id}/phases/{phase}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transition Phase
+         * @description `start`, `complete` or `skip`. A completion waiting for a deliverable is a 422
+         *     `phase_incomplete` whose `missing` lists the kinds; completing G needs `ea-approver`.
+         */
+        post: operations["transition_phase_engagements__engagement_id__phases__phase__transitions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagement_id}/principles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Principles
+         * @description Replace the `principle` elements the engagement names.
+         */
+        put: operations["replace_principles_engagements__engagement_id__principles_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagement_id}/stakeholders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Stakeholders
+         * @description Replace the `stakeholder` elements the engagement names.
+         */
+        put: operations["replace_stakeholders_engagements__engagement_id__stakeholders_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/engagements/{engagement_id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transition Engagement
+         * @description `activate` and cancelling a draft need `ea-editor`; `close`, `reopen` and cancelling an
+         *     active engagement need `ea-approver`. Closing completes Requirements Management: a 422
+         *     `phase_incomplete` while its specification is missing.
+         */
+        post: operations["transition_engagement_engagements__engagement_id__transitions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1996,6 +2185,47 @@ export interface components {
             /** Vrf */
             vrf: string;
         };
+        /**
+         * AdmCatalogueRead
+         * @description The method itself, as `domain/adm.py` holds it: the SPA keeps no copy.
+         */
+        AdmCatalogueRead: {
+            /** Deliverables */
+            deliverables: components["schemas"]["AdmDeliverableRead"][];
+            /** Expectations */
+            expectations: components["schemas"]["AdmExpectationRead"][];
+            /** Member Types */
+            member_types: components["schemas"]["AdmMemberTypeRead"][];
+            /** Phases */
+            phases: components["schemas"]["AdmPhaseRead"][];
+        };
+        /** AdmDeliverableRead */
+        AdmDeliverableRead: {
+            /** Evidence Types */
+            evidence_types: components["schemas"]["ElementType"][];
+            kind: components["schemas"]["DeliverableKind"];
+            source: components["schemas"]["DeliverableSource"];
+        };
+        /** AdmExpectationRead */
+        AdmExpectationRead: {
+            kind: components["schemas"]["DeliverableKind"];
+            minimum: components["schemas"]["Minimum"];
+            phase: components["schemas"]["Phase"];
+        };
+        /** AdmMemberTypeRead */
+        AdmMemberTypeRead: {
+            element_type: components["schemas"]["ElementType"];
+            role: components["schemas"]["MemberRole"];
+        };
+        /** AdmPhaseRead */
+        AdmPhaseRead: {
+            /**
+             * On Cycle
+             * @description False for Requirements Management, at the centre.
+             */
+            on_cycle: boolean;
+            phase: components["schemas"]["Phase"];
+        };
         /** AggregateRead */
         AggregateRead: {
             /** Buckets */
@@ -2053,7 +2283,7 @@ export interface components {
          * @description The closed list of things the trail can say. Never a free string.
          * @enum {string}
          */
-        AuditAction: "element.created" | "element.updated" | "element.deleted" | "element.submitted" | "element.approved" | "element.rejected" | "element.reopened" | "element.locked" | "element.unlocked" | "element.stereotypes_changed" | "profile.created" | "profile.updated" | "profile.deleted" | "template.created" | "template.updated" | "template.deleted" | "relationship.created" | "relationship.updated" | "relationship.deleted" | "diagram.created" | "diagram.updated" | "diagram.deleted" | "diagram.layout_replaced" | "diagram.generated" | "diagram.frozen" | "diagram.unfrozen" | "document.attached" | "document.revised" | "document.discarded" | "package.created" | "package.updated" | "package.deleted" | "package.elements_moved" | "package.published" | "package.reopened" | "package.write_refused_frozen" | "saved_query.created" | "saved_query.updated" | "saved_query.deleted" | "baseline.created" | "baseline.deleted" | "baseline.restored" | "external_reference.linked" | "external_reference.unlinked" | "external_reference.refreshed";
+        AuditAction: "element.created" | "element.updated" | "element.deleted" | "element.submitted" | "element.approved" | "element.rejected" | "element.reopened" | "element.locked" | "element.unlocked" | "element.stereotypes_changed" | "profile.created" | "profile.updated" | "profile.deleted" | "template.created" | "template.updated" | "template.deleted" | "relationship.created" | "relationship.updated" | "relationship.deleted" | "diagram.created" | "diagram.updated" | "diagram.deleted" | "diagram.layout_replaced" | "diagram.generated" | "diagram.frozen" | "diagram.unfrozen" | "document.attached" | "document.revised" | "document.discarded" | "package.created" | "package.updated" | "package.deleted" | "package.elements_moved" | "package.published" | "package.reopened" | "package.write_refused_frozen" | "saved_query.created" | "saved_query.updated" | "saved_query.deleted" | "baseline.created" | "baseline.deleted" | "baseline.restored" | "external_reference.linked" | "external_reference.unlinked" | "external_reference.refreshed" | "engagement.created" | "engagement.updated" | "engagement.deleted" | "engagement.activated" | "engagement.closed" | "engagement.reopened" | "engagement.cancelled" | "engagement.phase_started" | "engagement.phase_completed" | "engagement.phase_skipped" | "engagement.members_changed" | "engagement.deliverable_linked" | "engagement.deliverable_unlinked" | "engagement.deliverable_waived";
         /**
          * AuditChannel
          * @description Which door the caller came through — said by the adapter, never by the caller.
@@ -2408,6 +2638,65 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * DeliverableAction
+         * @description What a deliverable of the board offers: link an element, or waive it.
+         * @enum {string}
+         */
+        DeliverableAction: "link" | "waive";
+        /**
+         * DeliverableKind
+         * @enum {string}
+         */
+        DeliverableKind: "architecture_vision" | "statement_of_architecture_work" | "architecture_definition_document" | "architecture_requirements_specification" | "architecture_roadmap" | "implementation_migration_plan" | "architecture_contract" | "compliance_assessment" | "change_request";
+        /**
+         * DeliverableLink
+         * @description An element that evidences the deliverable, or the reason it is waived — one of the two.
+         */
+        DeliverableLink: {
+            /** Element Id */
+            element_id?: string | null;
+            /**
+             * Expected Revision
+             * @description The `revision` of the engagement as you read it: a newer one is a 409.
+             */
+            expected_revision: number;
+            kind: components["schemas"]["DeliverableKind"];
+            /** Waived Reason */
+            waived_reason?: string | null;
+        };
+        /** DeliverableRead */
+        DeliverableRead: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Element Id */
+            element_id: string | null;
+            /** Element Name */
+            element_name: string | null;
+            element_type: components["schemas"]["ElementType"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["DeliverableKind"];
+            state: components["schemas"]["DeliverableState"];
+            /** Waived Reason */
+            waived_reason: string | null;
+        };
+        /**
+         * DeliverableSource
+         * @enum {string}
+         */
+        DeliverableSource: "element" | "register";
+        /**
+         * DeliverableState
+         * @enum {string}
+         */
+        DeliverableState: "expected" | "draft" | "in_review" | "accepted" | "waived";
         /** DiagramCreate */
         DiagramCreate: {
             /**
@@ -3001,10 +3290,172 @@ export interface components {
             } | null;
         };
         /**
+         * EngagementAction
+         * @enum {string}
+         */
+        EngagementAction: "activate" | "close" | "reopen" | "cancel";
+        /** EngagementCreate */
+        EngagementCreate: {
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Name */
+            name: string;
+            /**
+             * Scope Package Id
+             * Format: uuid
+             * @description The package whose subtree is the scope.
+             */
+            scope_package_id: string;
+            /**
+             * Work Package Id
+             * @description A `work_package` element that puts it on the roadmap.
+             */
+            work_package_id?: string | null;
+        };
+        /** EngagementOfferRead */
+        EngagementOfferRead: {
+            action: components["schemas"]["EngagementAction"];
+            /**
+             * Needs Approver
+             * @description Whether the gesture is `ea-approver`'s.
+             */
+            needs_approver: boolean;
+        };
+        /** EngagementPage */
+        EngagementPage: {
+            /** Items */
+            items: components["schemas"]["EngagementSummaryRead"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /**
+         * EngagementRead
+         * @description The board of one engagement: every phase, every deliverable, who and which principles.
+         */
+        EngagementRead: {
+            /** Actions */
+            actions: components["schemas"]["EngagementOfferRead"][];
+            /** Closed At */
+            closed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Sub */
+            created_by_sub: string;
+            /** Deliverables */
+            deliverables: components["schemas"]["DeliverableRead"][];
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kinds */
+            kinds: components["schemas"]["KindStateRead"][];
+            /** Name */
+            name: string;
+            /** Phases */
+            phases: components["schemas"]["PhaseRead"][];
+            /** Principles */
+            principles: components["schemas"]["MemberRead"][];
+            /** Revision */
+            revision: number;
+            /** @description The publication that freezes the scope, if any: the engagement still moves. */
+            scope_frozen_by: components["schemas"]["FrozenByRead"] | null;
+            /**
+             * Scope Package Id
+             * Format: uuid
+             */
+            scope_package_id: string;
+            /** Scope Path */
+            scope_path: string;
+            /** Stakeholders */
+            stakeholders: components["schemas"]["MemberRead"][];
+            status: components["schemas"]["EngagementStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Work Package Id */
+            work_package_id: string | null;
+        };
+        /**
+         * EngagementStatus
+         * @enum {string}
+         */
+        EngagementStatus: "draft" | "active" | "closed" | "cancelled";
+        /** EngagementSummaryRead */
+        EngagementSummaryRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** In Progress */
+            in_progress: components["schemas"]["Phase"][];
+            /** Name */
+            name: string;
+            /**
+             * Scope Package Id
+             * Format: uuid
+             */
+            scope_package_id: string;
+            status: components["schemas"]["EngagementStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** EngagementTransitionRequest */
+        EngagementTransitionRequest: {
+            action: components["schemas"]["EngagementAction"];
+            /**
+             * Expected Revision
+             * @description The `revision` of the engagement as you read it: a newer one is a 409.
+             */
+            expected_revision: number;
+        };
+        /**
+         * EngagementUpdate
+         * @description An omitted field is kept; `clear_work_package` detaches the work package.
+         */
+        EngagementUpdate: {
+            /**
+             * Clear Work Package
+             * @default false
+             */
+            clear_work_package?: boolean;
+            /** Description */
+            description?: string | null;
+            /**
+             * Expected Revision
+             * @description The `revision` of the engagement as you read it: a newer one is a 409.
+             */
+            expected_revision: number;
+            /** Name */
+            name?: string | null;
+            /** Scope Package Id */
+            scope_package_id?: string | null;
+            /** Work Package Id */
+            work_package_id?: string | null;
+        };
+        /**
          * EntityKind
          * @enum {string}
          */
-        EntityKind: "element" | "relationship" | "package" | "saved_query" | "diagram" | "document" | "baseline" | "external_reference" | "profile" | "template";
+        EntityKind: "element" | "relationship" | "package" | "saved_query" | "diagram" | "document" | "baseline" | "external_reference" | "profile" | "template" | "engagement";
         /** EntityRefRead */
         EntityRefRead: {
             /**
@@ -3034,6 +3485,11 @@ export interface components {
              * @description Stable machine-readable code.
              */
             error: string;
+            /**
+             * Missing
+             * @description With `phase_incomplete` only: the deliverable kinds a phase still awaits.
+             */
+            missing?: string[] | null;
         };
         /**
          * ExchangeFormat
@@ -3515,6 +3971,16 @@ export interface components {
             /** Source Id */
             source_id: string | null;
         };
+        /** KindStateRead */
+        KindStateRead: {
+            /**
+             * Actions
+             * @description What may be done on it now: link an element, waive it — or nothing.
+             */
+            actions: components["schemas"]["DeliverableAction"][];
+            kind: components["schemas"]["DeliverableKind"];
+            state: components["schemas"]["DeliverableState"];
+        };
         /**
          * Layer
          * @description The layers of ArchiMate 3.2, plus the cross-layer `OTHER` grouping.
@@ -3599,6 +4065,31 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** MemberRead */
+        MemberRead: {
+            /**
+             * Element Id
+             * Format: uuid
+             */
+            element_id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * MemberRole
+         * @enum {string}
+         */
+        MemberRole: "stakeholder" | "principle";
+        /** MembersReplace */
+        MembersReplace: {
+            /** Element Ids */
+            element_ids: string[];
+            /**
+             * Expected Revision
+             * @description The `revision` of the engagement as you read it: a newer one is a 409.
+             */
+            expected_revision: number;
+        };
         /**
          * MetamodelRead
          * @description Everything a client needs to render and validate the ArchiMate palette.
@@ -3616,6 +4107,11 @@ export interface components {
          * @enum {string}
          */
         Metric: "count" | "sum" | "avg" | "min" | "max";
+        /**
+         * Minimum
+         * @enum {string}
+         */
+        Minimum: "present" | "accepted";
         /** ModifiedRead */
         ModifiedRead: {
             /** Changes */
@@ -3781,6 +4277,91 @@ export interface components {
             reopened_by: string | null;
             /** Version */
             version: string;
+        };
+        /**
+         * Phase
+         * @enum {string}
+         */
+        Phase: "preliminary" | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "requirements_management";
+        /**
+         * PhaseAction
+         * @enum {string}
+         */
+        PhaseAction: "start" | "complete" | "skip";
+        /** PhaseOfferRead */
+        PhaseOfferRead: {
+            action: components["schemas"]["PhaseAction"];
+            /**
+             * Needs Approver
+             * @description Whether the gesture is `ea-approver`'s.
+             */
+            needs_approver: boolean;
+        };
+        /** PhaseRead */
+        PhaseRead: {
+            /** Actions */
+            actions: components["schemas"]["PhaseOfferRead"][];
+            /**
+             * Iteration
+             * @description The current iteration; 0 when never started.
+             */
+            iteration: number;
+            /**
+             * Missing
+             * @description What completing it still waits for: linked, approved or waived.
+             */
+            missing: components["schemas"]["DeliverableKind"][];
+            /**
+             * Out Of Order
+             * @description Started before an earlier phase: advice, not a lock.
+             */
+            out_of_order: boolean;
+            phase: components["schemas"]["Phase"];
+            /** Runs */
+            runs: components["schemas"]["PhaseRunRead"][];
+            state: components["schemas"]["PhaseState"];
+        };
+        /** PhaseRunRead */
+        PhaseRunRead: {
+            /** By Sub */
+            by_sub: string;
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Iteration */
+            iteration: number;
+            /** Note */
+            note: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            state: components["schemas"]["RunState"];
+        };
+        /**
+         * PhaseState
+         * @enum {string}
+         */
+        PhaseState: "not_started" | "in_progress" | "completed" | "skipped";
+        /** PhaseTransitionRequest */
+        PhaseTransitionRequest: {
+            action: components["schemas"]["PhaseAction"];
+            /**
+             * Expected Revision
+             * @description The `revision` of the engagement as you read it: a newer one is a 409.
+             */
+            expected_revision: number;
+            /**
+             * Note
+             * @description Why, in a sentence; kept, never logged.
+             * @default
+             */
+            note?: string;
         };
         /**
          * PlateauGapRead
@@ -4414,6 +4995,12 @@ export interface components {
             rule: components["schemas"]["RuleCode"];
             severity: components["schemas"]["Severity"];
         };
+        /**
+         * RunState
+         * @description What a stored run of a phase can be. "Not started" is the absence of a run.
+         * @enum {string}
+         */
+        RunState: "in_progress" | "completed" | "skipped";
         /** SavedQueryCreate */
         SavedQueryCreate: {
             /**
@@ -4897,6 +5484,44 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    read_adm_catalogue_adm_catalogue_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmCatalogueRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     read_aggregate_analytics_aggregate_get: {
         parameters: {
             query: {
@@ -8121,6 +8746,747 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ElementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_engagements_engagements_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["EngagementStatus"] | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_engagement_engagements_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngagementCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_engagement_engagements__engagement_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_engagement_engagements__engagement_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_engagement_engagements__engagement_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngagementUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    link_deliverable_engagements__engagement_id__deliverables_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliverableLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unlink_deliverable_engagements__engagement_id__deliverables__deliverable_id__delete: {
+        parameters: {
+            query: {
+                /** @description The `revision` of the engagement as you read it: a newer one is a 409. */
+                expected_revision: number;
+            };
+            header?: never;
+            path: {
+                engagement_id: string;
+                deliverable_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    transition_phase_engagements__engagement_id__phases__phase__transitions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+                phase: components["schemas"]["Phase"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhaseTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replace_principles_engagements__engagement_id__principles_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MembersReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replace_stakeholders_engagements__engagement_id__stakeholders_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MembersReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    transition_engagement_engagements__engagement_id__transitions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                engagement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EngagementTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngagementRead"];
                 };
             };
             /** @description Unauthorized */

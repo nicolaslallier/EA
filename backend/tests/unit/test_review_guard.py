@@ -107,6 +107,7 @@ def test_nothing_else_decides_by_the_review_state() -> None:
         "domain/audit.py",  # a view of the state for the journal
         "repositories/architecture_store.py",  # the SQL twin of the rule, and the mapping
         "api/schemas.py",  # what is shown
+        "domain/adm.py",  # a deliverable's state *is* its element's review, read (docs/adr/0084)
     }
     offenders = [
         str(path.relative_to(src))
@@ -223,15 +224,19 @@ def revision_without_author(source: str) -> set[str]:
 
     The `revision` of an element is the one that names an author. A diagram has a
     counter of the same name (docs/adr/0069) that only guards a concurrent save, so a
-    function that handles a `DiagramRecord` is not about an element's revision.
+    function that handles a `DiagramRecord` is not about an element's revision; nor is one
+    that handles an ADM engagement, whose counter guards its board (docs/adr/0083).
     """
     return {
         name
         for name, function in _functions(source).items()
-        if not _mentions(function, "DiagramRecord")
+        if not any(_mentions(function, other) for other in _OTHER_COUNTERS)
         and _writes_column(function, "revision") != _writes_column(function, "last_modified_by_sub")
     }
 
+
+#: The types whose `revision` is a counter of their own, not an element's.
+_OTHER_COUNTERS = ("DiagramRecord", "EngagementRecord", "Engagement", "EngagementWrite")
 
 NEW_DOOR = """
 class Sneaky:
@@ -254,6 +259,11 @@ async def save(session):
     row.revision = row.revision + 1
 """
 
+ENGAGEMENT_COUNTER = """
+def store(row: EngagementRecord, engagement: Engagement):
+    row.revision = engagement.revision
+"""
+
 
 def _src() -> Path:
     return Path(__file__).parents[2] / "src" / "ea"
@@ -264,6 +274,7 @@ def test_the_analyser_sees_a_new_door_and_a_half_touch() -> None:
     assert element_writers("def read(row: ElementRecord):\n    return row.name\n") == set()
     assert revision_without_author(HALF_A_TOUCH) == {"bump", "author_only"}
     assert revision_without_author(DIAGRAM_COUNTER) == set()
+    assert revision_without_author(ENGAGEMENT_COUNTER) == set()
 
 
 def test_only_the_declared_functions_write_to_the_elements_table() -> None:

@@ -41,6 +41,14 @@ from ea.domain.search import DEFAULT_SEARCH_LIMIT, EmbeddedChunk, Passage
 
 if TYPE_CHECKING:
     # Only for annotations: `diagrams` imports `GraphView` from here.
+    from ea.domain.adm import (
+        Engagement,
+        EngagementChange,
+        EngagementState,
+        EngagementStatus,
+        EngagementSummary,
+        EngagementWrite,
+    )
     from ea.domain.audit import AuditEvent, AuditOf
     from ea.domain.baselines import Baseline, ModelSnapshot, RestorePlan
     from ea.domain.diagram_objects import DiagramEdge, DiagramObject, DiagramScene
@@ -156,6 +164,8 @@ class ElementRemoval:
     relationships: tuple[Relationship, ...] = ()
     documents: Held = Held()
     diagrams: Held = Held()
+    #: The ADM engagements that lose a deliverable, a member or their work package with it.
+    engagements: Held = Held()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1107,6 +1117,52 @@ class PackageRepository(Protocol):
         audit: AuditOf[PackageVersion],
     ) -> PackageVersion:
         """Close the version in force. Raises `PackageNotFoundError` or `PackageNotFrozenError`."""
+        ...
+
+
+class EngagementRepository(Protocol):
+    """Persistence for the ADM engagements (docs/adr/0083).
+
+    Every write on an existing engagement goes through `change`: the repository locks the
+    engagement's row, reads its whole state under that lock, and hands it to `decide` — a
+    pure function of the domain that raises to refuse — then writes what it returns. A
+    decision taken on a copy read earlier would race another writer.
+    """
+
+    async def list_page(
+        self, *, status: EngagementStatus | None, limit: int, offset: int
+    ) -> tuple[tuple[EngagementSummary, ...], int]:
+        """One page of engagements, most recently changed first, and the exact total."""
+        ...
+
+    async def get(self, engagement_id: UUID) -> EngagementState | None:
+        """The engagement with its runs, deliverables (their elements joined) and members."""
+        ...
+
+    async def add(
+        self, engagement: Engagement, *, audit: AuditOf[EngagementState]
+    ) -> EngagementState:
+        """Store a new engagement, or refuse a name already taken."""
+        ...
+
+    async def change(
+        self,
+        engagement_id: UUID,
+        decide: Callable[[EngagementState], EngagementChange],
+        *,
+        audit: AuditOf[EngagementWrite],
+    ) -> EngagementState:
+        """Decide under the engagement's lock, write the change, and read the state it left."""
+        ...
+
+    async def delete(
+        self,
+        engagement_id: UUID,
+        decide: Callable[[EngagementState], None],
+        *,
+        audit: AuditOf[EngagementState],
+    ) -> bool:
+        """Delete the engagement once `decide` has accepted it under the lock; `False` if absent."""
         ...
 
 

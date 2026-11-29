@@ -28,6 +28,7 @@ from ea.api.dependencies import (
     baseline_service_of,
     diagram_service_of,
     document_service_of,
+    engagement_service_of,
     exchange_service_of,
     external_service_of,
     file_service_of,
@@ -45,6 +46,7 @@ from ea.api.diagram_templates import router as templates_router
 from ea.api.diagrams import REVISION_HEADER
 from ea.api.diagrams import router as diagrams_router
 from ea.api.documents import router as documents_router
+from ea.api.engagements import router as engagements_router
 from ea.api.errors import AnsweringUnexpectedFailures, register_error_handlers
 from ea.api.exchanges import router as exchanges_router
 from ea.api.external import router as external_router
@@ -79,6 +81,7 @@ from ea.domain.ports import (
     DiagramRepository,
     DocumentRepository,
     ElementFilter,
+    EngagementRepository,
     ExchangeRepository,
     ExternalReferenceRepository,
     ExternalSystem,
@@ -105,6 +108,7 @@ from ea.repositories.baseline_store import PostgresBaselineRepository
 from ea.repositories.diagram_store import PostgresDiagramRepository
 from ea.repositories.document_store import PostgresDocumentRepository
 from ea.repositories.embeddings import HttpEmbedder
+from ea.repositories.engagement_store import PostgresEngagementRepository
 from ea.repositories.exchange_store import PostgresExchangeRepository
 from ea.repositories.external_providers import build_provider
 from ea.repositories.external_store import PostgresExternalReferenceRepository
@@ -122,6 +126,7 @@ from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.exchange_admission import Admission
 from ea.services.exchanges import MAX_PARSES_QUEUED, ExchangeService
 from ea.services.external import ExternalReferenceService
@@ -301,6 +306,7 @@ def _lifespan(
     external_systems: Mapping[str, ExternalSystem] | None = None,
     profiles: ProfileRepository | None = None,
     templates: TemplateRepository | None = None,
+    engagements: EngagementRepository | None = None,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     """Start and stop everything the process owns, however it was assembled.
 
@@ -404,6 +410,10 @@ def _lifespan(
                     profile_store = PostgresProfileRepository(app.state.db_sessions)
                 if template_store is None:
                     template_store = PostgresTemplateRepository(app.state.db_sessions)
+                if getattr(app.state, "engagement_store", None) is None:
+                    app.state.engagement_store = engagements or PostgresEngagementRepository(
+                        app.state.db_sessions
+                    )
                 logger.info(
                     "relational store ready at %s:%s/%s",
                     settings.postgres_host,
@@ -574,6 +584,7 @@ def _lifespan(
                 app.state.file_service = FileService(store, metadata=metadata_store)
             _attach_reports(app, detect_engines=True)
             _attach_togaf(app)
+            _attach_engagements(app)
             # Published once every probe has run: `/health` reads it, and it is
             # the only place an operator is told which store is missing without
             # opening the logs — see docs/adr/0037.
@@ -627,6 +638,24 @@ def _attach_togaf(app: FastAPI) -> None:
     ):
         return
     app.state.togaf_service = TogafService(packages, profiles, architecture)
+
+
+def _attach_engagements(app: FastAPI) -> None:
+    """The ADM engagements, once their tables, the tree and the graph exist (docs/adr/0083).
+
+    Called wherever the last of them can appear, like `_attach_togaf`. Idempotent.
+    """
+    store = getattr(app.state, "engagement_store", None)
+    packages = getattr(app.state, "package_service", None)
+    architecture = getattr(app.state, "architecture_service", None)
+    if (
+        store is None
+        or packages is None
+        or architecture is None
+        or getattr(app.state, "engagement_service", None) is not None
+    ):
+        return
+    app.state.engagement_service = EngagementService(store, architecture, packages)
 
 
 def _attach_reports(app: FastAPI, *, detect_engines: bool = False) -> None:
@@ -757,6 +786,7 @@ def _mount_mcp(app: FastAPI, settings: Settings) -> None:
         lambda: requirement_service_of(app),
         lambda: report_service_of(app),
         lambda: togaf_service_of(app),
+        lambda: engagement_service_of(app),
         version=app.version,
         token_verifier=KeycloakTokenVerifier(_LazyVerifier(app)) if auth else None,
         auth=auth_settings(settings) if auth else None,
@@ -810,6 +840,7 @@ def create_app(
     external_inactive: Mapping[str, ExternalKind] | None = None,
     profiles: ProfileRepository | None = None,
     templates: TemplateRepository | None = None,
+    engagements: EngagementRepository | None = None,
     view_sources: ViewSourceResolver | None = None,
     verifier: AccessTokenVerifier | None = None,
     report_renderers: Mapping[ReportFormat, Renderer] | None = None,
@@ -869,6 +900,7 @@ def create_app(
             external_systems=external_systems,
             profiles=profiles,
             templates=templates,
+            engagements=engagements,
         ),
     )
     app.state.settings = settings
@@ -967,6 +999,9 @@ def create_app(
         app.state.file_service = FileService(files, metadata=file_metadata)
     _attach_reports(app)
     _attach_togaf(app)
+    if engagements is not None:
+        app.state.engagement_store = engagements
+    _attach_engagements(app)
     if audit is not None:
         app.state.audit_service = AuditService(audit)
     if baselines is not None:
@@ -1018,6 +1053,7 @@ def create_app(
     app.include_router(diagrams_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(profiles_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(togaf_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
+    app.include_router(engagements_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(templates_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(packages_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(queries_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)

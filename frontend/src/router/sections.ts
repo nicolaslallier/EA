@@ -185,6 +185,14 @@ export const SECTIONS: readonly Section[] = [
     view: () => import('../features/baselines/BaselinesSection.vue'),
   },
   {
+    path: '/engagements',
+    name: 'engagements',
+    label: 'Engagements ADM',
+    summary: 'Conduire un projet d’architecture à travers les phases de l’ADM, livrables à l’appui.',
+    group: 'governance',
+    view: () => import('../features/engagements/EngagementsSection.vue'),
+  },
+  {
     path: '/view',
     name: 'view',
     label: 'Consultation',

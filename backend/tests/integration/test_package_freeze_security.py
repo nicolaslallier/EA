@@ -149,6 +149,11 @@ async def test_no_table_that_hangs_from_the_model_is_left_unguarded(
             "cannot change what it shows; a frozen view stores its boxes"
         ),
         "file_metadata": "files of the bucket",
+        # The ADM engagements (docs/adr/0083, D13): they govern a subtree, they are not part of
+        # one. Publishing the scope is a step of the engagement, which must still move after it.
+        "adm_engagements": "governs a subtree, is not part of it: publishing it is a step",
+        "adm_engagement_elements": "names who and which principles; changes no element",
+        "adm_deliverables": "points at a deliverable; the element itself is frozen",
     }
     async with engine_at_head.connect() as connection:
         referencing = {

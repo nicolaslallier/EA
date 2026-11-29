@@ -48,6 +48,7 @@ from ea.domain.errors import (
     DuplicateDiagramError,
     DuplicateDocumentError,
     DuplicateElementError,
+    DuplicateEngagementError,
     DuplicateExternalReferenceError,
     DuplicateGapError,
     DuplicateNetworkError,
@@ -57,6 +58,8 @@ from ea.domain.errors import (
     DuplicateTemplateError,
     ElementLockedError,
     ElementNotFoundError,
+    EngagementNotFoundError,
+    EngagementStaleError,
     ExchangeBodyTimeoutError,
     ExchangeFileTooLargeError,
     ExportInProgressError,
@@ -77,6 +80,7 @@ from ea.domain.errors import (
     ImportInProgressError,
     InvalidAnalysisError,
     InvalidCursorError,
+    InvalidEngagementError,
     InvalidExchangeFileError,
     InvalidExternalReferenceError,
     InvalidFileKeyError,
@@ -98,10 +102,12 @@ from ea.domain.errors import (
     PackageAlreadyFrozenError,
     PackageFrozenError,
     PackageHasVersionsError,
+    PackageInEngagementError,
     PackageNotEmptyError,
     PackageNotFoundError,
     PackageNotFrozenError,
     PackageTooDeepError,
+    PhaseIncompleteError,
     ProfileLimitError,
     ProfileNotFoundError,
     ReportBusyError,
@@ -169,6 +175,15 @@ _STATUS: Final[dict[type[Exception], tuple[int, str]]] = {
     PackageNotFrozenError: (status.HTTP_409_CONFLICT, "package_not_frozen"),
     AdrRequiredError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "adr_required"),
     InvalidPublicationError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_publication"),
+    # --- ADM engagements (docs/adr/0083) ---
+    # `phase_incomplete` carries `missing`, the deliverable kinds still awaited: the one
+    # refusal a caller acts on by linking, approving or waiving, never by retrying.
+    EngagementNotFoundError: (status.HTTP_404_NOT_FOUND, "not_found"),
+    DuplicateEngagementError: (status.HTTP_409_CONFLICT, "duplicate"),
+    EngagementStaleError: (status.HTTP_409_CONFLICT, "engagement_stale"),
+    InvalidEngagementError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_engagement"),
+    PhaseIncompleteError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "phase_incomplete"),
+    PackageInEngagementError: (status.HTTP_409_CONFLICT, "package_in_engagement"),
     # --- The audit trail (docs/adr/0046) ---
     # A cursor travels in a URL and anyone can edit one: a refusal, never a 500.
     InvalidCursorError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_cursor"),
@@ -326,9 +341,10 @@ def domain_error_response(error: Exception) -> JSONResponse:
     )
     if http_status == status.HTTP_429_TOO_MANY_REQUESTS or isinstance(error, ImportInProgressError):
         headers = {"Retry-After": str(RETRY_AFTER_SECONDS)}
-    return JSONResponse(
-        status_code=http_status, content={"error": code, "detail": str(error)}, headers=headers
-    )
+    content: dict[str, Any] = {"error": code, "detail": str(error)}
+    if isinstance(error, PhaseIncompleteError):
+        content["missing"] = list(error.missing)
+    return JSONResponse(status_code=http_status, content=content, headers=headers)
 
 
 async def _handle_value_error(_: Request, error: Exception) -> JSONResponse:

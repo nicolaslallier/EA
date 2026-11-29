@@ -30,6 +30,7 @@ from sqlalchemy import (
     not_,
     or_,
     select,
+    union,
     update,
 )
 from sqlalchemy import cast as sql_cast
@@ -40,6 +41,7 @@ from sqlalchemy.orm import aliased
 from ea.db.models.architecture import ElementRecord, RelationshipRecord
 from ea.db.models.diagram import DiagramNodeRecord, DiagramRecord
 from ea.db.models.document import ElementDocument
+from ea.db.models.engagement import DeliverableRecord, EngagementMemberRecord, EngagementRecord
 from ea.db.models.package import PackageRecord
 from ea.db.unit_of_work import is_query_canceled, reading, shared_transaction, work
 from ea.domain.analytics import (
@@ -546,7 +548,27 @@ async def _removal_of(session: AsyncSession, row: ElementRecord) -> ElementRemov
         diagrams=await _held(
             session, DiagramNodeRecord.diagram_id, DiagramNodeRecord.element_id == row.id
         ),
+        engagements=await _engagements_of(session, row.id),
     )
+
+
+async def _engagements_of(session: AsyncSession, element_id: UUID) -> Held:
+    """The ADM engagements this element is a deliverable, a member or the work package of —
+    what the cascades of migration 0024 take or clear with it (docs/adr/0083)."""
+    named = union(
+        select(DeliverableRecord.engagement_id.label("id")).where(
+            DeliverableRecord.element_id == element_id
+        ),
+        select(EngagementMemberRecord.engagement_id.label("id")).where(
+            EngagementMemberRecord.element_id == element_id
+        ),
+        select(EngagementRecord.id.label("id")).where(
+            EngagementRecord.work_package_id == element_id
+        ),
+    ).subquery()
+    total = await session.scalar(select(func.count()).select_from(named))
+    ids = await session.scalars(select(named.c.id).order_by(named.c.id).limit(AUDIT_LISTED_IDS))
+    return Held(count=int(total or 0), ids=tuple(ids))
 
 
 async def _held(session: AsyncSession, column: Any, where: ColumnElement[bool]) -> Held:
