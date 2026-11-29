@@ -746,7 +746,41 @@ class TestThePortfolioReadings:
         with pytest.raises(ScopeTooLargeError):
             await AnalysisService(service, repository).technology_radar()
 
-        assert asked == [3]
+        assert asked == [QualityParams().max_elements + 1]
+
+    async def test_only_a_readable_status_counts_against_the_radar_ceiling(
+        self,
+        analysis: AnalysisService,
+        service: ArchitectureService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_RADAR_BLIPS", 1)
+        await service.create_element(
+            element_type=E.SYSTEM_SOFTWARE, name="std", properties={"standard_status": "standard"}
+        )
+        await service.create_element(
+            element_type=E.SYSTEM_SOFTWARE, name="blank", properties={"standard_status": "  "}
+        )
+        await service.create_element(
+            element_type=E.SYSTEM_SOFTWARE, name="odd", properties={"standard_status": "peut-être"}
+        )
+
+        radar = await analysis.technology_radar()
+
+        assert [b.name for b in radar.blips] == ["std"]
+        assert [u.name for u in radar.unreadable] == ["odd"]
+
+    async def test_the_carriers_read_are_bounded_by_the_analyses_ceiling(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        for name in ("a", "b", "c"):
+            await service.create_element(
+                element_type=E.SYSTEM_SOFTWARE, name=name, properties={"standard_status": "x"}
+            )
+        small = AnalysisService(service, repository, params=QualityParams(max_elements=2))
+
+        with pytest.raises(ScopeTooLargeError):
+            await small.technology_radar()
 
     async def test_the_capability_map_is_refused_over_its_ceiling_never_cut(
         self,
@@ -770,11 +804,40 @@ class TestThePortfolioReadings:
         monkeypatch.setattr("ea.services.analysis.MAX_CAPABILITY_LINKS", 1)
         a = await service.create_element(element_type=E.CAPABILITY, name="a")
         b = await service.create_element(element_type=E.CAPABILITY, name="b")
-        for kind in (R.COMPOSITION, R.ASSOCIATION):
-            await service.connect(relationship_type=kind, source_id=a.id, target_id=b.id)
+        c = await service.create_element(element_type=E.CAPABILITY, name="c")
+        await service.connect(relationship_type=R.COMPOSITION, source_id=a.id, target_id=b.id)
+        await service.connect(relationship_type=R.AGGREGATION, source_id=a.id, target_id=c.id)
 
         with pytest.raises(ScopeTooLargeError):
             await analysis.capability_map()
+
+    async def test_a_link_that_makes_no_child_does_not_count_against_the_ceiling(
+        self,
+        analysis: AnalysisService,
+        service: ArchitectureService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_CAPABILITY_LINKS", 1)
+        a = await service.create_element(element_type=E.CAPABILITY, name="a")
+        b = await service.create_element(element_type=E.CAPABILITY, name="b")
+        for kind in (R.COMPOSITION, R.ASSOCIATION, R.SERVING):
+            await service.connect(relationship_type=kind, source_id=a.id, target_id=b.id)
+
+        result = await analysis.capability_map()
+
+        assert [(n.name, n.depth) for n in result.nodes] == [("a", 0), ("b", 1)]
+
+    async def test_the_links_read_are_bounded_by_the_analyses_ceiling(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        a = await service.create_element(element_type=E.CAPABILITY, name="a")
+        b = await service.create_element(element_type=E.CAPABILITY, name="b")
+        for kind in (R.ASSOCIATION, R.SERVING):
+            await service.connect(relationship_type=kind, source_id=a.id, target_id=b.id)
+        small = AnalysisService(service, repository, params=QualityParams(max_links=1))
+
+        with pytest.raises(ScopeTooLargeError):
+            await small.capability_map()
 
     async def test_the_portfolio_is_refused_over_its_ceiling(
         self,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CELL, MARGIN, layoutQuadrant } from '../src/lib/quadrantLayout'
+import { CELL, MARGIN, layoutQuadrant, scaleOf } from '../src/lib/quadrantLayout'
 
 const SCALE = [1, 2, 3, 4, 5]
 
@@ -27,6 +27,15 @@ describe('layoutQuadrant', () => {
   it('puts the threshold line where the server says', () => {
     expect(layoutQuadrant(cells(), 3).threshold).toBe(MARGIN + 2 * CELL)
     expect(layoutQuadrant(cells(), 4).threshold).toBe(MARGIN + 3 * CELL)
+  })
+
+  it('reads the scale from the cells it is given', () => {
+    const small = [1, 2, 3].flatMap((b) => [1, 2, 3].map((t) => ({ business_fit: b, technical_fit: t })))
+
+    expect(scaleOf(small)).toEqual([1, 2, 3])
+    expect(layoutQuadrant(small, 2).side).toBe(3 * CELL)
+    expect(layoutQuadrant(cells(), 3).scale).toEqual(SCALE)
+    expect(scaleOf([])).toEqual([])
   })
 
   it('never puts two cells on the same square', () => {

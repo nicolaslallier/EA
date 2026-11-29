@@ -409,7 +409,9 @@ class TestThePortfolioReadings:
         body = response.json()
         assert response.status_code == 200
         assert body["rings"] == ["emerging", "standard", "contained", "retired"]
-        assert body["sectors"] == [{"key": "system_software", "kind": "element_type"}]
+        assert body["sectors"] == [
+            {"key": "type:system_software", "kind": "element_type", "name": "system_software"}
+        ]
         assert [(b["element_id"], b["ring"], b["level"]) for b in body["blips"]] == [
             (pg["id"], 1, 1)
         ]

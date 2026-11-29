@@ -14,6 +14,7 @@ from ea.domain.portfolio import (
     build_capability_map,
     build_portfolio,
     build_radar,
+    is_standard,
     quadrant_of,
 )
 from tests.support_analysis import a_link, a_stored_link, an_element
@@ -32,6 +33,18 @@ def application(name: str, **properties: str):  # type: ignore[no-untyped-def]
 
 
 class TestTheRadar:
+    def test_is_standard_is_exactly_what_becomes_a_blip(self) -> None:
+        candidates = [
+            standard("std", standard_status="standard"),
+            standard("blank", standard_status="  "),
+            standard("odd", standard_status="peut-être"),
+            standard("none"),
+            an_element(E.CAPABILITY, "cap", properties={"standard_status": "standard"}),
+        ]
+
+        assert [e.name for e in candidates if is_standard(e)] == ["std"]
+        assert [b.name for b in build_radar(candidates).blips] == ["std"]
+
     def test_a_blip_sits_in_the_ring_of_its_status(self) -> None:
         radar = build_radar([standard("Kafka", standard_status="Contained")])
 
@@ -56,13 +69,13 @@ class TestTheRadar:
         )
 
         assert [(s.key, s.kind) for s in radar.sectors] == [
-            ("system_software", SectorKind.ELEMENT_TYPE),
-            ("technology_service", SectorKind.ELEMENT_TYPE),
+            ("type:system_software", SectorKind.ELEMENT_TYPE),
+            ("type:technology_service", SectorKind.ELEMENT_TYPE),
         ]
         assert [(b.sector, b.name) for b in radar.blips] == [
-            ("system_software", "Apache"),
-            ("system_software", "Zookeeper"),
-            ("technology_service", "REST"),
+            ("type:system_software", "Apache"),
+            ("type:system_software", "Zookeeper"),
+            ("type:technology_service", "REST"),
         ]
 
     def test_a_category_overrides_the_sector(self) -> None:
@@ -73,14 +86,38 @@ class TestTheRadar:
             ]
         )
 
-        assert [(s.key, s.kind) for s in radar.sectors] == [
-            ("system_software", SectorKind.ELEMENT_TYPE),
-            ("Messagerie", SectorKind.CATEGORY),
+        assert [(s.key, s.kind, s.name) for s in radar.sectors] == [
+            ("type:system_software", SectorKind.ELEMENT_TYPE, "system_software"),
+            ("category:messagerie", SectorKind.CATEGORY, "Messagerie"),
         ]
         assert {b.name: b.sector for b in radar.blips} == {
-            "Kafka": "Messagerie",
-            "PostgreSQL": "system_software",
+            "Kafka": "category:messagerie",
+            "PostgreSQL": "type:system_software",
         }
+
+    def test_a_category_spelled_like_a_type_is_its_own_sector(self) -> None:
+        radar = build_radar(
+            [
+                standard("jar", E.ARTIFACT, standard_status="standard"),
+                standard("Kafka", standard_status="standard", standard_category="artifact"),
+            ]
+        )
+
+        assert [(s.key, s.kind) for s in radar.sectors] == [
+            ("type:artifact", SectorKind.ELEMENT_TYPE),
+            ("category:artifact", SectorKind.CATEGORY),
+        ]
+
+    def test_categories_differing_by_case_are_one_sector(self) -> None:
+        radar = build_radar(
+            [
+                standard("A", standard_status="standard", standard_category="Messagerie"),
+                standard("B", standard_status="standard", standard_category="MESSAGERIE "),
+            ]
+        )
+
+        assert [(s.key, s.name) for s in radar.sectors] == [("category:messagerie", "Messagerie")]
+        assert {b.sector for b in radar.blips} == {"category:messagerie"}
 
     def test_a_technology_element_without_a_status_is_counted_unclassified_not_drawn(
         self,
@@ -119,6 +156,9 @@ class TestTheRadar:
 
 
 class TestTheCapabilityMap:
+    def test_the_map_says_where_the_maturity_scale_tops_out(self) -> None:
+        assert build_capability_map([], []).maturity_max == 5
+
     def test_a_capability_carries_its_current_and_target_maturity(self) -> None:
         (node,) = build_capability_map(
             [capability("Facturer", maturity_current="2", maturity_target="4")], []

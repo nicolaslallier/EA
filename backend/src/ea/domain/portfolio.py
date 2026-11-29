@@ -106,9 +106,12 @@ class SectorKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Sector:
-    #: An element type's value, or the `standard_category` as written (trimmed).
+    #: Qualified by its kind, so a category spelled like a type is not that type's sector:
+    #: `type:<element type>` or `category:<the category, case folded>`.
     key: str
     kind: SectorKind
+    #: The element type's value, or the category as first written (by element name).
+    name: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +122,7 @@ class Blip:
     status: str
     #: The rank of the status: 0 is the innermost ring.
     ring: int
+    #: The `key` of its sector.
     sector: str
     level: int
 
@@ -142,14 +146,24 @@ def is_technology(element: Element) -> bool:
 def _sector_of(element: Element) -> Sector:
     category = _present(element, CATEGORY_PROPERTY)
     if category is not None:
-        return Sector(category.strip(), SectorKind.CATEGORY)
-    return Sector(element.element_type.value, SectorKind.ELEMENT_TYPE)
+        written = category.strip()
+        return Sector(f"category:{written.casefold()}", SectorKind.CATEGORY, written)
+    value = element.element_type.value
+    return Sector(f"type:{value}", SectorKind.ELEMENT_TYPE, value)
 
 
 def _sector_order(sector: Sector) -> tuple[int, int, str]:
     if sector.kind is SectorKind.ELEMENT_TYPE:
-        return (0, _TYPE_ORDER[ElementType(sector.key)], "")
-    return (1, 0, sector.key.casefold())
+        return (0, _TYPE_ORDER[ElementType(sector.name)], "")
+    return (1, 0, sector.key)
+
+
+def is_standard(element: Element) -> bool:
+    """A technology element whose `standard_status` reads: what makes a blip."""
+    raw = _present(element, STATUS_PROPERTY)
+    return (
+        is_technology(element) and raw is not None and read_rank(STATUS_PROPERTY, raw) is not None
+    )
 
 
 def build_radar(elements: Iterable[Element], *, technology_count: int | None = None) -> Radar:
@@ -169,9 +183,13 @@ def build_radar(elements: Iterable[Element], *, technology_count: int | None = N
             unreadable.append(Unreadable(element.id, element.name, tuple(bad)))
         elif rank is not None:
             placed.append((_sector_of(element), element, rank))
-    sectors = sorted({sector for sector, _, _ in placed}, key=_sector_order)
-    order = {sector: index for index, sector in enumerate(sectors)}
-    placed.sort(key=lambda entry: (order[entry[0]], _name_key(entry[1])))
+    # One sector per key; its name is the first spelling met, elements being in name order.
+    named: dict[str, Sector] = {}
+    for sector, _, _ in placed:
+        named.setdefault(sector.key, sector)
+    sectors = sorted(named.values(), key=_sector_order)
+    order = {sector.key: index for index, sector in enumerate(sectors)}
+    placed.sort(key=lambda entry: (order[entry[0].key], _name_key(entry[1])))
     total = len(technology) if technology_count is None else technology_count
     return Radar(
         rings=STANDARD_STATUSES,
@@ -226,6 +244,8 @@ class CapabilityMap:
     regressions: int
     #: Capabilities with at least one unreadable maturity.
     unreadable: int
+    #: The top of the maturity scale (its bottom is 0): sent so the SPA does not restate it.
+    maturity_max: int
 
 
 def _maturity_level(value: int | None) -> int | None:
@@ -310,6 +330,7 @@ def build_capability_map(
         targeted=sum(1 for n in nodes if n.target is not None),
         regressions=sum(1 for n in nodes if n.gap is not None and n.gap < 0),
         unreadable=sum(1 for n in nodes if n.unreadable),
+        maturity_max=int(MATURITY_SCALE[-1]),
     )
 
 

@@ -40,6 +40,7 @@ from ea.domain.matrix import (
     build_matrix,
 )
 from ea.domain.portfolio import (
+    CONTAINMENT,
     MAX_CAPABILITIES,
     MAX_CAPABILITY_LINKS,
     MAX_PORTFOLIO_APPLICATIONS,
@@ -51,6 +52,7 @@ from ea.domain.portfolio import (
     build_capability_map,
     build_portfolio,
     build_radar,
+    is_standard,
     is_technology,
 )
 from ea.domain.ports import ElementFilter
@@ -298,21 +300,24 @@ class AnalysisService:
         async with self._place(caller.subject) as lease:
             scope = await self._scope(package_id, query_id)
             if scope is None:
+                # The rows read are bounded by the analyses' ceiling; the radar's own counts
+                # only what is a blip — a blank or unreadable status is not a standard.
+                ceiling = self._params.max_elements
                 carriers = await self._architecture.list_elements(
                     ElementFilter(
                         layers=(Layer.TECHNOLOGY,),
                         properties=(PropertyTest(STATUS_PROPERTY, PropertyOp.EXISTS),),
-                        limit=MAX_RADAR_BLIPS + 1,
+                        limit=ceiling + 1,
                     )
                 )
-                _refuse_past("standards", len(carriers), MAX_RADAR_BLIPS)
+                _refuse_past("elements carrying a status", len(carriers), ceiling)
+                _refuse_past("standards", sum(map(is_standard, carriers)), MAX_RADAR_BLIPS)
                 count = await self._architecture.count_elements(
                     ElementFilter(layers=(Layer.TECHNOLOGY,))
                 )
                 return await off_the_loop(lease, build_radar, carriers, technology_count=count)
             technology = tuple(e for e in await self._in_scope(scope) if is_technology(e))
-            carrying = sum(1 for e in technology if STATUS_PROPERTY in e.properties)
-            _refuse_past("standards", carrying, MAX_RADAR_BLIPS)
+            _refuse_past("standards", sum(map(is_standard, technology)), MAX_RADAR_BLIPS)
             return await off_the_loop(lease, build_radar, technology)
 
     async def capability_map(
@@ -325,9 +330,13 @@ class AnalysisService:
                 ElementType.CAPABILITY, MAX_CAPABILITIES, package_id, query_id
             )
             ids = [element.id for element in capabilities]
-            links = await self._repository.links_between(ids, ids, limit=MAX_CAPABILITY_LINKS + 1)
-            _refuse_past("links between capabilities", len(links), MAX_CAPABILITY_LINKS)
-            return await off_the_loop(lease, build_capability_map, capabilities, links)
+            ceiling = self._params.max_links
+            links = await self._repository.links_between(ids, ids, limit=ceiling + 1)
+            _refuse_past("links between capabilities", len(links), ceiling)
+            # Only a composition or an aggregation makes a child: the rest never counts.
+            containment = tuple(link for link in links if link.relationship_type in CONTAINMENT)
+            _refuse_past("containment links", len(containment), MAX_CAPABILITY_LINKS)
+            return await off_the_loop(lease, build_capability_map, capabilities, containment)
 
     async def application_portfolio(
         self, *, package_id: UUID | None = None, query_id: UUID | None = None

@@ -1087,6 +1087,11 @@
             "title": "Assessed",
             "type": "integer"
           },
+          "maturity_max": {
+            "description": "The top of the maturity scale; its bottom is 0.",
+            "title": "Maturity Max",
+            "type": "integer"
+          },
           "nodes": {
             "description": "At most 500; never cut.",
             "items": {
@@ -1119,7 +1124,8 @@
           "assessed",
           "targeted",
           "regressions",
-          "unreadable"
+          "unreadable",
+          "maturity_max"
         ],
         "title": "CapabilityMapRead",
         "type": "object"
@@ -6173,17 +6179,23 @@
       "RadarSectorRead": {
         "properties": {
           "key": {
-            "description": "An element type, or the `standard_category` as written.",
+            "description": "Qualified by its kind: `type:<element type>` or `category:<case folded>`.",
             "title": "Key",
             "type": "string"
           },
           "kind": {
             "$ref": "#/components/schemas/SectorKind"
+          },
+          "name": {
+            "description": "The element type, or the category as first written.",
+            "title": "Name",
+            "type": "string"
           }
         },
         "required": [
           "key",
-          "kind"
+          "kind",
+          "name"
         ],
         "title": "RadarSectorRead",
         "type": "object"

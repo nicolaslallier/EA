@@ -18,7 +18,12 @@ const router = useRouter()
 const { portfolio, status, error, load } = usePortfolio()
 
 const scope = computed(() => scopeOf(route.query))
-watch(scope, (asked) => load(asked), { immediate: true })
+// Primitives, so opening a square (`?case=`) or `?asof=` does not ask again.
+watch(
+  [() => scope.value.package_id, () => scope.value.query_id],
+  () => load(scope.value),
+  { immediate: true },
+)
 
 const opened = computed(() => (typeof route.query.case === 'string' ? route.query.case : ''))
 

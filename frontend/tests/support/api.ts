@@ -759,7 +759,7 @@ type Quadrant = components['schemas']['Quadrant']
 export function aRadar(overrides: Partial<RadarRead> = {}): RadarRead {
   return {
     rings: ['emerging', 'standard', 'contained', 'retired'],
-    sectors: [{ key: 'system_software', kind: 'element_type' }],
+    sectors: [{ key: 'type:system_software', kind: 'element_type', name: 'system_software' }],
     blips: [
       {
         element_id: 'bbbbbbbb-0000-4000-8000-000000000001',
@@ -767,7 +767,7 @@ export function aRadar(overrides: Partial<RadarRead> = {}): RadarRead {
         element_type: 'system_software',
         status: 'standard',
         ring: 1,
-        sector: 'system_software',
+        sector: 'type:system_software',
         level: 1,
       },
     ],
@@ -803,6 +803,7 @@ export function aCapabilityMap(overrides: Partial<CapabilityMapRead> = {}): Capa
     targeted: 1,
     regressions: 0,
     unreadable: 0,
+    maturity_max: 5,
     ...overrides,
   }
 }

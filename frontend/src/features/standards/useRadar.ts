@@ -10,6 +10,7 @@ import { useLatestRequest } from '../../lib/latest'
 
 export type RadarRead = components['schemas']['RadarRead']
 export type RadarBlipRead = components['schemas']['RadarBlipRead']
+export type RadarSectorRead = components['schemas']['RadarSectorRead']
 
 export function useRadar() {
   const radar = ref<RadarRead | null>(null)

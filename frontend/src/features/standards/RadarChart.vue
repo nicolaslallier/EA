@@ -11,14 +11,14 @@ import { useRouter } from 'vue-router'
 import { layoutRadar, wedgePath } from '../../lib/radarLayout'
 import { swatchOf } from '../dashboard/presentation'
 import { statusLabel } from './labels'
-import type { RadarRead } from './useRadar'
+import type { RadarRead, RadarSectorRead } from './useRadar'
 
-const props = defineProps<{ radar: RadarRead; sectorLabel: (key: string, kind: string) => string }>()
+const props = defineProps<{ radar: RadarRead; sectorLabel: (sector: RadarSectorRead | undefined) => string }>()
 const router = useRouter()
 
 const layout = computed(() => layoutRadar(props.radar))
 const byId = computed(() => new Map(props.radar.blips.map((blip) => [blip.element_id, blip])))
-const kinds = computed(() => new Map(props.radar.sectors.map((s) => [s.key, s.kind])))
+const sectors = computed(() => new Map(props.radar.sectors.map((s) => [s.key, s])))
 
 function hrefOf(id: string): string {
   return router.resolve({ path: '/elements', query: { element: id } }).href
@@ -61,7 +61,7 @@ function go(event: MouseEvent, id: string): void {
       >
         <title>
           {{ byId.get(blip.id)?.name }} — {{ statusLabel(byId.get(blip.id)?.status ?? '') }}
-          ({{ sectorLabel(byId.get(blip.id)?.sector ?? '', kinds.get(byId.get(blip.id)?.sector ?? '') ?? '') }})
+          ({{ sectorLabel(sectors.get(byId.get(blip.id)?.sector ?? '')) }})
         </title>
         <circle
           :cx="blip.x"
@@ -74,7 +74,7 @@ function go(event: MouseEvent, id: string): void {
     </svg>
     <figcaption>
       <ul class="radar__legend" aria-label="Secteurs">
-        <li v-for="sector in radar.sectors" :key="sector.key">{{ sectorLabel(sector.key, sector.kind) }}</li>
+        <li v-for="sector in radar.sectors" :key="sector.key">{{ sectorLabel(sector) }}</li>
       </ul>
     </figcaption>
   </figure>

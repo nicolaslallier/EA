@@ -5,7 +5,7 @@
 // A square is a button: it opens the list of its applications.
 import { computed } from 'vue'
 
-import { CELL, SCALE, layoutQuadrant } from '../../lib/quadrantLayout'
+import { CELL, layoutQuadrant } from '../../lib/quadrantLayout'
 import { QUADRANT_SWATCHES, quadrantLabel } from './labels'
 import type { PortfolioCellRead } from './usePortfolio'
 
@@ -68,9 +68,9 @@ function label(cell: PortfolioCellRead): string {
         class="quadrant__threshold"
       />
       <text
-        v-for="score in SCALE"
+        v-for="(score, index) in layout.scale"
         :key="`t-${score}`"
-        :x="layout.left + (score - 1) * CELL + CELL / 2"
+        :x="layout.left + index * CELL + CELL / 2"
         :y="layout.top + layout.side + 18"
         text-anchor="middle"
         class="quadrant__axis"
@@ -78,10 +78,10 @@ function label(cell: PortfolioCellRead): string {
         {{ score }}
       </text>
       <text
-        v-for="score in SCALE"
+        v-for="(score, index) in layout.scale"
         :key="`b-${score}`"
         :x="layout.left - 10"
-        :y="layout.top + (SCALE.length - score) * CELL + CELL / 2 + 4"
+        :y="layout.top + (layout.scale.length - 1 - index) * CELL + CELL / 2 + 4"
         text-anchor="end"
         class="quadrant__axis"
       >

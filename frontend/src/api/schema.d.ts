@@ -2651,6 +2651,11 @@ export interface components {
             /** Assessed */
             assessed: number;
             /**
+             * Maturity Max
+             * @description The top of the maturity scale; its bottom is 0.
+             */
+            maturity_max: number;
+            /**
              * Nodes
              * @description At most 500; never cut.
              */
@@ -4825,10 +4830,15 @@ export interface components {
         RadarSectorRead: {
             /**
              * Key
-             * @description An element type, or the `standard_category` as written.
+             * @description Qualified by its kind: `type:<element type>` or `category:<case folded>`.
              */
             key: string;
             kind: components["schemas"]["SectorKind"];
+            /**
+             * Name
+             * @description The element type, or the category as first written.
+             */
+            name: string;
         };
         /**
          * ReconcileRead

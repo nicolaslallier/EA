@@ -22,7 +22,12 @@ const mode = computed<MapMode>(() => {
   const asked = route.query.vue
   return MODES.some((m) => m.value === asked) ? (asked as MapMode) : 'actuelle'
 })
-watch(scope, (asked) => load(asked), { immediate: true })
+// Primitives, so `?vue=` or `?asof=` changing leaves the scope's reading alone.
+watch(
+  [() => scope.value.package_id, () => scope.value.query_id],
+  () => load(scope.value),
+  { immediate: true },
+)
 
 function choose(value: string): void {
   void router.replace({ query: { ...route.query, ...scopeParams(value) } })
@@ -32,7 +37,8 @@ function show(value: MapMode): void {
   void router.replace({ query: { ...route.query, vue: value === 'actuelle' ? undefined : value } })
 }
 
-const regressions = computed(() => (map.value?.nodes ?? []).filter((n) => n.gap !== null && n.gap < 0))
+// The count is the server's; the nodes named are those whose gap it signed negative.
+const regressions = computed(() => (map.value?.nodes ?? []).filter((n) => (n.gap ?? 0) < 0))
 const unreadable = computed(() => (map.value?.nodes ?? []).filter((n) => n.unreadable.length > 0))
 </script>
 
@@ -41,7 +47,7 @@ const unreadable = computed(() => (map.value?.nodes ?? []).filter((n) => n.unrea
     <header>
       <h2 id="capmap-title">Carte de capacités</h2>
       <p class="hint">
-        La maturité de chaque capacité, de 0 à 5, et l'écart à la cible
+        La maturité de chaque capacité, sur l'échelle du serveur, et l'écart à la cible
         (<code>maturity_current</code>, <code>maturity_target</code>).
       </p>
     </header>
@@ -64,8 +70,8 @@ const unreadable = computed(() => (map.value?.nodes ?? []).filter((n) => n.unrea
       <p class="hint" role="status">
         {{ map.total }} capacités — {{ map.assessed }} évaluées, {{ map.targeted }} avec une cible.
       </p>
-      <div v-if="regressions.length > 0" class="banner" role="status">
-        Cible inférieure à la maturité actuelle :
+      <div v-if="map.regressions > 0" class="banner" role="status">
+        Cible inférieure à la maturité actuelle ({{ map.regressions }}) :
         <ul>
           <li v-for="node in regressions" :key="node.element_id">
             <RouterLink :to="{ path: '/elements', query: { element: node.element_id } }">{{ node.name }}</RouterLink>
@@ -83,7 +89,7 @@ const unreadable = computed(() => (map.value?.nodes ?? []).filter((n) => n.unrea
         </ul>
       </div>
       <p v-if="map.nodes.length === 0" class="hint">Aucune capacité à dessiner.</p>
-      <CapabilityMap v-else :nodes="map.nodes" :mode="mode" />
+      <CapabilityMap v-else :nodes="map.nodes" :mode="mode" :max="map.maturity_max" />
     </template>
   </section>
 </template>

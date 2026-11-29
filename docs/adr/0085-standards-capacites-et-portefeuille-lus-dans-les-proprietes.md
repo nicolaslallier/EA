@@ -65,8 +65,10 @@ lectures fausses.
 - **Radar.** Un élément de la couche technologie portant `standard_status` est un point ; son anneau est
   le rang du statut (0, `emerging`, au centre : l'anneau suit le cycle de vie du standard) ; son secteur
   est son **type d'élément**, ou `standard_category` quand elle est écrite (texte libre, tronqué de ses
-  blancs, groupé à l'identique). Les secteurs de type viennent d'abord, dans l'ordre du métamodèle, puis
-  les catégories par ordre alphabétique.
+  blancs, groupé sans tenir compte de la casse, `casefold`, nommé par la première graphie rencontrée).
+  La clé d'un secteur est qualifiée par son genre — `type:artifact`, `category:artifact` — pour qu'une
+  catégorie écrite comme un type ne fusionne pas avec lui ; le SPA affiche `name`. Les secteurs de type
+  viennent d'abord, dans l'ordre du métamodèle, puis les catégories par ordre alphabétique.
 - **Capacités.** L'enfant d'une capacité est une capacité qu'elle compose ou agrège (la source est le
   tout). Une capacité à deux parents est rangée sous le premier par nom ; une boucle est coupée au lien
   qui la fermerait (aucun nœud n'est perdu ni dessiné deux fois). `gap = target − current` ; un écart
@@ -101,9 +103,12 @@ nom (idempotent, aucune migration ; un profil déjà semé par la vague 1 les re
 `MAX_RADAR_BLIPS = 300`, `MAX_CAPABILITIES = 500`, `MAX_PORTFOLIO_APPLICATIONS = 500`,
 `MAX_CAPABILITY_LINKS = 2000`, déclarées dans le domaine. Chaque lecture lit **un au-delà** de son
 plafond (une `LIMIT` SQL) et refuse au-dessus : `422 scope_too_large`, « restreignez à un paquet ». Un
-radar des 300 premiers standards se lirait comme la bibliothèque entière. Le radar sans périmètre lit
-les seuls porteurs de la clé (`PropertyOp.EXISTS`) et **compte** les éléments technologiques
-(`count_elements`) pour `unclassified`, sans les charger. Sous un périmètre (paquet ou requête
+radar des 300 premiers standards se lirait comme la bibliothèque entière. Un plafond ne compte que ce
+qu'il borne : un point du radar (un statut non blanc et lisible, `is_standard`), un lien qui fait un
+enfant (composition, agrégation). Ce qui est lu pour les trouver est borné par les plafonds des analyses
+(`max_elements` pour les porteurs de la clé, `max_links` pour les liens entre capacités), lus un au-delà
+eux aussi. Le radar sans périmètre lit les seuls porteurs de la clé (`PropertyOp.EXISTS`) et **compte**
+les éléments technologiques (`count_elements`) pour `unclassified`, sans les charger. Sous un périmètre (paquet ou requête
 enregistrée, jamais les deux), `_scope` borne déjà à `max_elements`. Les trois prennent une place de
 l'admission des analyses (`429 analysis_busy`) et calculent hors de la boucle d'événements.
 

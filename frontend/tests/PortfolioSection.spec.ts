@@ -33,6 +33,20 @@ describe('PortfolioSection', () => {
     expect(screen.getByText(/1 décision TIME diffère/)).toBeInTheDocument()
   })
 
+  it('does not ask the API again when a square is opened', async () => {
+    const { calls, router } = await open()
+    const square = await screen.findByRole('button', { name: /Métier 4, technique 2 .* 1 application/ })
+    const before = calls.filter((c) => c.url.pathname === '/analytics/application-portfolio').length
+
+    await fireEvent.click(square)
+    await waitFor(() => expect(router.currentRoute.value.query.case).toBe('4-2'))
+    await router.replace({ query: { ...router.currentRoute.value.query, asof: '2026-01-01' } })
+    await waitFor(() => expect(router.currentRoute.value.query.asof).toBe('2026-01-01'))
+
+    expect(calls.filter((c) => c.url.pathname === '/analytics/application-portfolio').length).toBe(before)
+    expect(before).toBe(1)
+  })
+
   it('lists the applications of a clicked cell', async () => {
     const { router } = await open()
 

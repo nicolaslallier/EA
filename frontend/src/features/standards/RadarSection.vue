@@ -14,7 +14,7 @@ import { scopeOf, scopeParams, scopeValue } from '../../lib/analysisScope'
 import { useMetamodel } from '../metamodel/useMetamodel'
 import { statusLabel } from './labels'
 import RadarChart from './RadarChart.vue'
-import { useRadar } from './useRadar'
+import { useRadar, type RadarSectorRead } from './useRadar'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,18 +22,24 @@ const metamodel = useMetamodel()
 const { radar, status, error, load } = useRadar()
 
 const scope = computed(() => scopeOf(route.query))
-watch(scope, (asked) => load(asked), { immediate: true })
+// Primitives: another key of the URL (`?asof=`) changing does not ask again.
+watch(
+  [() => scope.value.package_id, () => scope.value.query_id],
+  () => load(scope.value),
+  { immediate: true },
+)
 onMounted(() => metamodel.load())
 
 function choose(value: string): void {
   void router.replace({ query: { ...route.query, ...scopeParams(value) } })
 }
 
-function sectorLabel(key: string, kind: string): string {
-  return kind === 'element_type' ? metamodel.labelOf(key) : key
+function sectorLabel(sector: RadarSectorRead | undefined): string {
+  if (!sector) return ''
+  return sector.kind === 'element_type' ? metamodel.labelOf(sector.name) : sector.name
 }
 
-const kinds = computed(() => new Map((radar.value?.sectors ?? []).map((s) => [s.key, s.kind])))
+const sectors = computed(() => new Map((radar.value?.sectors ?? []).map((s) => [s.key, s])))
 </script>
 
 <template>
@@ -79,7 +85,7 @@ const kinds = computed(() => new Map((radar.value?.sectors ?? []).map((s) => [s.
               <td>
                 <RouterLink :to="{ path: '/elements', query: { element: blip.element_id } }">{{ blip.name }}</RouterLink>
               </td>
-              <td>{{ sectorLabel(blip.sector, kinds.get(blip.sector) ?? '') }}</td>
+              <td>{{ sectorLabel(sectors.get(blip.sector)) }}</td>
               <td>{{ statusLabel(blip.status) }}</td>
             </tr>
           </tbody>

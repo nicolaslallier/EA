@@ -77,6 +77,35 @@ describe('RadarSection', () => {
     expect(screen.getByText(/aucun standard à placer/i)).toBeInTheDocument()
   })
 
+  it('does not ask the API again when another key of the URL changes', async () => {
+    const { calls, router } = await open()
+    await screen.findByRole('img', { name: /radar technologique/i })
+
+    await router.replace({ query: { ...router.currentRoute.value.query, asof: '2026-01-01' } })
+    await waitFor(() => expect(router.currentRoute.value.query.asof).toBe('2026-01-01'))
+
+    expect(calls.filter((c) => c.url.pathname === '/analytics/technology-radar')).toHaveLength(1)
+  })
+
+  it('names a category spelled like a type apart from that type', async () => {
+    await open(
+      aRadar({
+        sectors: [
+          { key: 'type:artifact', kind: 'element_type', name: 'artifact' },
+          { key: 'category:artifact', kind: 'category', name: 'Artifact' },
+        ],
+        blips: [
+          { ...aRadar().blips[0], element_id: 'a', name: 'jar', element_type: 'artifact', sector: 'type:artifact' },
+          { ...aRadar().blips[0], element_id: 'b', name: 'Kafka', sector: 'category:artifact' },
+        ],
+      }),
+    )
+
+    const legend = await screen.findByRole('list', { name: 'Secteurs' })
+    expect(within(legend).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(legend).getByText('Artifact')).toBeInTheDocument()
+  })
+
   it('keeps the package in the URL', async () => {
     const { calls, router } = await open()
     await screen.findByRole('img', { name: /radar technologique/i })

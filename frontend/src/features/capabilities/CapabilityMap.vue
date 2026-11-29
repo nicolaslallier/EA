@@ -10,7 +10,7 @@ import { swatchOf } from '../dashboard/presentation'
 import { levelOf, valueOf, type MapMode } from './presentation'
 import type { CapabilityNodeRead } from './useCapabilityMap'
 
-const props = defineProps<{ nodes: CapabilityNodeRead[]; mode: MapMode }>()
+const props = defineProps<{ nodes: CapabilityNodeRead[]; mode: MapMode; max: number }>()
 const router = useRouter()
 
 const layout = computed(() => layoutCapabilityMap(props.nodes))
@@ -39,7 +39,7 @@ function go(event: MouseEvent, id: string): void {
         :href="hrefOf(box.id)"
         @click="go($event, box.id)"
       >
-        <title>{{ node(box.id).name }} — {{ valueOf(node(box.id), mode) }}</title>
+        <title>{{ node(box.id).name }} — {{ valueOf(node(box.id), mode, max) }}</title>
         <rect
           :x="box.x"
           :y="box.y"
@@ -59,7 +59,7 @@ function go(event: MouseEvent, id: string): void {
           :fill="swatchOf(levelOf(node(box.id), mode)).ink"
           class="capmap__value"
         >
-          {{ valueOf(node(box.id), mode) }}
+          {{ valueOf(node(box.id), mode, max) }}
         </text>
       </a>
     </svg>

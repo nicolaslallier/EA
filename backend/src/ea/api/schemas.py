@@ -3389,8 +3389,11 @@ class UnreadableRead(BaseModel):
 
 
 class RadarSectorRead(BaseModel):
-    key: str = Field(description="An element type, or the `standard_category` as written.")
+    key: str = Field(
+        description="Qualified by its kind: `type:<element type>` or `category:<case folded>`."
+    )
     kind: SectorKind
+    name: str = Field(description="The element type, or the category as first written.")
 
 
 class RadarBlipRead(BaseModel):
@@ -3429,7 +3432,7 @@ class RadarRead(BaseModel):
     def of(cls, radar: Radar) -> RadarRead:
         return cls(
             rings=list(radar.rings),
-            sectors=[RadarSectorRead(key=s.key, kind=s.kind) for s in radar.sectors],
+            sectors=[RadarSectorRead(key=s.key, kind=s.kind, name=s.name) for s in radar.sectors],
             blips=[RadarBlipRead.of(blip) for blip in radar.blips],
             total=radar.total,
             unclassified=radar.unclassified,
@@ -3476,6 +3479,7 @@ class CapabilityMapRead(BaseModel):
     targeted: int
     regressions: int = Field(description="Capabilities whose target is below their maturity.")
     unreadable: int
+    maturity_max: int = Field(description="The top of the maturity scale; its bottom is 0.")
 
     @classmethod
     def of(cls, capability_map: CapabilityMap) -> CapabilityMapRead:
@@ -3486,6 +3490,7 @@ class CapabilityMapRead(BaseModel):
             targeted=capability_map.targeted,
             regressions=capability_map.regressions,
             unreadable=capability_map.unreadable,
+            maturity_max=capability_map.maturity_max,
         )
 
 
