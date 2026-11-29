@@ -67,6 +67,24 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'engagement.deliverable_linked': 'Livrable lié',
   'engagement.deliverable_unlinked': 'Livrable retiré',
   'engagement.deliverable_waived': 'Livrable dispensé',
+  'compliance_review.created': 'Revue de conformité créée',
+  'compliance_review.updated': 'Revue de conformité modifiée',
+  'compliance_review.assessed': 'Critères d\'une revue évalués',
+  'compliance_review.submitted': 'Revue de conformité soumise',
+  'compliance_review.approved': 'Revue de conformité approuvée',
+  'compliance_review.rejected': 'Revue de conformité rejetée',
+  'compliance_review.reopened': 'Revue de conformité rouverte',
+  'compliance_review.deleted': 'Revue de conformité supprimée',
+  'dispensation.requested': 'Dérogation demandée',
+  'dispensation.granted': 'Dérogation accordée',
+  'dispensation.refused': 'Dérogation refusée',
+  'dispensation.revoked': 'Dérogation révoquée',
+  'dispensation.superseded': 'Dérogation remplacée',
+  'change_request.submitted': 'Demande de changement soumise',
+  'change_request.assessed': 'Demande de changement évaluée',
+  'change_request.approved': 'Demande de changement approuvée',
+  'change_request.rejected': 'Demande de changement rejetée',
+  'change_request.closed': 'Demande de changement close',
 }
 
 export const KIND_LABELS: Record<EntityKind, string> = {
@@ -81,6 +99,9 @@ export const KIND_LABELS: Record<EntityKind, string> = {
   profile: 'Profil',
   template: 'Modèle de diagramme',
   engagement: 'Engagement ADM',
+  compliance_review: 'Revue de conformité',
+  dispensation: 'Dérogation',
+  change_request: 'Demande de changement',
 }
 
 /** A hand-written URL may name anything: only what the labels know is a filter. */

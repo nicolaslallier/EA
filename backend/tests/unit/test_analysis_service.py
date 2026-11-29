@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from collections.abc import Sequence
+from datetime import date, timedelta
+from typing import ClassVar
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -10,6 +13,7 @@ from ea.domain.analytics import Dimension, Metric
 from ea.domain.archimate import ElementType as E
 from ea.domain.archimate import RelationshipType as R
 from ea.domain.archimate import ViewpointId
+from ea.domain.compliance import DispensationFact, DispensationState
 from ea.domain.errors import (
     AnalysisBusyError,
     ElementNotFoundError,
@@ -987,3 +991,90 @@ class TestThePortfolioReadings:
         ):
             with pytest.raises(NotAuthenticatedError):
                 await read()
+
+
+@pytest.mark.asyncio
+class TestTheExpiredDispensations:
+    """The register is injected, and so is the day (docs/adr/0086, E13 and E14)."""
+
+    TODAY: ClassVar = FIXED_NOW.date()
+
+    def fact(self, subject: UUID, expires_on: date) -> DispensationFact:
+        return DispensationFact(
+            id=uuid4(),
+            subject_element_id=subject,
+            criterion_element_id=uuid4(),
+            criterion_name="Principe",
+            state=DispensationState.GRANTED,
+            expires_on=expires_on,
+        )
+
+    async def test_the_day_comes_from_the_injected_clock(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        crm = await service.create_element(element_type=E.NODE, name="CRM")
+        facts = [self.fact(crm.id, self.TODAY)]
+
+        async def register(ids: Sequence[UUID], limit: int) -> Sequence[DispensationFact]:
+            return [f for f in facts if f.subject_element_id in ids][:limit]
+
+        def run_on(day: date) -> AnalysisService:
+            return AnalysisService(service, repository, dispensations=register, today=lambda: day)
+
+        today = await run_on(self.TODAY).check(code=RuleCode.DISPENSATION_EXPIRED)
+        tomorrow = await run_on(self.TODAY + timedelta(days=1)).check(
+            code=RuleCode.DISPENSATION_EXPIRED
+        )
+
+        assert today.findings == ()
+        assert [f.element_id for f in tomorrow.findings] == [crm.id]
+
+    async def test_the_run_reads_dispensations_one_past_the_ceiling_and_refuses(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        crm = await service.create_element(element_type=E.NODE, name="CRM")
+        asked: list[int] = []
+
+        async def register(ids: Sequence[UUID], limit: int) -> Sequence[DispensationFact]:
+            asked.append(limit)
+            return [self.fact(crm.id, self.TODAY) for _ in range(limit)]
+
+        small = AnalysisService(
+            service,
+            repository,
+            params=QualityParams(max_dispensations=2),
+            dispensations=register,
+        )
+
+        with pytest.raises(ScopeTooLargeError, match="dispensations"):
+            await small.check()
+        assert asked == [3]
+
+    async def test_a_scoped_run_reports_only_subjects_in_scope(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        inside = await service.create_element(element_type=E.NODE, name="inside")
+        outside = await service.create_element(element_type=E.NODE, name="outside")
+        yesterday = self.TODAY - timedelta(days=1)
+        facts = [self.fact(inside.id, yesterday), self.fact(outside.id, yesterday)]
+        seen: list[set[UUID]] = []
+
+        async def register(ids: Sequence[UUID], limit: int) -> Sequence[DispensationFact]:
+            seen.append(set(ids))
+            return [f for f in facts if f.subject_element_id in ids][:limit]
+
+        async def resolver(package_id, query_id):  # type: ignore[no-untyped-def]
+            return (inside.id,)
+
+        scoped = AnalysisService(
+            service,
+            repository,
+            scope_ids=resolver,
+            dispensations=register,
+            today=lambda: self.TODAY,
+        )
+
+        page = await scoped.check(code=RuleCode.DISPENSATION_EXPIRED, package_id=uuid4())
+
+        assert [f.element_id for f in page.findings] == [inside.id]
+        assert seen == [{inside.id}]

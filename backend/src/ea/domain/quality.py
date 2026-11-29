@@ -17,6 +17,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from difflib import SequenceMatcher
 from enum import StrEnum
 from typing import Final
@@ -24,6 +25,7 @@ from uuid import UUID
 
 from ea.domain.analytics import ANALYTIC_PROPERTIES, ReadingKind, read_number, read_rank
 from ea.domain.archimate import VIEWPOINTS, ElementType, RelationshipType, ViewpointId, permits
+from ea.domain.compliance import DispensationFact, DispensationState, is_expired
 from ea.domain.exchange import Severity as Severity  # one gravity scale for the domain
 from ea.domain.model import PROPERTY_KEY, Element, Relationship
 
@@ -35,6 +37,8 @@ MAX_QUALITY_ELEMENTS: Final = 5000
 MAX_QUALITY_LINKS: Final = 50_000
 #: How many boxes on diagrams declaring a viewpoint one run reads; one past it is refused.
 MAX_QUALITY_PLACEMENTS: Final = 50_000
+#: How many granted dispensations of the scope one run reads (docs/adr/0086); one past is refused.
+MAX_QUALITY_DISPENSATIONS: Final = 5000
 DEFAULT_SIMILARITY: Final = 0.9
 #: Fewer letters than this is an acronym ("CRM", "SAP"), not shouting.
 _MIN_SHOUTING_LETTERS: Final = 4
@@ -49,6 +53,7 @@ class RuleCode(StrEnum):
     INCONSISTENT_RELATIONSHIP = "inconsistent_relationship"
     UNREADABLE_PROPERTY = "unreadable_property"
     OUTSIDE_VIEWPOINT = "outside_viewpoint"
+    DISPENSATION_EXPIRED = "dispensation_expired"
 
 
 SEVERITY_OF: Final[Mapping[RuleCode, Severity]] = {
@@ -60,6 +65,7 @@ SEVERITY_OF: Final[Mapping[RuleCode, Severity]] = {
     RuleCode.INCONSISTENT_RELATIONSHIP: Severity.ERROR,
     RuleCode.UNREADABLE_PROPERTY: Severity.INFO,
     RuleCode.OUTSIDE_VIEWPOINT: Severity.WARNING,
+    RuleCode.DISPENSATION_EXPIRED: Severity.WARNING,
 }
 
 #: Containers are not expected to be linked to anything.
@@ -88,6 +94,7 @@ class QualityParams:
     max_elements: int = MAX_QUALITY_ELEMENTS
     max_links: int = MAX_QUALITY_LINKS
     max_placements: int = MAX_QUALITY_PLACEMENTS
+    max_dispensations: int = MAX_QUALITY_DISPENSATIONS
 
     @classmethod
     def from_settings(
@@ -462,14 +469,53 @@ def check_viewpoints(
     return found
 
 
+def check_dispensations(
+    elements: Sequence[Element], dispensations: Sequence[DispensationFact], today: date
+) -> list[Finding]:
+    """A dispensation granted and past its last day, reported on its subject (docs/adr/0086).
+
+    "Expired" is computed, never a state (E6): nothing closes it, so the register would say
+    "granted" for ever — this rule is what says otherwise. The criterion is the related element.
+    """
+    by_id = {element.id: element for element in elements}
+    found: list[Finding] = []
+    for fact in dispensations:
+        subject = by_id.get(fact.subject_element_id) if fact.subject_element_id else None
+        if (
+            subject is None
+            or fact.state is not DispensationState.GRANTED
+            or not is_expired(fact.expires_on, today)
+        ):
+            continue
+        found.append(
+            Finding(
+                rule=RuleCode.DISPENSATION_EXPIRED,
+                severity=SEVERITY_OF[RuleCode.DISPENSATION_EXPIRED],
+                element_id=subject.id,
+                element_name=subject.name,
+                message=(
+                    f"La dérogation accordée à « {subject.name} » sur « {fact.criterion_name} » "
+                    f"a expiré le {fact.expires_on.isoformat()} : la renouveler, la révoquer "
+                    "ou rendre l'élément conforme."
+                ),
+                related_id=fact.criterion_element_id,
+                related_name=fact.criterion_name,
+            )
+        )
+    return found
+
+
 def run_checks(
     elements: Sequence[Element],
     relationships: Sequence[Relationship],
     params: QualityParams,
     placements: Sequence[ViewpointPlacement] = (),
+    dispensations: Sequence[DispensationFact] = (),
+    today: date | None = None,
 ) -> QualityReport:
     """Every rule over the scope. `relationships` must be the links touching it, `placements`
-    the boxes of the scope on diagrams that declare a viewpoint."""
+    the boxes of the scope on diagrams that declare a viewpoint, `dispensations` the granted
+    ones whose subject is in it, read against `today` — without a day, that rule is not run."""
     duplicates = scan_duplicates(elements, params.similarity)
     found = [
         *check_orphans(elements, relationships),
@@ -480,6 +526,7 @@ def run_checks(
         *check_readable_properties(elements),
         *check_relationships(elements, relationships),
         *check_viewpoints(elements, placements),
+        *(check_dispensations(elements, dispensations, today) if today is not None else ()),
     ]
     found.sort(
         key=lambda f: (

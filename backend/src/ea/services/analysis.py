@@ -16,6 +16,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
+from datetime import UTC, date, datetime
 from time import perf_counter
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -69,6 +70,7 @@ from ea.services.caller import require_caller
 from ea.services.exchange_admission import Admission, Lease
 
 if TYPE_CHECKING:
+    from ea.domain.compliance import DispensationFact
     from ea.domain.model import Element
     from ea.domain.ports import AnalysisRepository
     from ea.services.architecture import ArchitectureService
@@ -79,6 +81,15 @@ logger = logging.getLogger(__name__)
 #: The element ids of a package (sub-packages included) or of a saved query. It is the one
 #: seam with the packages and the saved queries: the service knows neither (docs/adr/0056).
 ScopeResolver = Callable[[UUID | None, UUID | None], Awaitable[tuple[UUID, ...]]]
+
+#: The granted dispensations whose subject is one of these elements, at most `limit` of them.
+#: The seam with the compliance register (docs/adr/0086, E13): the service knows no register.
+DispensationReader = Callable[[Sequence[UUID], int], Awaitable[Sequence["DispensationFact"]]]
+
+
+def _utc_today() -> date:
+    return datetime.now(UTC).date()
+
 
 #: How many analyses may read the whole model at once, and how many one caller may hold.
 #: A run reads up to `MAX_QUALITY_ELEMENTS` rows and their links, so it is admitted, not queued.
@@ -129,12 +140,16 @@ class AnalysisService:
         params: QualityParams | None = None,
         admission: Admission | None = None,
         scope_ids: ScopeResolver | None = None,
+        dispensations: DispensationReader | None = None,
+        today: Callable[[], date] = _utc_today,
     ) -> None:
         self._architecture = architecture
         self._repository = repository
         self._params = params or QualityParams()
         self._admission = admission
         self._scope_ids = scope_ids
+        self._dispensations = dispensations
+        self._today = today
 
     # --- The relationship matrix -------------------------------------------
 
@@ -226,9 +241,21 @@ class AnalysisService:
                 "declaring a viewpoint; a run takes fewer"
             )
             raise ScopeTooLargeError(msg)
+        # The granted dispensations of the scope (docs/adr/0086), read one past the ceiling too.
+        granted: Sequence[DispensationFact] = ()
+        if self._dispensations is not None:
+            ceiling = self._params.max_dispensations
+            granted = await self._dispensations([element.id for element in elements], ceiling + 1)
+            if len(granted) > ceiling:
+                msg = (
+                    f"the scope holds more than {ceiling} dispensations granted; a run takes fewer"
+                )
+                raise ScopeTooLargeError(msg)
         # CPU-bound (pairwise name comparison): off the event loop, and the place is held until
         # the thread has really ended, even if the client hangs up or the lease expires.
-        report = await off_the_loop(lease, run_checks, elements, links, self._params, placements)
+        report = await off_the_loop(
+            lease, run_checks, elements, links, self._params, placements, granted, self._today()
+        )
         logger.info(
             "quality run: %d findings over %d elements",
             len(report.findings),

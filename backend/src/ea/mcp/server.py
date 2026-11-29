@@ -28,7 +28,7 @@ from __future__ import annotations
 import base64
 import binascii
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
@@ -48,11 +48,17 @@ from ea.api.schemas import (
     Against,
     AggregateRead,
     AsOf,
+    AssessmentLines,
     AuditPageRead,
     AxisSelect,
     BaselineDiffRead,
     BaselineRead,
     CapabilityMapRead,
+    ChangeDescription,
+    ChangeRequestPage,
+    ChangeRequestRead,
+    ChangeTitle,
+    Conditions,
     CoverageFilter,
     CoverageRead,
     Cursor,
@@ -63,6 +69,8 @@ from ea.api.schemas import (
     DiagramSummaryRead,
     DiagramTemplateSummaryRead,
     DimensionParam,
+    DispensationPage,
+    DispensationRead,
     Documentation,
     DocumentRead,
     DocumentSummaryRead,
@@ -86,9 +94,11 @@ from ea.api.schemas import (
     FileTags,
     FileTitle,
     FindingsLimit,
+    GovernanceRevision,
     GraphRead,
     ImportReportRead,
     InstantiateBindings,
+    Justification,
     Limit,
     LinkName,
     MatrixRead,
@@ -122,12 +132,17 @@ from ea.api.schemas import (
     RequestIdFilter,
     Reserved,
     RestoreRead,
+    ReviewPage,
+    ReviewRead,
+    ReviewSummaryRead,
+    ReviewTitle,
     SavedQueryRead,
     SavedQuerySummaryRead,
     Search,
     SubnetDetailRead,
     SubnetRead,
     TogafRepositoryRead,
+    TouchedIds,
     ViewpointRead,
     WaiverReason,
     package_target,
@@ -161,6 +176,8 @@ from ea.domain.archimate import (
     permitted_relationships as permitted_between,
 )
 from ea.domain.audit import DEFAULT_AUDIT_PAGE, AuditAction, AuditFilter, EntityKind, aware
+from ea.domain.change_requests import ChangeRequestState
+from ea.domain.compliance import MAX_DISPENSATION_DAYS, DispensationState, ReviewState
 from ea.domain.documents import MAX_DOCUMENT_BYTES, MAX_FILENAME_LENGTH
 from ea.domain.errors import DuplicateGapError, ExportTooLargeError
 from ea.domain.exchange import (
@@ -197,6 +214,8 @@ from ea.services.architecture import ArchitectureService
 from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
 from ea.services.caller import require_editor
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
 from ea.services.engagements import EngagementService
@@ -317,6 +336,18 @@ accepted. Never waive a deliverable on your own initiative: a waiver needs a
 reason the person gave you. Closing an engagement completes Requirements
 Management, so it waits for the requirements specification the same way.
 Closing an engagement and completing phase G need the `ea-approver` role.
+
+Compliance is judged by reviews: `record_compliance_assessment` writes, on a draft,
+the level each criterion is met at — one of TOGAF's six (irrelevant, consistent,
+compliant, conformant, fully_conformant, non_conformant) — where a criterion is a
+principle, a requirement, a constraint or a standard; leave `review_id` out to open
+the draft. A non-conformant subject may be let off a criterion for a time by a
+dispensation: `request_dispensation` asks for one, always with the last day it holds
+(after today, at most two years on) and the justification the person gave you. A
+phase H change is raised with `submit_change_request`. Submitting a review,
+approving or rejecting it, and granting, refusing or revoking a dispensation are
+decisions taken by a person in the web interface: no tool here decides anything,
+so never present a request as granted.
 
 To find elements, prefer `search_elements` to paging through `list_elements`:
 it combines types, layers, a name fragment, a package (with or without its
@@ -489,6 +520,8 @@ RequirementProvider = Callable[[], RequirementService]
 ReportProvider = Callable[[], ReportService]
 TogafProvider = Callable[[], TogafService]
 EngagementProvider = Callable[[], EngagementService]
+ComplianceProvider = Callable[[], ComplianceService]
+ChangeRequestProvider = Callable[[], ChangeRequestService]
 
 # --- Argument constraints --------------------------------------------------
 # Every bound an HTTP endpoint also enforces — a name, a page, a depth, a
@@ -912,17 +945,19 @@ def build_mcp_server(
     get_reports: ReportProvider,
     get_togaf: TogafProvider,
     get_engagements: EngagementProvider,
+    get_compliance: ComplianceProvider,
+    get_change_requests: ChangeRequestProvider,
     *,
     version: str = "1.0.0",
     token_verifier: TokenVerifier | None = None,
     auth: AuthSettings | None = None,
 ) -> MCPServer[Any]:
-    """Assemble the tool set over the nineteen services.
+    """Assemble the tool set over the twenty-one services.
 
     They are the graph, the documents, the IP addressing, the files, the packages, the saved
     queries, the audit trail, the baselines, the exchanges, the analyses, the time, the
     diagrams, the profiles, the diagram templates, the requirements, the reports, the TOGAF
-    repository and the ADM engagements.
+    repository, the ADM engagements, the compliance register and the change requests.
 
     Taking providers rather than the services keeps this callable before the
     application has opened its databases, and lets a test hand over the same
@@ -936,8 +971,8 @@ def build_mcp_server(
     `get_packages`, `get_queries`, `get_audit`, `get_baselines`, `get_exchanges` and
     `get_analysis`, `get_timeline` and `get_external` are required for the same reason.
     `get_analysis`, `get_timeline`, `get_diagrams`, `get_profiles`, `get_templates` and
-    `get_requirements` are required for the same reason, and so are `get_togaf` and
-    `get_engagements`.
+    `get_requirements` are required for the same reason, and so are `get_togaf`,
+    `get_engagements`, `get_compliance` and `get_change_requests`.
 
     `token_verifier` and `auth` make the transport a resource server of the
     realm `ea` (`ea.mcp.auth`); left out, it authenticates nobody.
@@ -2107,6 +2142,217 @@ def build_mcp_server(
                 engagement_id, kind, waived_reason or "", expected_revision=expected_revision
             )
         return EngagementRead.of(view)
+
+    # --- Compliance governance (docs/adr/0086, 0087) --------------------------------------
+    # Reads and drafts only: no decision is offered to an agent (P4).
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def list_compliance_reviews(
+        engagement_id: Annotated[
+            UUID | None, Field(description="Only the reviews of this engagement.")
+        ] = None,
+        element_id: Annotated[
+            UUID | None, Field(description="Only the reviews of this subject element.")
+        ] = None,
+        state: Annotated[
+            ReviewState | None,
+            Field(description="draft, submitted, approved or rejected; leave out for all."),
+        ] = None,
+        limit: Limit = 50,
+        offset: Offset = 0,
+    ) -> ReviewPage:
+        """The compliance reviews, most recently changed first, with how many criteria each
+        judges. Read one with `get_compliance_review` for its lines and outcome."""
+        items, total = await get_compliance().list_reviews(
+            engagement_id=engagement_id,
+            element_id=element_id,
+            state=state,
+            limit=limit,
+            offset=offset,
+        )
+        return ReviewPage(
+            items=[ReviewSummaryRead.of(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def get_compliance_review(
+        review_id: Annotated[UUID, Field(description="A review id, as listed.")],
+    ) -> ReviewRead:
+        """One review: each criterion with its level and comment, the count per level, and
+        its outcome computed for today — conformant, conformant with dispensations, or
+        non-conformant (a non-conformant line no dispensation in force covers)."""
+        return ReviewRead.of(await get_compliance().get_review(review_id))
+
+    @server.tool(annotations=EDITS)
+    @speaking_plainly
+    async def record_compliance_assessment(
+        assessments: Annotated[
+            AssessmentLines,
+            Field(
+                description=(
+                    "The lines to write: a criterion element (principle, requirement, "
+                    "constraint or standard), its level, and a short comment."
+                )
+            ),
+        ],
+        review_id: Annotated[
+            UUID | None,
+            Field(description="The draft to write on; leave out to open a new draft."),
+        ] = None,
+        expected_revision: Annotated[
+            GovernanceRevision | None,
+            Field(description="With `review_id`: the revision you read."),
+        ] = None,
+        title: Annotated[
+            ReviewTitle | None, Field(description="Without `review_id`: the new review's title.")
+        ] = None,
+        engagement_id: Annotated[
+            UUID | None, Field(description="Without `review_id`: the engagement judged.")
+        ] = None,
+        subject_element_id: Annotated[
+            UUID | None, Field(description="Without `review_id`: the element judged.")
+        ] = None,
+    ) -> ReviewRead:
+        """Write the level of each criterion on a draft compliance review. With `review_id`,
+        the criteria given replace theirs and the others stay; without it, a draft is opened
+        with `title` and an engagement, an element or both. A submitted or decided review is
+        not written: submitting and deciding are a person's, in the web interface.
+        """
+        compliance = get_compliance()
+        lines = [line.as_input() for line in assessments]
+        if review_id is None:
+            if title is None:
+                msg = "give a title to open a new review, or the review_id of a draft"
+                raise ValueError(msg)
+            view = await compliance.create_review(
+                title=title,
+                engagement_id=engagement_id,
+                subject_element_id=subject_element_id,
+                assessments=lines,
+            )
+        else:
+            if expected_revision is None:
+                msg = "give the expected_revision of the review you read"
+                raise ValueError(msg)
+            view = await compliance.record_assessments(
+                review_id, lines, expected_revision=expected_revision, merge=True
+            )
+        return ReviewRead.of(view)
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def list_dispensations(
+        state: Annotated[
+            DispensationState | None,
+            Field(description="requested, granted, refused, revoked or superseded."),
+        ] = None,
+        element_id: Annotated[
+            UUID | None, Field(description="As the subject or as the criterion.")
+        ] = None,
+        expired: Annotated[
+            bool | None, Field(description="True: granted ones past their last day.")
+        ] = None,
+        limit: Limit = 50,
+        offset: Offset = 0,
+    ) -> DispensationPage:
+        """The dispensation register, soonest expiry first. `expired` and `in_force` are read
+        against today: a granted dispensation past its last day no longer covers anything."""
+        items, total = await get_compliance().list_dispensations(
+            state=state, element_id=element_id, expired=expired, limit=limit, offset=offset
+        )
+        return DispensationPage(
+            items=[DispensationRead.of(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    @server.tool(annotations=ADDS)
+    @speaking_plainly
+    async def request_dispensation(
+        subject_element_id: Annotated[UUID, Field(description="The element let off.")],
+        criterion_element_id: Annotated[
+            UUID, Field(description="The principle, requirement, constraint or standard.")
+        ],
+        justification: Justification,
+        expires_on: Annotated[
+            date,
+            Field(
+                description=(
+                    "The last day it would hold (YYYY-MM-DD): after today, at most "
+                    f"{MAX_DISPENSATION_DAYS} days away."
+                )
+            ),
+        ],
+        conditions: Conditions = "",
+        engagement_id: Annotated[UUID | None, Field(description="The engagement, if any.")] = None,
+        review_id: Annotated[
+            UUID | None, Field(description="The review that found the gap, if any.")
+        ] = None,
+    ) -> DispensationRead:
+        """Request a dispensation: one subject let off one criterion until a day. It stays
+        `requested` until a person with the `ea-approver` role decides it — never say it is
+        granted. Write the justification the person gave you, not one of your own."""
+        view = await get_compliance().request_dispensation(
+            subject_element_id=subject_element_id,
+            criterion_element_id=criterion_element_id,
+            justification=justification,
+            conditions=conditions,
+            expires_on=expires_on,
+            engagement_id=engagement_id,
+            review_id=review_id,
+        )
+        return DispensationRead.of(view)
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def list_change_requests(
+        state: Annotated[
+            ChangeRequestState | None,
+            Field(description="submitted, assessed, approved, rejected or closed."),
+        ] = None,
+        engagement_id: Annotated[
+            UUID | None, Field(description="Only the requests of this engagement.")
+        ] = None,
+        limit: Limit = 50,
+        offset: Offset = 0,
+    ) -> ChangeRequestPage:
+        """The phase H change requests, most recently changed first, each with its class and
+        what that class advises (change management, a partial cycle, a new cycle)."""
+        items, total = await get_change_requests().list_requests(
+            state=state, engagement_id=engagement_id, limit=limit, offset=offset
+        )
+        return ChangeRequestPage(
+            items=[ChangeRequestRead.of(item) for item in items],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    @server.tool(annotations=ADDS)
+    @speaking_plainly
+    async def submit_change_request(
+        title: ChangeTitle,
+        description: ChangeDescription = "",
+        engagement_id: Annotated[UUID | None, Field(description="The engagement, if any.")] = None,
+        element_ids: Annotated[
+            TouchedIds | None, Field(description="The elements the change touches.")
+        ] = None,
+    ) -> ChangeRequestRead:
+        """Raise an architecture change request (phase H), naming what it touches. A person
+        assesses and decides it in the web interface."""
+        view = await get_change_requests().submit(
+            title=title,
+            description=description,
+            engagement_id=engagement_id,
+            element_ids=element_ids or [],
+        )
+        return ChangeRequestRead.of(view)
 
     @server.tool(annotations=EDITS)
     @speaking_plainly

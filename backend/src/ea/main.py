@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import replace
 from typing import Final
@@ -21,11 +21,15 @@ from ea.api.audit import router as audit_router
 from ea.api.auth import Authenticated, verifier_of
 from ea.api.baselines import router as baselines_router
 from ea.api.body_limit import BODY_ENVELOPE_MARGIN, LimitingRequestBodies
+from ea.api.change_requests import router as change_requests_router
+from ea.api.compliance import router as compliance_router
 from ea.api.dependencies import (
     analysis_service_of,
     architecture_service_of,
     audit_service_of,
     baseline_service_of,
+    change_request_service_of,
+    compliance_service_of,
     diagram_service_of,
     document_service_of,
     engagement_service_of,
@@ -69,7 +73,9 @@ from ea.core.logging import configure_logging
 from ea.db.postgres import check_connectivity as check_relational_store
 from ea.db.postgres import create_api_engine, create_session_factory
 from ea.db.unit_of_work import set_refusal_recorder
+from ea.domain.adm import DeliverableKind, DeliverableState
 from ea.domain.auth import Caller
+from ea.domain.compliance import DispensationFact
 from ea.domain.errors import ExternalBusyError
 from ea.domain.external import ExternalKind
 from ea.domain.package_versions import Freezes, FreezesLookup
@@ -78,6 +84,8 @@ from ea.domain.ports import (
     AnalysisRepository,
     AuditRepository,
     BaselineRepository,
+    ChangeRequestRepository,
+    ComplianceRepository,
     DiagramRepository,
     DocumentRepository,
     ElementFilter,
@@ -105,6 +113,8 @@ from ea.mcp.transport import LoopbackClientsOnly
 from ea.repositories.architecture_store import PostgresArchitectureRepository
 from ea.repositories.audit_store import PostgresAuditRepository, to_database
 from ea.repositories.baseline_store import PostgresBaselineRepository
+from ea.repositories.change_request_store import PostgresChangeRequestRepository
+from ea.repositories.compliance_store import PostgresComplianceRepository
 from ea.repositories.diagram_store import PostgresDiagramRepository
 from ea.repositories.document_store import PostgresDocumentRepository
 from ea.repositories.embeddings import HttpEmbedder
@@ -120,13 +130,20 @@ from ea.repositories.profile_store import PostgresProfileRepository
 from ea.repositories.report_renderers import available_renderers
 from ea.repositories.saved_query_store import PostgresSavedQueryRepository
 from ea.repositories.template_store import PostgresTemplateRepository
-from ea.services.analysis import AnalysisService, ScopeResolver, analysis_admission
+from ea.services.analysis import (
+    AnalysisService,
+    DispensationReader,
+    ScopeResolver,
+    analysis_admission,
+)
 from ea.services.architecture import ArchitectureService
 from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
-from ea.services.engagements import EngagementService
+from ea.services.engagements import EngagementService, RegisterReader
 from ea.services.exchange_admission import Admission
 from ea.services.exchanges import MAX_PARSES_QUEUED, ExchangeService
 from ea.services.external import ExternalReferenceService
@@ -214,6 +231,44 @@ def build_scope_resolver(app: FastAPI) -> ScopeResolver:
         return tuple(element.id for element in found)
 
     return resolve
+
+
+def build_dispensation_reader(app: FastAPI) -> DispensationReader:
+    """The granted dispensations of a quality run's scope (docs/adr/0086, E13).
+
+    Read on the app at call time, so the register may be attached after the analyses. A
+    deployment without the register (`postgres_enabled` off) has no dispensation to report.
+    """
+
+    async def granted(element_ids: Sequence[UUID], limit: int) -> Sequence[DispensationFact]:
+        store: ComplianceRepository | None = getattr(app.state, "compliance_store", None)
+        if store is None:
+            return ()
+        return await store.granted_for_subjects(element_ids, limit)
+
+    return granted
+
+
+def build_register_reader(app: FastAPI) -> RegisterReader:
+    """What an engagement's register-fed deliverables read as (docs/adr/0086, 0087).
+
+    Through the two services, so their reads are a reader's like any other; read on the app at
+    call time, and nothing (`expected`) where the register is not attached.
+    """
+
+    async def states(engagement_id: UUID) -> Mapping[DeliverableKind, DeliverableState]:
+        found: dict[DeliverableKind, DeliverableState] = {}
+        compliance = getattr(app.state, "compliance_service", None)
+        if compliance is not None:
+            found[DeliverableKind.COMPLIANCE_ASSESSMENT] = await compliance.assessment_state(
+                engagement_id
+            )
+        requests = getattr(app.state, "change_request_service", None)
+        if requests is not None:
+            found[DeliverableKind.CHANGE_REQUEST] = await requests.deliverable_state(engagement_id)
+        return found
+
+    return states
 
 
 def build_freezes_lookup(app: FastAPI) -> FreezesLookup:
@@ -307,6 +362,8 @@ def _lifespan(
     profiles: ProfileRepository | None = None,
     templates: TemplateRepository | None = None,
     engagements: EngagementRepository | None = None,
+    compliance: ComplianceRepository | None = None,
+    change_requests: ChangeRequestRepository | None = None,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     """Start and stop everything the process owns, however it was assembled.
 
@@ -414,6 +471,14 @@ def _lifespan(
                     app.state.engagement_store = engagements or PostgresEngagementRepository(
                         app.state.db_sessions
                     )
+                if getattr(app.state, "compliance_store", None) is None:
+                    app.state.compliance_store = compliance or PostgresComplianceRepository(
+                        app.state.db_sessions
+                    )
+                if getattr(app.state, "change_request_store", None) is None:
+                    app.state.change_request_store = (
+                        change_requests or PostgresChangeRequestRepository(app.state.db_sessions)
+                    )
                 logger.info(
                     "relational store ready at %s:%s/%s",
                     settings.postgres_host,
@@ -446,6 +511,7 @@ def _lifespan(
                         params=app.state.quality_params,
                         admission=app.state.analysis_admission,
                         scope_ids=build_scope_resolver(app),
+                        dispensations=build_dispensation_reader(app),
                     )
                     app.state.timeline_service = TimelineService(
                         app.state.architecture_service,
@@ -585,6 +651,7 @@ def _lifespan(
             _attach_reports(app, detect_engines=True)
             _attach_togaf(app)
             _attach_engagements(app)
+            _attach_governance(app)
             # Published once every probe has run: `/health` reads it, and it is
             # the only place an operator is told which store is missing without
             # opening the logs — see docs/adr/0037.
@@ -655,7 +722,23 @@ def _attach_engagements(app: FastAPI) -> None:
         or getattr(app.state, "engagement_service", None) is not None
     ):
         return
-    app.state.engagement_service = EngagementService(store, architecture, packages)
+    app.state.engagement_service = EngagementService(
+        store, architecture, packages, register=build_register_reader(app)
+    )
+
+
+def _attach_governance(app: FastAPI) -> None:
+    """The compliance register and the change requests, once their tables and the graph exist
+    (docs/adr/0086, 0087). Idempotent, like `_attach_engagements`."""
+    architecture = getattr(app.state, "architecture_service", None)
+    if architecture is None:
+        return
+    compliance = getattr(app.state, "compliance_store", None)
+    if compliance is not None and getattr(app.state, "compliance_service", None) is None:
+        app.state.compliance_service = ComplianceService(compliance, architecture)
+    requests = getattr(app.state, "change_request_store", None)
+    if requests is not None and getattr(app.state, "change_request_service", None) is None:
+        app.state.change_request_service = ChangeRequestService(requests, architecture)
 
 
 def _attach_reports(app: FastAPI, *, detect_engines: bool = False) -> None:
@@ -787,6 +870,8 @@ def _mount_mcp(app: FastAPI, settings: Settings) -> None:
         lambda: report_service_of(app),
         lambda: togaf_service_of(app),
         lambda: engagement_service_of(app),
+        lambda: compliance_service_of(app),
+        lambda: change_request_service_of(app),
         version=app.version,
         token_verifier=KeycloakTokenVerifier(_LazyVerifier(app)) if auth else None,
         auth=auth_settings(settings) if auth else None,
@@ -841,6 +926,8 @@ def create_app(
     profiles: ProfileRepository | None = None,
     templates: TemplateRepository | None = None,
     engagements: EngagementRepository | None = None,
+    compliance: ComplianceRepository | None = None,
+    change_requests: ChangeRequestRepository | None = None,
     view_sources: ViewSourceResolver | None = None,
     verifier: AccessTokenVerifier | None = None,
     report_renderers: Mapping[ReportFormat, Renderer] | None = None,
@@ -901,6 +988,8 @@ def create_app(
             profiles=profiles,
             templates=templates,
             engagements=engagements,
+            compliance=compliance,
+            change_requests=change_requests,
         ),
     )
     app.state.settings = settings
@@ -957,6 +1046,7 @@ def create_app(
                 params=app.state.quality_params,
                 admission=app.state.analysis_admission,
                 scope_ids=build_scope_resolver(app),
+                dispensations=build_dispensation_reader(app),
             )
         if timeline is not None:
             app.state.timeline_service = TimelineService(
@@ -1002,6 +1092,11 @@ def create_app(
     if engagements is not None:
         app.state.engagement_store = engagements
     _attach_engagements(app)
+    if compliance is not None:
+        app.state.compliance_store = compliance
+    if change_requests is not None:
+        app.state.change_request_store = change_requests
+    _attach_governance(app)
     if audit is not None:
         app.state.audit_service = AuditService(audit)
     if baselines is not None:
@@ -1054,6 +1149,10 @@ def create_app(
     app.include_router(profiles_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(togaf_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(engagements_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
+    app.include_router(compliance_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
+    app.include_router(
+        change_requests_router, dependencies=[Authenticated], responses=AUTH_RESPONSES
+    )
     app.include_router(templates_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(packages_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(queries_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)

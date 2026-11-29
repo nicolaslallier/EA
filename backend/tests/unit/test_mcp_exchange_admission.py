@@ -23,6 +23,8 @@ from ea.services.architecture import ArchitectureService
 from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
 from ea.services.engagements import EngagementService
@@ -38,6 +40,8 @@ from ea.services.timeline import TimelineService
 from ea.services.togaf import TogafService
 from tests.conftest import (
     InMemoryAuditLog,
+    InMemoryChangeRequests,
+    InMemoryCompliance,
     InMemoryDiagrams,
     InMemoryEngagements,
     InMemoryExchange,
@@ -72,6 +76,9 @@ def mcp_over(
     profile_service: ProfileService,
     template_service: TemplateService,
 ) -> MCPServer[Any]:
+    engagements_double = InMemoryEngagements(
+        InMemoryRepository(), InMemoryPackages(InMemoryRepository(), InMemoryDiagrams())
+    )
     return build_mcp_server(
         lambda: service,
         lambda: document_service,
@@ -97,6 +104,12 @@ def mcp_over(
             ),
             service,
             package_service,
+        ),
+        lambda: ComplianceService(
+            InMemoryCompliance(InMemoryRepository(), engagements_double), service
+        ),
+        lambda: ChangeRequestService(
+            InMemoryChangeRequests(InMemoryRepository(), engagements_double), service
         ),
     )
 

@@ -57,6 +57,9 @@ class EntityKind(StrEnum):
     PROFILE = "profile"
     TEMPLATE = "template"
     ENGAGEMENT = "engagement"
+    COMPLIANCE_REVIEW = "compliance_review"
+    DISPENSATION = "dispensation"
+    CHANGE_REQUEST = "change_request"
 
 
 class AuditChannel(StrEnum):
@@ -129,6 +132,24 @@ class AuditAction(StrEnum):
     ENGAGEMENT_DELIVERABLE_LINKED = "engagement.deliverable_linked"
     ENGAGEMENT_DELIVERABLE_UNLINKED = "engagement.deliverable_unlinked"
     ENGAGEMENT_DELIVERABLE_WAIVED = "engagement.deliverable_waived"
+    COMPLIANCE_REVIEW_CREATED = "compliance_review.created"
+    COMPLIANCE_REVIEW_UPDATED = "compliance_review.updated"
+    COMPLIANCE_REVIEW_ASSESSED = "compliance_review.assessed"
+    COMPLIANCE_REVIEW_SUBMITTED = "compliance_review.submitted"
+    COMPLIANCE_REVIEW_APPROVED = "compliance_review.approved"
+    COMPLIANCE_REVIEW_REJECTED = "compliance_review.rejected"
+    COMPLIANCE_REVIEW_REOPENED = "compliance_review.reopened"
+    COMPLIANCE_REVIEW_DELETED = "compliance_review.deleted"
+    DISPENSATION_REQUESTED = "dispensation.requested"
+    DISPENSATION_GRANTED = "dispensation.granted"
+    DISPENSATION_REFUSED = "dispensation.refused"
+    DISPENSATION_REVOKED = "dispensation.revoked"
+    DISPENSATION_SUPERSEDED = "dispensation.superseded"
+    CHANGE_REQUEST_SUBMITTED = "change_request.submitted"
+    CHANGE_REQUEST_ASSESSED = "change_request.assessed"
+    CHANGE_REQUEST_APPROVED = "change_request.approved"
+    CHANGE_REQUEST_REJECTED = "change_request.rejected"
+    CHANGE_REQUEST_CLOSED = "change_request.closed"
 
     @property
     def kind(self) -> EntityKind:

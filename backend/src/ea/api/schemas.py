@@ -75,6 +75,39 @@ from ea.domain.baselines import (
     EntityRef,
     Modified,
 )
+from ea.domain.change_requests import (
+    CONSEQUENCES,
+    MAX_CHANGE_ASSESSMENT,
+    MAX_CHANGE_DESCRIPTION,
+    MAX_CHANGE_ELEMENTS,
+    MAX_CHANGE_TITLE,
+    ChangeClass,
+    ChangeRequestAction,
+    ChangeRequestState,
+    Consequence,
+)
+from ea.domain.compliance import (
+    CRITERION_TYPES,
+    MAX_ASSESSMENT_COMMENT,
+    MAX_CONDITIONS,
+    MAX_DECISION_NOTE,
+    MAX_DISPENSATION_DAYS,
+    MAX_JUSTIFICATION,
+    MAX_REVIEW_CRITERIA,
+    MAX_REVIEW_SUMMARY,
+    MAX_REVIEW_TITLE,
+    STANDARD_PROPERTY,
+    STANDARD_TYPES,
+    AssessmentInput,
+    ComplianceLevel,
+    ContractView,
+    DispensationDecision,
+    DispensationState,
+    ReviewAction,
+    ReviewOutcome,
+    ReviewState,
+    ReviewSummary,
+)
 from ea.domain.diagram_objects import MAX_OBJECT_TEXT, MAX_WAYPOINTS, ObjectKind
 from ea.domain.diagram_objects import DiagramEdge as PlacedEdge
 from ea.domain.diagram_objects import DiagramObject as PlacedObject
@@ -206,6 +239,8 @@ from ea.domain.togaf import DEFAULT_ROOT_NAME, TogafRepository
 from ea.repositories.architecture_store import MAX_TRAVERSAL_DEPTH
 from ea.services.baselines import RestoreOutcome
 from ea.services.caller import current_caller
+from ea.services.change_requests import ChangeRequestView
+from ea.services.compliance import DispensationView, ReviewView
 from ea.services.engagements import EngagementView
 
 #: Shared constraints, so every endpoint bounds a payload the same way — and so
@@ -3560,3 +3595,440 @@ class PortfolioRead(BaseModel):
             unreadable=portfolio.unreadable,
             diverging=portfolio.diverging,
         )
+
+
+# --- Compliance governance (docs/adr/0086, 0087) -------------------------------------------
+# The bounds are the domain's, imported. The outcome of a review, whether a dispensation has
+# expired and which actions are offered are computed by the server: the SPA draws them and
+# decides nothing, exactly as for the engagements.
+
+ReviewTitle = Annotated[str, Field(min_length=1, max_length=MAX_REVIEW_TITLE)]
+ReviewSummaryText = Annotated[str, Field(max_length=MAX_REVIEW_SUMMARY)]
+AssessmentComment = Annotated[str, Field(max_length=MAX_ASSESSMENT_COMMENT)]
+DecisionNote = Annotated[
+    str,
+    Field(max_length=MAX_DECISION_NOTE, description="Why, in a sentence; kept, never logged."),
+]
+Justification = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=MAX_JUSTIFICATION,
+        description="Why the subject cannot meet the criterion yet: required, kept, never logged.",
+    ),
+]
+Conditions = Annotated[
+    str,
+    Field(max_length=MAX_CONDITIONS, description="What the subject must do meanwhile."),
+]
+ChangeTitle = Annotated[str, Field(min_length=1, max_length=MAX_CHANGE_TITLE)]
+ChangeDescription = Annotated[str, Field(max_length=MAX_CHANGE_DESCRIPTION)]
+ChangeAnalysis = Annotated[str, Field(max_length=MAX_CHANGE_ASSESSMENT)]
+GovernanceRevision = Annotated[
+    int,
+    Field(
+        ge=1,
+        le=2**62,
+        description="The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+    ),
+]
+TouchedIds = Annotated[list[UUID], Field(max_length=MAX_CHANGE_ELEMENTS)]
+
+
+class AssessmentWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    criterion_element_id: UUID = Field(
+        description="A principle, a requirement, a constraint or a standard."
+    )
+    level: ComplianceLevel
+    comment: AssessmentComment = ""
+
+    def as_input(self) -> AssessmentInput:
+        return AssessmentInput(self.criterion_element_id, self.level, self.comment)
+
+
+AssessmentLines = Annotated[list[AssessmentWrite], Field(max_length=MAX_REVIEW_CRITERIA)]
+
+
+class ReviewCreate(BaseModel):
+    """A draft review: of an engagement, of an element, or of an element within an engagement."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: ReviewTitle
+    engagement_id: UUID | None = None
+    subject_element_id: UUID | None = None
+    summary: ReviewSummaryText = ""
+    assessments: AssessmentLines = Field(default_factory=list)
+
+
+class ReviewUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: GovernanceRevision
+    title: ReviewTitle | None = None
+    summary: ReviewSummaryText | None = None
+
+
+class AssessmentsReplace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: GovernanceRevision
+    assessments: AssessmentLines
+
+
+class ReviewTransitionRequest(BaseModel):
+    """`submit` and `reopen` need `ea-editor`; `approve` and `reject` need `ea-approver`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: ReviewAction
+    expected_revision: GovernanceRevision
+    note: DecisionNote = ""
+
+
+class DispensationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subject_element_id: UUID = Field(description="The element let off the criterion.")
+    criterion_element_id: UUID = Field(description="The principle, requirement or standard.")
+    justification: Justification
+    conditions: Conditions = ""
+    expires_on: date = Field(
+        description=f"The last day it holds: after today, at most {MAX_DISPENSATION_DAYS} days on."
+    )
+    engagement_id: UUID | None = None
+    review_id: UUID | None = None
+
+
+class DispensationDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: DispensationDecision
+    expected_revision: GovernanceRevision
+    note: DecisionNote = ""
+    expires_on: date | None = Field(
+        default=None, description="With `grant` only: a new last day instead of the one asked."
+    )
+
+
+class ChangeRequestCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: ChangeTitle
+    description: ChangeDescription = ""
+    engagement_id: UUID | None = None
+    element_ids: TouchedIds = Field(default_factory=list)
+
+
+class ChangeAssessmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    classification: ChangeClass
+    assessment: ChangeAnalysis = ""
+    expected_revision: GovernanceRevision
+
+
+class ChangeDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["approve", "reject"]
+    expected_revision: GovernanceRevision
+    note: DecisionNote = ""
+
+
+class ChangeCloseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: GovernanceRevision
+    resulting_engagement_id: UUID | None = Field(
+        default=None, description="The engagement an approved request led to, if any."
+    )
+
+
+class ChangeClassRead(BaseModel):
+    classification: ChangeClass
+    consequence: Consequence
+
+
+class ComplianceCatalogueRead(BaseModel):
+    """The vocabulary of governance, as the domain holds it: the SPA keeps no copy."""
+
+    levels: list[ComplianceLevel]
+    criterion_types: list[ElementType]
+    standard_types: list[ElementType]
+    standard_property: str
+    change_classes: list[ChangeClassRead]
+    max_dispensation_days: int
+
+    @classmethod
+    def read(cls) -> ComplianceCatalogueRead:
+        return cls(
+            levels=list(ComplianceLevel),
+            criterion_types=sorted(CRITERION_TYPES, key=lambda t: t.value),
+            standard_types=sorted(STANDARD_TYPES, key=lambda t: t.value),
+            standard_property=STANDARD_PROPERTY,
+            change_classes=[
+                ChangeClassRead(classification=c, consequence=consequence)
+                for c, consequence in CONSEQUENCES.items()
+            ],
+            max_dispensation_days=MAX_DISPENSATION_DAYS,
+        )
+
+
+class ReviewOfferRead(BaseModel):
+    action: ReviewAction
+    needs_approver: bool = Field(description="Whether the gesture is `ea-approver`'s.")
+
+
+class AssessmentRead(BaseModel):
+    criterion_element_id: UUID | None = Field(description="Null once the criterion is deleted.")
+    criterion_name: str
+    criterion_type: ElementType
+    level: ComplianceLevel
+    comment: str
+
+
+class LevelCountRead(BaseModel):
+    level: ComplianceLevel
+    count: int
+
+
+class ReviewSummaryRead(BaseModel):
+    id: UUID
+    title: str
+    state: ReviewState
+    engagement_id: UUID | None
+    subject_element_id: UUID | None
+    subject_name: str | None
+    updated_at: datetime
+    criteria: int
+
+    @classmethod
+    def of(cls, summary: ReviewSummary) -> ReviewSummaryRead:
+        return cls(**asdict(summary))
+
+
+class ReviewPage(BaseModel):
+    items: list[ReviewSummaryRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ReviewRead(BaseModel):
+    id: UUID
+    title: str
+    summary: str
+    state: ReviewState
+    engagement_id: UUID | None
+    subject_element_id: UUID | None
+    subject_name: str | None
+    revision: int
+    created_by_sub: str
+    submitted_by_sub: str | None
+    decided_by_sub: str | None
+    decided_at: datetime | None
+    decision_note: str
+    created_at: datetime
+    updated_at: datetime
+    assessments: list[AssessmentRead]
+    outcome: ReviewOutcome = Field(description="Computed for today: never stored.")
+    counts: list[LevelCountRead]
+    covered: int = Field(description="Non-conformant lines covered by a dispensation in force.")
+    uncovered: int = Field(description="Non-conformant lines no dispensation covers.")
+    actions: list[ReviewOfferRead]
+
+    @classmethod
+    def of(cls, view: ReviewView) -> ReviewRead:
+        review = view.review
+        return cls(
+            id=review.id,
+            title=review.title,
+            summary=review.summary,
+            state=review.state,
+            engagement_id=review.engagement_id,
+            subject_element_id=review.subject_element_id,
+            subject_name=review.subject_name,
+            revision=review.revision,
+            created_by_sub=review.created_by_sub,
+            submitted_by_sub=review.submitted_by_sub,
+            decided_by_sub=review.decided_by_sub,
+            decided_at=review.decided_at,
+            decision_note=review.decision_note,
+            created_at=review.created_at,
+            updated_at=review.updated_at,
+            assessments=[
+                AssessmentRead(
+                    criterion_element_id=a.criterion_element_id,
+                    criterion_name=a.criterion_name,
+                    criterion_type=a.criterion_type,
+                    level=a.level,
+                    comment=a.comment,
+                )
+                for a in view.record.assessments
+            ],
+            outcome=view.result.outcome,
+            counts=[LevelCountRead(level=lvl, count=n) for lvl, n in view.result.counts],
+            covered=view.result.covered,
+            uncovered=view.result.uncovered,
+            actions=[ReviewOfferRead(action=a, needs_approver=b) for a, b in view.actions],
+        )
+
+
+class DispensationRead(BaseModel):
+    id: UUID
+    subject_element_id: UUID | None = Field(description="Null once the subject is deleted.")
+    subject_name: str
+    criterion_element_id: UUID | None
+    criterion_name: str
+    engagement_id: UUID | None
+    review_id: UUID | None
+    justification: str
+    conditions: str
+    expires_on: date
+    state: DispensationState
+    expired: bool = Field(description="Granted and past its last day: computed for today.")
+    in_force: bool
+    revision: int
+    requested_by_sub: str
+    decided_by_sub: str | None
+    decided_at: datetime | None
+    decision_note: str
+    created_at: datetime
+    decisions: list[DispensationDecision] = Field(
+        description="What an approver may decide now; every decision is `ea-approver`'s."
+    )
+
+    @classmethod
+    def of(cls, view: DispensationView) -> DispensationRead:
+        d = view.dispensation
+        return cls(
+            id=d.id,
+            subject_element_id=d.subject_element_id,
+            subject_name=d.subject_name,
+            criterion_element_id=d.criterion_element_id,
+            criterion_name=d.criterion_name,
+            engagement_id=d.engagement_id,
+            review_id=d.review_id,
+            justification=d.justification,
+            conditions=d.conditions,
+            expires_on=d.expires_on,
+            state=d.state,
+            expired=view.expired,
+            in_force=view.in_force,
+            revision=d.revision,
+            requested_by_sub=d.requested_by_sub,
+            decided_by_sub=d.decided_by_sub,
+            decided_at=d.decided_at,
+            decision_note=d.decision_note,
+            created_at=d.created_at,
+            decisions=list(view.decisions),
+        )
+
+
+class DispensationPage(BaseModel):
+    items: list[DispensationRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ChangeOfferRead(BaseModel):
+    action: ChangeRequestAction
+    needs_approver: bool = Field(description="Whether the gesture is `ea-approver`'s.")
+
+
+class TouchedElementRead(BaseModel):
+    element_id: UUID
+    name: str
+
+
+class ChangeRequestRead(BaseModel):
+    id: UUID
+    title: str
+    description: str
+    state: ChangeRequestState
+    engagement_id: UUID | None
+    classification: ChangeClass | None
+    consequence: Consequence | None = Field(description="What the class advises: never acted on.")
+    assessment: str
+    revision: int
+    requested_by_sub: str
+    decided_by_sub: str | None
+    decided_at: datetime | None
+    decision_note: str
+    resulting_engagement_id: UUID | None
+    created_at: datetime
+    updated_at: datetime
+    elements: list[TouchedElementRead]
+    actions: list[ChangeOfferRead]
+
+    @classmethod
+    def of(cls, view: ChangeRequestView) -> ChangeRequestRead:
+        r = view.request
+        return cls(
+            id=r.id,
+            title=r.title,
+            description=r.description,
+            state=r.state,
+            engagement_id=r.engagement_id,
+            classification=r.classification,
+            consequence=r.consequence,
+            assessment=r.assessment,
+            revision=r.revision,
+            requested_by_sub=r.requested_by_sub,
+            decided_by_sub=r.decided_by_sub,
+            decided_at=r.decided_at,
+            decision_note=r.decision_note,
+            resulting_engagement_id=r.resulting_engagement_id,
+            created_at=r.created_at,
+            updated_at=r.updated_at,
+            elements=[TouchedElementRead(element_id=e.element_id, name=e.name) for e in r.elements],
+            actions=[ChangeOfferRead(action=a, needs_approver=b) for a, b in view.actions],
+        )
+
+
+class ChangeRequestPage(BaseModel):
+    items: list[ChangeRequestRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ContractEngagementRead(BaseModel):
+    engagement_id: UUID
+    name: str
+
+
+class ContractRead(BaseModel):
+    element_id: UUID
+    name: str
+    approval_state: ApprovalState = Field(description="Its signature is its review (ADR 0048).")
+    locked: bool
+    valid_from: str | None
+    valid_until: str | None
+    engagements: list[ContractEngagementRead]
+
+    @classmethod
+    def of(cls, contract: ContractView) -> ContractRead:
+        return cls(
+            element_id=contract.element_id,
+            name=contract.name,
+            approval_state=ApprovalState(contract.approval),
+            locked=contract.locked,
+            valid_from=contract.valid_from,
+            valid_until=contract.valid_until,
+            engagements=[
+                ContractEngagementRead(engagement_id=e.engagement_id, name=e.name)
+                for e in contract.engagements
+            ],
+        )
+
+
+class ContractPage(BaseModel):
+    items: list[ContractRead]
+    total: int
+    limit: int
+    offset: int

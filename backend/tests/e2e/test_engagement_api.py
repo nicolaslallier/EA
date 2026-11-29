@@ -350,3 +350,70 @@ async def test_the_update_needs_the_revision(client: httpx.AsyncClient) -> None:
     assert renamed.status_code == 200
     assert renamed.json()["name"] == "Refonte 2"
     assert renamed.json()["revision"] == board["revision"] + 1
+
+
+async def test_stakeholders_and_principles_are_named_over_http(
+    client: httpx.AsyncClient,
+) -> None:
+    made = await an_active_engagement(client)
+    people = await client.post("/elements", json={"element_type": "stakeholder", "name": "DSI"})
+    rule = await client.post("/elements", json={"element_type": "principle", "name": "Réutiliser"})
+
+    named = await client.put(
+        f"/engagements/{made['id']}/stakeholders",
+        json={"element_ids": [people.json()["id"]], "expected_revision": made["revision"]},
+    )
+    assert named.status_code == 200, named.text
+    ruled = await client.put(
+        f"/engagements/{made['id']}/principles",
+        json={"element_ids": [rule.json()["id"]], "expected_revision": named.json()["revision"]},
+    )
+
+    assert ruled.status_code == 200, ruled.text
+    assert [m["name"] for m in ruled.json()["stakeholders"]] == ["DSI"]
+    assert [m["name"] for m in ruled.json()["principles"]] == ["Réutiliser"]
+
+
+async def test_an_element_is_linked_as_a_deliverable_over_http(
+    client: httpx.AsyncClient,
+) -> None:
+    made = await an_active_engagement(client)
+    vision = await client.post("/elements", json={"element_type": "deliverable", "name": "Vision"})
+
+    linked = await client.post(
+        f"/engagements/{made['id']}/deliverables",
+        json={
+            "kind": "architecture_vision",
+            "element_id": vision.json()["id"],
+            "expected_revision": made["revision"],
+        },
+    )
+
+    assert linked.status_code == 201, linked.text
+    assert [d["element_name"] for d in linked.json()["deliverables"]] == ["Vision"]
+
+
+async def test_completing_g_goes_through_the_approvers_door(secured: httpx.AsyncClient) -> None:
+    made = await an_active_engagement(secured, **as_(EDITOR))
+    started = await secured.post(
+        f"/engagements/{made['id']}/phases/g/transitions",
+        json={"action": "start", "expected_revision": made["revision"]},
+        headers=as_(EDITOR),
+    )
+    assert started.status_code == 200, started.text
+
+    by_editor = await secured.post(
+        f"/engagements/{made['id']}/phases/g/transitions",
+        json={"action": "complete", "expected_revision": started.json()["revision"]},
+        headers=as_(EDITOR),
+    )
+    by_approver = await secured.post(
+        f"/engagements/{made['id']}/phases/g/transitions",
+        json={"action": "complete", "expected_revision": started.json()["revision"]},
+        headers=as_(APPROVER),
+    )
+
+    assert by_editor.status_code == 403
+    # The approver reaches the phase's checkpoint: G waits for its compliance assessment.
+    assert by_approver.status_code == 422, by_approver.text
+    assert by_approver.json()["error"] == "phase_incomplete"

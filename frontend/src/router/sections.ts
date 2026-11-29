@@ -217,6 +217,14 @@ export const SECTIONS: readonly Section[] = [
     view: () => import('../features/engagements/EngagementsSection.vue'),
   },
   {
+    path: '/conformite',
+    name: 'compliance',
+    label: 'Conformité',
+    summary: 'Revues de conformité, dérogations, contrats et demandes de changement.',
+    group: 'governance',
+    view: () => import('../features/compliance/ComplianceSection.vue'),
+  },
+  {
     path: '/view',
     name: 'view',
     label: 'Consultation',

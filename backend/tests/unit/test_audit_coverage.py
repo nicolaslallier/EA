@@ -32,6 +32,8 @@ from ea.domain import ports
 from ea.repositories import (
     architecture_store,
     baseline_store,
+    change_request_store,
+    compliance_store,
     diagram_store,
     document_store,
     engagement_store,
@@ -77,6 +79,14 @@ AUDITED_STORES = {
     baseline_store.PostgresBaselineRepository: (
         ports.BaselineRepository,
         conftest_module.InMemoryBaselines,
+    ),
+    compliance_store.PostgresComplianceRepository: (
+        ports.ComplianceRepository,
+        conftest_module.InMemoryCompliance,
+    ),
+    change_request_store.PostgresChangeRequestRepository: (
+        ports.ChangeRequestRepository,
+        conftest_module.InMemoryChangeRequests,
     ),
     engagement_store.PostgresEngagementRepository: (
         ports.EngagementRepository,

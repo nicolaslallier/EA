@@ -255,6 +255,238 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/change-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Change Requests
+         * @description Most recently changed first.
+         */
+        get: operations["list_change_requests_change_requests_get"];
+        put?: never;
+        /** Submit Change Request */
+        post: operations["submit_change_request_change_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/change-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Change Request */
+        get: operations["read_change_request_change_requests__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/change-requests/{request_id}/assessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assess Change Request
+         * @description Classify it — simplification, incremental, re-architecting — and write the analysis.
+         */
+        post: operations["assess_change_request_change_requests__request_id__assessment_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/change-requests/{request_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Change Request
+         * @description Close a decided request, with the engagement an approved one led to.
+         */
+        post: operations["close_change_request_change_requests__request_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/change-requests/{request_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Change Request
+         * @description `approve` or `reject` an assessed request: `ea-approver`'s, never on one's own.
+         */
+        post: operations["decide_change_request_change_requests__request_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/contracts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Contracts
+         * @description The `contract` elements, their review and validity, and whose contract they are.
+         */
+        get: operations["list_contracts_compliance_contracts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Compliance Catalogue
+         * @description The six levels, the criterion types, the classes of change and what each advises.
+         */
+        get: operations["read_compliance_catalogue_compliance_levels_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Reviews
+         * @description Most recently changed first, with how many criteria each judges.
+         */
+        get: operations["list_reviews_compliance_reviews_get"];
+        put?: never;
+        /**
+         * Create Review
+         * @description A draft review; each criterion must be a principle, a requirement, a constraint or a
+         *     standard (422 `invalid_governance` otherwise).
+         */
+        post: operations["create_review_compliance_reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/reviews/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Review
+         * @description The review, its lines, and its outcome computed for today.
+         */
+        get: operations["read_review_compliance_reviews__review_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Review
+         * @description Only a draft or a rejected review: an approved one is evidence.
+         */
+        delete: operations["delete_review_compliance_reviews__review_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Review
+         * @description Rename or re-summarise a draft. An omitted field is kept.
+         */
+        patch: operations["update_review_compliance_reviews__review_id__patch"];
+        trace?: never;
+    };
+    "/compliance/reviews/{review_id}/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Assessments
+         * @description Replace every line of a draft.
+         */
+        put: operations["replace_assessments_compliance_reviews__review_id__assessments_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/compliance/reviews/{review_id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transition Review
+         * @description `submit` and `reopen` need `ea-editor`; `approve` and `reject` need `ea-approver`, and
+         *     never on a review one submitted oneself (403 `self_decision`).
+         */
+        post: operations["transition_review_compliance_reviews__review_id__transitions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/diagram-templates": {
         parameters: {
             query?: never;
@@ -513,6 +745,68 @@ export interface paths {
          *     unless `discard_annotations` is true.
          */
         post: operations["unfreeze_diagram_diagrams__diagram_id__unfreeze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dispensations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Dispensations
+         * @description The register, soonest expiry first.
+         */
+        get: operations["list_dispensations_dispensations_get"];
+        put?: never;
+        /**
+         * Request Dispensation
+         * @description Ask for a dispensation, with the day it ends: a request, decided by an approver.
+         */
+        post: operations["request_dispensation_dispensations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dispensations/{dispensation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Dispensation */
+        get: operations["read_dispensation_dispensations__dispensation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dispensations/{dispensation_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Dispensation
+         * @description `grant`, `refuse` or `revoke`: `ea-approver`'s. Granting supersedes the dispensation in
+         *     force for the same pair; the expiry is after today and at most 731 days away.
+         */
+        post: operations["decide_dispensation_dispensations__dispensation_id__decision_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2349,12 +2643,51 @@ export interface components {
          * @enum {string}
          */
         Aspect: "active_structure" | "behavior" | "passive_structure" | "motivation" | "composite" | "connector";
+        /** AssessmentRead */
+        AssessmentRead: {
+            /** Comment */
+            comment: string;
+            /**
+             * Criterion Element Id
+             * @description Null once the criterion is deleted.
+             */
+            criterion_element_id: string | null;
+            /** Criterion Name */
+            criterion_name: string;
+            criterion_type: components["schemas"]["ElementType"];
+            level: components["schemas"]["ComplianceLevel"];
+        };
+        /** AssessmentWrite */
+        AssessmentWrite: {
+            /**
+             * Comment
+             * @default
+             */
+            comment?: string;
+            /**
+             * Criterion Element Id
+             * Format: uuid
+             * @description A principle, a requirement, a constraint or a standard.
+             */
+            criterion_element_id: string;
+            level: components["schemas"]["ComplianceLevel"];
+        };
+        /** AssessmentsReplace */
+        AssessmentsReplace: {
+            /** Assessments */
+            assessments: components["schemas"]["AssessmentWrite"][];
+            /**
+             * Expected Revision
+             * @description The `revision` as you read it: a newer one is a 409 `governance_stale`.
+             */
+            expected_revision: number;
+        };
         /**
          * AuditAction
          * @description The closed list of things the trail can say. Never a free string.
          * @enum {string}
          */
-        AuditAction: "element.created" | "element.updated" | "element.deleted" | "element.submitted" | "element.approved" | "element.rejected" | "element.reopened" | "element.locked" | "element.unlocked" | "element.stereotypes_changed" | "profile.created" | "profile.updated" | "profile.deleted" | "template.created" | "template.updated" | "template.deleted" | "relationship.created" | "relationship.updated" | "relationship.deleted" | "diagram.created" | "diagram.updated" | "diagram.deleted" | "diagram.layout_replaced" | "diagram.generated" | "diagram.frozen" | "diagram.unfrozen" | "document.attached" | "document.revised" | "document.discarded" | "package.created" | "package.updated" | "package.deleted" | "package.elements_moved" | "package.published" | "package.reopened" | "package.write_refused_frozen" | "saved_query.created" | "saved_query.updated" | "saved_query.deleted" | "baseline.created" | "baseline.deleted" | "baseline.restored" | "external_reference.linked" | "external_reference.unlinked" | "external_reference.refreshed" | "engagement.created" | "engagement.updated" | "engagement.deleted" | "engagement.activated" | "engagement.closed" | "engagement.reopened" | "engagement.cancelled" | "engagement.phase_started" | "engagement.phase_completed" | "engagement.phase_skipped" | "engagement.members_changed" | "engagement.deliverable_linked" | "engagement.deliverable_unlinked" | "engagement.deliverable_waived";
+        AuditAction: "element.created" | "element.updated" | "element.deleted" | "element.submitted" | "element.approved" | "element.rejected" | "element.reopened" | "element.locked" | "element.unlocked" | "element.stereotypes_changed" | "profile.created" | "profile.updated" | "profile.deleted" | "template.created" | "template.updated" | "template.deleted" | "relationship.created" | "relationship.updated" | "relationship.deleted" | "diagram.created" | "diagram.updated" | "diagram.deleted" | "diagram.layout_replaced" | "diagram.generated" | "diagram.frozen" | "diagram.unfrozen" | "document.attached" | "document.revised" | "document.discarded" | "package.created" | "package.updated" | "package.deleted" | "package.elements_moved" | "package.published" | "package.reopened" | "package.write_refused_frozen" | "saved_query.created" | "saved_query.updated" | "saved_query.deleted" | "baseline.created" | "baseline.deleted" | "baseline.restored" | "external_reference.linked" | "external_reference.unlinked" | "external_reference.refreshed" | "engagement.created" | "engagement.updated" | "engagement.deleted" | "engagement.activated" | "engagement.closed" | "engagement.reopened" | "engagement.cancelled" | "engagement.phase_started" | "engagement.phase_completed" | "engagement.phase_skipped" | "engagement.members_changed" | "engagement.deliverable_linked" | "engagement.deliverable_unlinked" | "engagement.deliverable_waived" | "compliance_review.created" | "compliance_review.updated" | "compliance_review.assessed" | "compliance_review.submitted" | "compliance_review.approved" | "compliance_review.rejected" | "compliance_review.reopened" | "compliance_review.deleted" | "dispensation.requested" | "dispensation.granted" | "dispensation.refused" | "dispensation.revoked" | "dispensation.superseded" | "change_request.submitted" | "change_request.assessed" | "change_request.approved" | "change_request.rejected" | "change_request.closed";
         /**
          * AuditChannel
          * @description Which door the caller came through — said by the adapter, never by the caller.
@@ -2709,11 +3042,228 @@ export interface components {
             /** Unreadable */
             unreadable: string[];
         };
+        /** ChangeAssessmentRequest */
+        ChangeAssessmentRequest: {
+            /**
+             * Assessment
+             * @default
+             */
+            assessment?: string;
+            classification: components["schemas"]["ChangeClass"];
+            /**
+             * Expected Revision
+             * @description The `revision` as you read it: a newer one is a 409 `governance_stale`.
+             */
+            expected_revision: number;
+        };
+        /**
+         * ChangeClass
+         * @enum {string}
+         */
+        ChangeClass: "simplification" | "incremental" | "rearchitecting";
+        /** ChangeClassRead */
+        ChangeClassRead: {
+            classification: components["schemas"]["ChangeClass"];
+            consequence: components["schemas"]["Consequence"];
+        };
+        /** ChangeCloseRequest */
+        ChangeCloseRequest: {
+            /**
+             * Expected Revision
+             * @description The `revision` as you read it: a newer one is a 409 `governance_stale`.
+             */
+            expected_revision: number;
+            /**
+             * Resulting Engagement Id
+             * @description The engagement an approved request led to, if any.
+             */
+            resulting_engagement_id?: string | null;
+        };
+        /** ChangeDecisionRequest */
+        ChangeDecisionRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "approve" | "reject";
+            /**
+             * Expected Revision
+             * @description The `revision` as you read it: a newer one is a 409 `governance_stale`.
+             */
+            expected_revision: number;
+            /**
+             * Note
+             * @description Why, in a sentence; kept, never logged.
+             * @default
+             */
+            note?: string;
+        };
+        /** ChangeOfferRead */
+        ChangeOfferRead: {
+            action: components["schemas"]["ChangeRequestAction"];
+            /**
+             * Needs Approver
+             * @description Whether the gesture is `ea-approver`'s.
+             */
+            needs_approver: boolean;
+        };
+        /**
+         * ChangeRequestAction
+         * @enum {string}
+         */
+        ChangeRequestAction: "assess" | "approve" | "reject" | "close";
+        /** ChangeRequestCreate */
+        ChangeRequestCreate: {
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Element Ids */
+            element_ids?: string[];
+            /** Engagement Id */
+            engagement_id?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** ChangeRequestPage */
+        ChangeRequestPage: {
+            /** Items */
+            items: components["schemas"]["ChangeRequestRead"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** ChangeRequestRead */
+        ChangeRequestRead: {
+            /** Actions */
+            actions: components["schemas"]["ChangeOfferRead"][];
+            /** Assessment */
+            assessment: string;
+            classification: components["schemas"]["ChangeClass"] | null;
+            /** @description What the class advises: never acted on. */
+            consequence: components["schemas"]["Consequence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By Sub */
+            decided_by_sub: string | null;
+            /** Decision Note */
+            decision_note: string;
+            /** Description */
+            description: string;
+            /** Elements */
+            elements: components["schemas"]["TouchedElementRead"][];
+            /** Engagement Id */
+            engagement_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Requested By Sub */
+            requested_by_sub: string;
+            /** Resulting Engagement Id */
+            resulting_engagement_id: string | null;
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["ChangeRequestState"];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ChangeRequestState
+         * @enum {string}
+         */
+        ChangeRequestState: "submitted" | "assessed" | "approved" | "rejected" | "closed";
+        /**
+         * ComplianceCatalogueRead
+         * @description The vocabulary of governance, as the domain holds it: the SPA keeps no copy.
+         */
+        ComplianceCatalogueRead: {
+            /** Change Classes */
+            change_classes: components["schemas"]["ChangeClassRead"][];
+            /** Criterion Types */
+            criterion_types: components["schemas"]["ElementType"][];
+            /** Levels */
+            levels: components["schemas"]["ComplianceLevel"][];
+            /** Max Dispensation Days */
+            max_dispensation_days: number;
+            /** Standard Property */
+            standard_property: string;
+            /** Standard Types */
+            standard_types: components["schemas"]["ElementType"][];
+        };
+        /**
+         * ComplianceLevel
+         * @description The six levels of conformance TOGAF defines for an Architecture Compliance review.
+         * @enum {string}
+         */
+        ComplianceLevel: "irrelevant" | "consistent" | "compliant" | "conformant" | "fully_conformant" | "non_conformant";
         /**
          * ConflictPolicy
          * @enum {string}
          */
         ConflictPolicy: "reuse" | "fail";
+        /**
+         * Consequence
+         * @description What TOGAF's change management advises for each class: advice, never an act.
+         * @enum {string}
+         */
+        Consequence: "change_management" | "partial_cycle" | "new_cycle";
+        /** ContractEngagementRead */
+        ContractEngagementRead: {
+            /**
+             * Engagement Id
+             * Format: uuid
+             */
+            engagement_id: string;
+            /** Name */
+            name: string;
+        };
+        /** ContractPage */
+        ContractPage: {
+            /** Items */
+            items: components["schemas"]["ContractRead"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** ContractRead */
+        ContractRead: {
+            /** @description Its signature is its review (ADR 0048). */
+            approval_state: components["schemas"]["ApprovalState"];
+            /**
+             * Element Id
+             * Format: uuid
+             */
+            element_id: string;
+            /** Engagements */
+            engagements: components["schemas"]["ContractEngagementRead"][];
+            /** Locked */
+            locked: boolean;
+            /** Name */
+            name: string;
+            /** Valid From */
+            valid_from: string | null;
+            /** Valid Until */
+            valid_until: string | null;
+        };
         /** CountsRead */
         CountsRead: {
             /** Created */
@@ -3153,6 +3703,144 @@ export interface components {
          * @enum {string}
          */
         Direction: "out" | "in" | "any";
+        /** DispensationCreate */
+        DispensationCreate: {
+            /**
+             * Conditions
+             * @description What the subject must do meanwhile.
+             * @default
+             */
+            conditions?: string;
+            /**
+             * Criterion Element Id
+             * Format: uuid
+             * @description The principle, requirement or standard.
+             */
+            criterion_element_id: string;
+            /** Engagement Id */
+            engagement_id?: string | null;
+            /**
+             * Expires On
+             * Format: date
+             * @description The last day it holds: after today, at most 731 days on.
+             */
+            expires_on: string;
+            /**
+             * Justification
+             * @description Why the subject cannot meet the criterion yet: required, kept, never logged.
+             */
+            justification: string;
+            /** Review Id */
+            review_id?: string | null;
+            /**
+             * Subject Element Id
+             * Format: uuid
+             * @description The element let off the criterion.
+             */
+            subject_element_id: string;
+        };
+        /**
+         * DispensationDecision
+         * @enum {string}
+         */
+        DispensationDecision: "grant" | "refuse" | "revoke";
+        /** DispensationDecisionRequest */
+        DispensationDecisionRequest: {
+            decision: components["schemas"]["DispensationDecision"];
+            /**
+             * Expected Revision
+             * @description The `revision` as you read it: a newer one is a 409 `governance_stale`.
+             */
+            expected_revision: number;
+            /**
+             * Expires On
+             * @description With `grant` only: a new last day instead of the one asked.
+             */
+            expires_on?: string | null;
+            /**
+             * Note
+             * @description Why, in a sentence; kept, never logged.
+             * @default
+             */
+            note?: string;
+        };
+        /** DispensationPage */
+        DispensationPage: {
+            /** Items */
+            items: components["schemas"]["DispensationRead"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** DispensationRead */
+        DispensationRead: {
+            /** Conditions */
+            conditions: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Criterion Element Id */
+            criterion_element_id: string | null;
+            /** Criterion Name */
+            criterion_name: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By Sub */
+            decided_by_sub: string | null;
+            /** Decision Note */
+            decision_note: string;
+            /**
+             * Decisions
+             * @description What an approver may decide now; every decision is `ea-approver`'s.
+             */
+            decisions: components["schemas"]["DispensationDecision"][];
+            /** Engagement Id */
+            engagement_id: string | null;
+            /**
+             * Expired
+             * @description Granted and past its last day: computed for today.
+             */
+            expired: boolean;
+            /**
+             * Expires On
+             * Format: date
+             */
+            expires_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** In Force */
+            in_force: boolean;
+            /** Justification */
+            justification: string;
+            /** Requested By Sub */
+            requested_by_sub: string;
+            /** Review Id */
+            review_id: string | null;
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["DispensationState"];
+            /**
+             * Subject Element Id
+             * @description Null once the subject is deleted.
+             */
+            subject_element_id: string | null;
+            /** Subject Name */
+            subject_name: string;
+        };
+        /**
+         * DispensationState
+         * @description What is decided. "Expired" is not a state: it is `expires_on` read against a day (E6).
+         * @enum {string}
+         */
+        DispensationState: "requested" | "granted" | "refused" | "revoked" | "superseded";
         /**
          * DocumentRead
          * @description One attached markdown file, content included — the whole document.
@@ -3592,7 +4280,7 @@ export interface components {
          * EntityKind
          * @enum {string}
          */
-        EntityKind: "element" | "relationship" | "package" | "saved_query" | "diagram" | "document" | "baseline" | "external_reference" | "profile" | "template" | "engagement";
+        EntityKind: "element" | "relationship" | "package" | "saved_query" | "diagram" | "document" | "baseline" | "external_reference" | "profile" | "template" | "engagement" | "compliance_review" | "dispensation" | "change_request";
         /** EntityRefRead */
         EntityRefRead: {
             /**
@@ -4124,6 +4812,12 @@ export interface components {
          * @enum {string}
          */
         Layer: "motivation" | "strategy" | "business" | "application" | "technology" | "physical" | "implementation_migration" | "other";
+        /** LevelCountRead */
+        LevelCountRead: {
+            /** Count */
+            count: number;
+            level: components["schemas"]["ComplianceLevel"];
+        };
         /**
          * MatrixCellDetailRead
          * @description One ordered pair: its links, and the relationships ArchiMate would still allow.
@@ -5195,6 +5889,174 @@ export interface components {
              */
             keep_new?: boolean | null;
         };
+        /**
+         * ReviewAction
+         * @enum {string}
+         */
+        ReviewAction: "submit" | "reopen" | "approve" | "reject";
+        /**
+         * ReviewCreate
+         * @description A draft review: of an engagement, of an element, or of an element within an engagement.
+         */
+        ReviewCreate: {
+            /** Assessments */
+            assessments?: components["schemas"]["AssessmentWrite"][];
+            /** Engagement Id */
+            engagement_id?: string | null;
+            /** Subject Element Id */
+            subject_element_id?: string | null;
+            /**
+             * Summary
+             * @default
+             */
+            summary?: string;
+            /** Title */
+            title: string;
+        };
+        /** ReviewOfferRead */
+        ReviewOfferRead: {
+            action: components["schemas"]["ReviewAction"];
+            /**
+             * Needs Approver
+             * @description Whether the gesture is `ea-approver`'s.
+             */
+            needs_approver: boolean;
+        };
+        /**
+         * ReviewOutcome
+         * @description Computed, never stored: it changes on its own the day a dispensation expires.
+         * @enum {string}
+         */
+        ReviewOutcome: "not_assessed" | "conformant" | "conformant_with_dispensations" | "non_conformant";
+        /** ReviewPage */
+        ReviewPage: {
+            /** Items */
+            items: components["schemas"]["ReviewSummaryRead"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** ReviewRead */
+        ReviewRead: {
+            /** Actions */
+            actions: components["schemas"]["ReviewOfferRead"][];
+            /** Assessments */
+            assessments: components["schemas"]["AssessmentRead"][];
+            /** Counts */
+            counts: components["schemas"]["LevelCountRead"][];
+            /**
+             * Covered
+             * @description Non-conformant lines covered by a dispensation in force.
+             */
+            covered: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By Sub */
+            created_by_sub: string;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By Sub */
+            decided_by_sub: string | null;
+            /** Decision Note */
+            decision_note: string;
+            /** Engagement Id */
+            engagement_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description Computed for today: never stored. */
+            outcome: components["schemas"]["ReviewOutcome"];
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["ReviewState"];
+            /** Subject Element Id */
+            subject_element_id: string | null;
+            /** Subject Name */
+            subject_name: string | null;
+            /** Submitted By Sub */
+            submitted_by_sub: string | null;
+            /** Summary */
+            summary: string;
+            /** Title */
+            title: string;
+            /**
+             * Uncovered
+             * @description Non-conformant lines no dispensation covers.
+             */
+            uncovered: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ReviewState
+         * @enum {string}
+         */
+        ReviewState: "draft" | "submitted" | "approved" | "rejected";
+        /** ReviewSummaryRead */
+        ReviewSummaryRead: {
+            /** Criteria */
+            criteria: number;
+            /** Engagement Id */
+            engagement_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            state: components["schemas"]["ReviewState"];
+            /** Subject Element Id */
+            subject_element_id: string | null;
+            /** Subject Name */
+            subject_name: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ReviewTransitionRequest
+         * @description `submit` and `reopen` need `ea-editor`; `approve` and `reject` need `ea-approver`.
+         */
+        ReviewTransitionRequest: {
+            action: components["schemas"]["ReviewAction"];
+            /**
+             * Expected Revision
+             * @description The `revision` as you read it: a newer one is a 409 `governance_stale`.
+             */
+            expected_revision: number;
+            /**
+             * Note
+             * @description Why, in a sentence; kept, never logged.
+             * @default
+             */
+            note?: string;
+        };
+        /** ReviewUpdate */
+        ReviewUpdate: {
+            /**
+             * Expected Revision
+             * @description The `revision` as you read it: a newer one is a 409 `governance_stale`.
+             */
+            expected_revision: number;
+            /** Summary */
+            summary?: string | null;
+            /** Title */
+            title?: string | null;
+        };
         /** RoadmapEdgeRead */
         RoadmapEdgeRead: {
             relationship_type: components["schemas"]["RelationshipType"];
@@ -5270,7 +6132,7 @@ export interface components {
          * RuleCode
          * @enum {string}
          */
-        RuleCode: "orphan" | "duplicate_probable" | "naming" | "missing_property" | "no_description" | "inconsistent_relationship" | "unreadable_property" | "outside_viewpoint";
+        RuleCode: "orphan" | "duplicate_probable" | "naming" | "missing_property" | "no_description" | "inconsistent_relationship" | "unreadable_property" | "outside_viewpoint" | "dispensation_expired";
         /** RuleCountRead */
         RuleCountRead: {
             /** Count */
@@ -5671,6 +6533,16 @@ export interface components {
              * Format: uuid
              */
             root_id: string;
+        };
+        /** TouchedElementRead */
+        TouchedElementRead: {
+            /**
+             * Element Id
+             * Format: uuid
+             */
+            element_id: string;
+            /** Name */
+            name: string;
         };
         /**
          * TraceElementRead
@@ -6463,6 +7335,945 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RestoreRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_change_requests_change_requests_get: {
+        parameters: {
+            query?: {
+                state?: components["schemas"]["ChangeRequestState"] | null;
+                engagement_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_change_request_change_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_change_request_change_requests__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assess_change_request_change_requests__request_id__assessment_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeAssessmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    close_change_request_change_requests__request_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeCloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decide_change_request_change_requests__request_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_contracts_compliance_contracts_get: {
+        parameters: {
+            query?: {
+                engagement_id?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_compliance_catalogue_compliance_levels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceCatalogueRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_reviews_compliance_reviews_get: {
+        parameters: {
+            query?: {
+                engagement_id?: string | null;
+                element_id?: string | null;
+                state?: components["schemas"]["ReviewState"] | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_review_compliance_reviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_review_compliance_reviews__review_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_review_compliance_reviews__review_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_review_compliance_reviews__review_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replace_assessments_compliance_reviews__review_id__assessments_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessmentsReplace"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    transition_review_compliance_reviews__review_id__transitions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewTransitionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewRead"];
                 };
             };
             /** @description Unauthorized */
@@ -7703,6 +9514,259 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    list_dispensations_dispensations_get: {
+        parameters: {
+            query?: {
+                state?: components["schemas"]["DispensationState"] | null;
+                /** @description As the subject or as the criterion. */
+                element_id?: string | null;
+                /** @description Granted and past its last day, read against today. */
+                expired?: boolean | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispensationPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_dispensation_dispensations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DispensationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispensationRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_dispensation_dispensations__dispensation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispensation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispensationRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_dispensation_dispensations__dispensation_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispensation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DispensationDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispensationRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

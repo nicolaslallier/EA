@@ -249,6 +249,16 @@ describe('EngagementsSection', () => {
     expect(within(compliance).queryByRole('button')).toBeNull()
   })
 
+  it('points the register-fed deliverables at the compliance register', async () => {
+    await open(`?engagement=${ID}`)
+
+    const compliance = await screen.findByRole('listitem', { name: 'Évaluation de conformité' })
+    const link = within(compliance).getByRole('link', { name: 'Voir le registre' })
+    expect(link.getAttribute('href')).toBe('/conformite?tab=revues')
+    const vision = screen.getByRole('listitem', { name: 'Vision d’architecture' })
+    expect(within(vision).queryByRole('link')).toBeNull()
+  })
+
   it('offers nothing on the deliverables of a closed engagement', async () => {
     const closed = aBoard({
       status: 'closed',

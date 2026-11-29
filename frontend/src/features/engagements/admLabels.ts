@@ -85,3 +85,12 @@ export const DELIVERABLE_STATE_LABELS: Record<DeliverableState, string> = {
   accepted: 'Accepté',
   waived: 'Dispensé',
 }
+
+/**
+ * Where the register that feeds a deliverable is read (docs/adr/0086, 0087): a
+ * link, not a rule — the state shown beside it is the API's.
+ */
+export const REGISTER_TABS: Partial<Record<DeliverableKind, string>> = {
+  compliance_assessment: 'revues',
+  change_request: 'demandes',
+}

@@ -96,6 +96,12 @@ class ArchitectureService:
                 extra={"action": "separation_disabled"},
             )
 
+    @property
+    def separates_duties(self) -> bool:
+        """`EA_APPROVAL_SEPARATION`, read by every decision of governance too (docs/adr/0086):
+        one setting, never a second one that could disagree."""
+        return self._separate_duties
+
     async def _decorated(self, elements: Sequence[Element]) -> tuple[Element, ...]:
         """The elements with the stereotypes they carry - a label, shown wherever they are read."""
         if self._stereotypes is None or not elements:
