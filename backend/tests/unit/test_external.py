@@ -318,6 +318,9 @@ class TestGithubRepositories:
             "  NicolasLallier/EA  ",
             "https://github.com/nicolaslallier/EA",
             "https://github.com/nicolaslallier/EA/",
+            "nicolaslallier/EA.git",
+            "https://github.com/nicolaslallier/ea.git",
+            "https://github.com/NicolasLallier/EA.git/",
         ],
     )
     def test_every_accepted_spelling_gives_the_same_canonical_reference(self, raw: str) -> None:
@@ -344,6 +347,13 @@ class TestGithubRepositories:
             "http://github.com/nicolaslallier/ea",
             "https://user:pw@github.com/nicolaslallier/ea",
             "https://github.com/nicolaslallier/../ea",
+            "https://github.com/nicolaslallier/ea#12",
+            "https://github.com/nicolaslallier/ea?tab=readme",
+            "https://github.com/nicolaslallier/ea/?tab=readme#top",
+            "https://github.com/nicolaslallier/ea#",
+            "https://github.com/nicolaslallier/ea?",
+            "nicolaslallier/.git",
+            "nicolaslallier/ea.git.git",
         ],
     )
     def test_an_issue_another_site_or_anything_else_is_refused(self, raw: str) -> None:
@@ -354,8 +364,9 @@ class TestGithubRepositories:
         assert scope_of(REPOSITORY, "nicolaslallier/ea") == "nicolaslallier/ea"
 
     def test_an_identifier_read_back_from_storage_is_checked_again(self) -> None:
-        with pytest.raises(InvalidExternalReferenceError):
-            scope_of(REPOSITORY, "nicolaslallier/ea#1")
+        for tampered in ("nicolaslallier/ea#1", "nicolaslallier/ea.git", "NicolasLallier/ea"):
+            with pytest.raises(InvalidExternalReferenceError):
+                scope_of(REPOSITORY, tampered)
 
     def test_it_is_read_only_and_resolved(self) -> None:
         assert REPOSITORY not in WRITABLE_KINDS

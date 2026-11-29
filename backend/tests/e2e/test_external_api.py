@@ -338,6 +338,11 @@ async def test_a_repository_is_cited_once_then_a_second_time_is_a_conflict(
 
     first = await client.post(path, json=body, headers=auth())
     again = await client.post(path, json=body, headers=auth())
+    clone = await client.post(
+        path,
+        json={**body, "reference": "https://github.test/nicolaslallier/ea.git"},
+        headers=auth(),
+    )
 
     assert first.status_code == 201, first.text
     created = first.json()
@@ -348,6 +353,7 @@ async def test_a_repository_is_cited_once_then_a_second_time_is_a_conflict(
         "open",
     )
     assert (again.status_code, again.json()["error"]) == (409, "duplicate")
+    assert (clone.status_code, clone.json()["error"]) == (409, "duplicate")  # the clone address
     targets = await client.get("/external/targets", headers=auth(READER))
     assert targets.json() == [
         {"name": "github", "kind": "github_repository", "active": True, "writable": False}

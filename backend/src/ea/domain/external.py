@@ -92,6 +92,8 @@ _GITHUB_PATH: Final = re.compile(
     rf"/(?P<repo>{GITHUB_REPO_PATTERN})/issues/(?P<number>{_NUMBER})/?"
 )
 _GITHUB_REPO: Final = re.compile(GITHUB_REPO_PATTERN)
+#: The suffix of a clone address: `owner/repo.git` is the repository `owner/repo`.
+_CLONE_SUFFIX: Final = ".git"
 _GITHUB_REPO_PATH: Final = re.compile(rf"/(?P<repo>{GITHUB_REPO_PATTERN})/?")
 #: `owner/` in an allow-list: every repository of that owner, and nothing else (docs/adr/0093).
 _GITHUB_OWNER_ENTRY: Final = re.compile(rf"{GITHUB_OWNER_PATTERN}/")
@@ -187,22 +189,40 @@ def _parse_github(raw: str, web_base: str) -> ParsedReference:
     return ParsedReference(f"{repo}#{number}", f"{web_base.rstrip('/')}/{repo}/issues/{number}")
 
 
+def _is_canonical_repo(repo: str) -> bool:
+    """`owner/repo` as stored: the pattern, no `.`/`..`, and never the `.git` of a clone address."""
+    return (
+        _GITHUB_REPO.fullmatch(repo) is not None
+        and _repo_is_sane(repo)
+        and not repo.endswith(_CLONE_SUFFIX)
+    )
+
+
 def split_github_repo(external_id: str) -> str:
     """A canonical `owner/repo`, checked again on every read, like `split_github_id`."""
-    if _GITHUB_REPO.fullmatch(external_id) is None or not _repo_is_sane(external_id):
+    if not _is_canonical_repo(external_id):
         raise _refused(ExternalKind.GITHUB_REPOSITORY)
     return external_id
 
 
 def _parse_github_repo(raw: str, web_base: str) -> ParsedReference:
+    """`owner/repo` or its address; the clone address's `.git` is dropped (docs/adr/0093).
+
+    An address with a query or a fragment (`#12`, `?tab=readme`) is refused: it points at
+    something *in* the repository, and `_path_on` would otherwise read past it in silence.
+    """
     text = raw.strip()
+    repo: str | None
     if "://" in text:
-        path = _path_on(text, web_base)
+        decorated = "?" in text or "#" in text  # a query or a fragment, even an empty one
+        path = None if decorated else _path_on(text, web_base)
         match = _GITHUB_REPO_PATH.fullmatch(path.lower()) if path is not None else None
         repo = match["repo"] if match else None
     else:
         repo = text.lower()
-    if repo is None or _GITHUB_REPO.fullmatch(repo) is None or not _repo_is_sane(repo):
+    if repo is not None and repo.endswith(_CLONE_SUFFIX):
+        repo = repo.removesuffix(_CLONE_SUFFIX)
+    if repo is None or not _is_canonical_repo(repo):
         raise _refused(ExternalKind.GITHUB_REPOSITORY)
     return ParsedReference(repo, f"{web_base.rstrip('/')}/{repo}")
 

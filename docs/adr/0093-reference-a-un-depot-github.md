@@ -29,8 +29,12 @@ La liste `allow` d'une cible GitHub nomme des dépôts exacts. Pour « tous les 
 **Un genre nommé, `github_repository`.** Identifiant canonique `owner/repo` en minuscules (GitHub ne
 distingue pas la casse, la contrainte d'unicité doit le savoir), adresse construite
 `{web_url}/owner/repo` — `https://github.com/owner/repo` pour la cible de prod. Une adresse collée n'est
-que *lue*, et seulement sur le site configuré ; `owner/repo#12` (un ticket), `…/issues/12`, `…/tree/main`
-et toute adresse d'un autre site sont refusés (`invalid_external_reference`). La portée est le dépôt
+que *lue*, et seulement sur le site configuré ; le `.git` d'une adresse de clonage
+(`https://github.com/owner/repo.git`, `owner/repo.git`) est retiré, si bien que le même dépôt collé
+ainsi est un doublon (`409`), jamais un second identifiant ; un identifiant stocké qui finit par `.git`
+est refusé à la relecture. `owner/repo#12` (un ticket), `…/issues/12`, `…/tree/main`, une adresse qui
+porte une requête ou un fragment (`…/repo?tab=readme`, `…/repo#12`, même vides) et toute adresse d'un
+autre site sont refusés (`invalid_external_reference`). La portée est le dépôt
 lui-même (`scope_of`). **Aucune migration** : `external_references.kind` est un `String(32)` sans
 énumération (`0019`).
 
@@ -83,6 +87,11 @@ et l'appelant peut alors omettre `target` pour chacun des deux genres.
 - `synced_at` change de sens pour un objet disparu : avant, une actualisation refusée le ramenait à
   maintenant, et la ligne semblait fraîche alors que le fournisseur venait de dire qu'il ne la
   connaissait plus.
+- **À surveiller** : une référence disparue reste dans la file des périmées (`synced_at` ne bouge plus,
+  `attempted_at` la renvoie au fond) et le flow `rafraichir-references` la redemande donc à chaque
+  passage, un appel GitHub par référence et par passage, sans fin tant que personne ne la délie. Sans
+  effet sur le quota aux volumes actuels (quelques dizaines de dépôts) ; si cela grossit, un plafond de
+  tentatives ou un délai croissant sur `attempted_at` sera à décider (suite, hors de ce lot).
 - Un dépôt privé que le jeton ne voit pas répond 404 : il ne peut pas être lié, et un dépôt dont le
   jeton perd l'accès devient `unknown`.
 
