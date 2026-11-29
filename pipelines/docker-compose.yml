@@ -98,6 +98,12 @@ services:
       PIPELINES_MAX_SOURCE_CHARS:
       PIPELINES_AUTH_ISSUER:
       PIPELINES_EA_CLIENT_ID:
+      # decouvrir-homelab (docs/adr/0092) : la façade d'inventaire de l'Infra.
+      PIPELINES_INVENTORY_URL:
+      PIPELINES_INVENTORY_TOKEN:
+      PIPELINES_DISCOVERY_DRY_RUN:
+      PIPELINES_DRIFT_GRACE_DAYS:
+      PIPELINES_DRIFT_MAX_RATIO:
       # Là où le volume ci-dessous monte le CA — fixé ici, pas dans .env.
       PIPELINES_CA_CERT: /etc/ssl/certs/infra-ca.pem
     extra_hosts:

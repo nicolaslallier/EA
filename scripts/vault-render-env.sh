@@ -27,9 +27,12 @@ ENV_REQUIRED="EA_POSTGRES_PASSWORD=EA_DB_PASSWORD EA_S3_SECRET_KEY=EA_S3_SECRET_
 # stack applique son défaut. Une valeur objet (JSON) s'écrit sur une ligne.
 ENV_OPTIONAL="EA_QUALITY_REQUIRED=EA_QUALITY_REQUIRED EA_APPROVAL_SEPARATION=EA_APPROVAL_SEPARATION"
 # Le worker et son serveur Prefect (docs/adr/0090) : utiles à toute flow servie.
-# Les secrets propres à une flow (PIPELINES_GITHUB_TOKEN…) iront dans EA_OPTIONAL.
+# Les réglages propres à une flow vont dans EA_OPTIONAL : sans eux, c'est le
+# registre du worker qui refuse une flow servie, en les nommant.
+# decouvrir-homelab (docs/adr/0092) : le jeton de la façade d'inventaire, et de
+# quoi basculer le passage planifié du passage à blanc au vrai sans commit.
 EA_REQUIRED="PIPELINES_EA_CLIENT_SECRET=PIPELINES_EA_CLIENT_SECRET EA_PREFECT_AUTH_STRING=EA_PREFECT_AUTH_STRING"
-EA_OPTIONAL=""
+EA_OPTIONAL="PIPELINES_INVENTORY_TOKEN=PIPELINES_INVENTORY_TOKEN PIPELINES_DISCOVERY_DRY_RUN=PIPELINES_DISCOVERY_DRY_RUN PIPELINES_DRIFT_GRACE_DAYS=PIPELINES_DRIFT_GRACE_DAYS PIPELINES_DRIFT_MAX_RATIO=PIPELINES_DRIFT_MAX_RATIO"
 
 die() { echo "vault-render-env.sh: $*" >&2; exit 1; }
 CA="${VAULT_CA_CERT:-$INFRA_DIR/certs/infra-ca.crt}"

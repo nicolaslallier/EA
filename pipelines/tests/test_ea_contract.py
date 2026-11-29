@@ -147,3 +147,83 @@ def test_relationships_limit_maximum_is_200() -> None:
         if param["name"] == "limit"
     )
     assert limit_param["schema"]["maximum"] == 200
+
+
+# --- decouvrir-homelab (docs/adr/0092) ---------------------------------------------------
+
+
+def test_search_by_property_sends_a_whole_query_the_api_accepts() -> None:
+    operation = _operation("post", "/elements/search")
+    body = _request_body_schema(operation)
+    sent = {
+        "version",
+        "element_types",
+        "layers",
+        "text",
+        "package_id",
+        "include_subpackages",
+        "root_only",
+        "properties",
+        "relations",
+        "order",
+        "limit",
+        "offset",
+    }
+    assert set(body["required"]) == sent, "every field is required: EaClient sends them all"
+    assert body["properties"]["limit"]["maximum"] == 200
+    assert body["properties"]["version"]["const"] == 1
+    assert {"key", "op", "value"} == set(_schema("PropertyTestSchema")["properties"])
+    assert "eq" in _schema("PropertyOp")["enum"]
+    assert "created_at" in _schema("QueryOrder")["enum"]
+    page = _response_schema(operation)
+    assert {"items", "total"} <= set(page["properties"])
+
+
+def test_an_element_is_read_with_its_type_and_properties() -> None:
+    operation = _operation("get", "/elements/{element_id}")
+    read = _response_schema(operation)
+    assert {"id", "element_type", "name", "properties"} <= set(read["properties"])
+    assert read["properties"]["properties"]["additionalProperties"] == {"type": "string"}
+
+
+def test_a_patch_may_carry_the_whole_properties_map() -> None:
+    body = _request_body_schema(_operation("patch", "/elements/{element_id}"))
+    assert "properties" in body["properties"]
+
+
+def test_packages_are_listed_and_created_under_a_parent() -> None:
+    listed = _response_schema(_operation("get", "/packages"))
+    assert {"id", "name", "parent_id"} <= set(listed["properties"])
+    create = _operation("post", "/packages")
+    assert "201" in create["responses"]
+    assert {"name", "parent_id"} <= set(_request_body_schema(create)["properties"])
+
+
+def test_elements_are_filed_by_batches_the_api_accepts() -> None:
+    operation = _operation("post", "/elements/move")
+    assert "204" in operation["responses"]
+    body = _request_body_schema(operation)
+    assert {"element_ids", "package_id"} <= set(body["properties"])
+    assert body["properties"]["element_ids"]["maxItems"] == 100
+
+
+def test_the_metamodel_answers_which_relationships_a_pair_permits() -> None:
+    operation = _operation("get", "/metamodel/relationships")
+    assert {"source", "target"} <= _param_names(operation)
+    items = operation["responses"]["200"]["content"]["application/json"]["schema"]
+    assert items["type"] == "array"
+    assert _ref_name(items["items"]) == "RelationshipType"
+
+
+def test_the_types_of_the_homelab_map_exist() -> None:
+    """`discovery_plan` names these; a renamed one would be refused at the first create."""
+    from pipelines.discovery_plan import COMPOSES, ELEMENT_TYPE, GROUPS, REALIZES, USES
+
+    element_types = set(_schema("ElementType")["enum"])
+    relationship_types = set(_schema("RelationshipType")["enum"])
+    assert set(ELEMENT_TYPE.values()) <= element_types
+    assert set(COMPOSES + GROUPS + REALIZES + USES) <= relationship_types
+
+
+def test_a_link_is_read_with_both_of_its_ends() -> None:
+    assert {"source_id", "target_id"} <= set(_schema("RelationshipRead")["properties"])

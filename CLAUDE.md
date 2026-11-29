@@ -17,7 +17,9 @@ lockfile: Prefect 3 and LiteLLM, self-hosted. Its flows write into the same
 catalogue through the EA API, never through `/mcp`, never through a repository
 (see `docs/adr/0028`): `alimenter-catalogue` reads a source file from MinIO and
 asks an LLM for the ArchiMate elements and relationships it describes;
-`rafraichir-references` refreshes the cache of the external references. **The
+`rafraichir-references` refreshes the cache of the external references;
+`decouvrir-homelab` makes the Technology layer say what the homelab runs, read
+from the Infra's inventory facade (`docs/adr/0092`, below). **The
 worker is declared in the deployed stack, not yet verified there**
 (`docs/adr/0090`, amending `0028`, both still a *Proposition* until the first
 scheduled run leaves its artifact): two services of the `ea` stack, `prefect`
@@ -25,8 +27,9 @@ scheduled run leaves its artifact): two services of the `ea` stack, `prefect`
 no port) and `worker` (`ghcr.io/nicolaslallier/ea-pipelines`, built by
 `images.yml`). `pipelines/registry.py` holds one entry per flow — deployment,
 cron in `America/Toronto`, the settings it requires, the parameters of a
-scheduled run — and `PIPELINES_FLOWS` picks which are served (production:
-`rafraichir-references`, `quotidien`, `0 5 * * *`); an unknown name or a served
+scheduled run, read off the settings at start — and `PIPELINES_FLOWS` picks which are served (production:
+`rafraichir-references`, `quotidien`, `0 5 * * *`; `decouvrir-homelab`,
+`quotidien`, `0 4 * * *`, exists but is not served there yet); an unknown name or a served
 flow missing a setting stops the start, naming the variable. Adding a flow to
 the worker is one entry there. The worker receives its `PIPELINES_*` and its
 Prefect's address and auth string, never a secret of the API
@@ -160,6 +163,9 @@ pipelines/                             # second Python project, own pyproject.to
     auth.py                            # ClientCredentials: the worker's token, as the client ea-pipelines
     catalogue.py                       # the alimenter-catalogue flow and its @task steps
     references.py                      # the rafraichir-references flow
+    inventory.py                       # the Infra's homelab inventory: strict models of version 1, its client — docs/adr/0092
+    discovery_plan.py                  # pure: (inventory, known elements, today) -> creates, updates, links, notices
+    homelab.py                         # the decouvrir-homelab flow and its @task steps
     registry.py                        # flow -> deployment, cron, required settings; serves PIPELINES_FLOWS — docs/adr/0090
     __main__.py                        # `python -m pipelines` — serve(*deployments(Settings()))
   tests/                               # MockTransport / fake S3 doubles, its own socket guard
@@ -454,10 +460,13 @@ rule the SPA and the MCP adapter follow.
 caught by the `element_name_unique_per_type` constraint plus an exact-name
 match on the page it returns (`EaClient._resolve_duplicate_element`); a
 relationship has no equivalent constraint, so `ensure_relationship` searches
-for the exact link before creating it. Completing is not overwriting: a
-`PATCH` only ever fills an empty `description` — never `properties`, because
-`PATCH /elements/{id}` *replaces* that whole map, so writing it here would
-erase whatever a human already recorded there. Every refusal (`EaRefused`,
+for the exact link before creating it. Completing is not overwriting: in
+`alimenter-catalogue` a `PATCH` only ever fills an empty `description` — never
+`properties`, because `PATCH /elements/{id}` *replaces* that whole map, so
+writing it blind would erase whatever a human already recorded there. The one
+writer of `properties`, `EaClient.patch_properties` (`decouvrir-homelab`),
+reads the element, changes only the keys it owns and sends the whole map back
+— nothing at all when nothing changed. Every refusal (`EaRefused`,
 a 4xx) is recorded as a row in the flow's table artifact rather than raised;
 only a file whose extraction failed outright fails the run.
 
@@ -469,6 +478,31 @@ malformed answer is a schema or a prompt to fix, not a transient fault; the
 tasks that write to EA carry `@task(retries=2, retry_delay_seconds=[2, 10])`,
 for the network between the worker and the Mac. Nothing retries a bad
 extraction: an `ExtractionFailed` is never worth repeating verbatim.
+
+## The homelab is discovered through the Infra, and nothing discovered is ever deleted
+
+`decouvrir-homelab` (`docs/adr/0092`) reads `GET /v1/inventory` of the Infra's `homelab-inventory`
+facade (`PIPELINES_INVENTORY_URL`, bearer `PIPELINES_INVENTORY_TOKEN`, models of version 1 that forbid
+any field they do not declare) — **never Portainer**, whose key is an administrator's and stays in the
+Infra. `discovery_plan.plan` is pure and takes the day: **identity is `discovery_key`**
+(`portainer:env:<id>[:stack|service|network|volume:<name>]`, `image:<repository>`), never the name, so
+a person may rename an element; a create that meets a name already given by hand (409 `duplicate`) is
+a row, **never an adoption**. The map is `node` (environment), `grouping` (stack), `system_software`
+(compose service, never a container), `artifact` (image, one per repository whatever the host, filed
+in `Homelab / Découvert`; named volume, anonymous ones skipped), `communication_network` with `cidr` and
+`vrf=docker:<environment>` and no container address; everything else goes in
+`Homelab / Découvert / <environment>`, at creation only. Each link carries an order of preference and
+the flow takes the first `GET /metamodel/relationships` permits — no rule restated. The flow compares
+and writes **only its own keys** (`OWNED`, per kind) and **never deletes**: `EaClient` has no method
+that could (`test_ea_discovery.py` reads its source). Drift is two steps: absent from an `ok`
+environment, `discovery_missing_since`; still absent `PIPELINES_DRIFT_GRACE_DAYS` later, `valid_until`
+(the day it went missing) and `discovery_retired_on`; back, the marks go — `valid_until` only if the
+flow set it, and a `valid_until` a person wrote is never overwritten. An `unreachable` environment, one
+no longer listed, or a scope missing more than `PIPELINES_DRIFT_MAX_RATIO` at once marks nothing and
+says so. `dry_run` is true by default; the scheduled run takes `PIPELINES_DISCOVERY_DRY_RUN` (default
+`true`), so the first production run is read as an artifact before any write. The read-merge-write of
+`properties` loses a person's edit made between the read and the write: accepted, a merge `PATCH` in
+the API would close it.
 
 ## Third-party systems are named, never addressed
 

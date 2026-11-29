@@ -66,9 +66,11 @@ env_get() { env_parse "$1" | jq -r --arg n "$2" '[.[] | select(.name == $n)] | l
 # ne nommait plus nulle part, et le rester d'un déploiement à l'autre
 # (docs/adr/0038). On les nomme donc à chaque `up`, avec la valeur remplacée en
 # regard. Seules les `:-` y figurent : une `:?` n'a pas de défaut à contredire,
-# et ce sont les secrets.
+# et ce sont les secrets. Une `:-` vide non plus : ce n'est pas un défaut, c'est
+# un réglage facultatif — un secret parfois (EA_EXTERNAL_TOKENS,
+# PIPELINES_INVENTORY_TOKEN), que ce journal du Deploy imprimerait en clair.
 overrides() { # <env-json> <fichier-compose>
-  grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*:-[^}]*\}' "$2" \
+  grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*:-[^}]+\}' "$2" \
     | sed -E 's/^\$\{([^:]+):-(.*)\}$/\1 \2/' | sort -u \
     | while read -r n d; do
         v="$(jq -r --arg n "$n" \
@@ -96,10 +98,12 @@ selftest() {
   printf '%s\n' '    EA_EMBEDDINGS_BASE_URL: ${EA_EMBEDDINGS_BASE_URL:-http://192.168.2.10:11434/v1}' \
     '    EA_S3_BUCKET: ${EA_S3_BUCKET:-ea-catalogue}' \
     '    EA_S3_ENDPOINT: ${EA_S3_ENDPOINT:-minio:9000}' \
-    '    EA_S3_ACCESS_KEY: ${EA_S3_ACCESS_KEY:?obligatoire}' >"$tmp/stack.yml"
+    '    EA_S3_ACCESS_KEY: ${EA_S3_ACCESS_KEY:?obligatoire}' \
+    '    PIPELINES_INVENTORY_TOKEN: ${PIPELINES_INVENTORY_TOKEN:-}' >"$tmp/stack.yml"
   got="$(overrides '[{"name":"EA_EMBEDDINGS_BASE_URL","value":"http://192.168.2.35:1234/v1"},
                      {"name":"EA_S3_BUCKET","value":"ea-catalogue"},
-                     {"name":"EA_S3_ACCESS_KEY","value":"ea-api"}]' "$tmp/stack.yml")"
+                     {"name":"EA_S3_ACCESS_KEY","value":"ea-api"},
+                     {"name":"PIPELINES_INVENTORY_TOKEN","value":"jeton-secret"}]' "$tmp/stack.yml")"
   rm -rf "$tmp"
   want='  EA_EMBEDDINGS_BASE_URL=http://192.168.2.35:1234/v1 (la stack a http://192.168.2.10:11434/v1)'
   [ "$got" = "$want" ] || die "selftest : overrides\n  obtenu : $got\n  attendu : $want"

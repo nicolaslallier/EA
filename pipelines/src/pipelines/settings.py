@@ -86,6 +86,22 @@ class Settings(BaseSettings):
     ea_client_id: str = "ea-pipelines"
     ea_client_secret: SecretStr
 
+    #: The Infra's homelab inventory (`decouvrir-homelab`, docs/adr/0092): a read-only,
+    #: sanitised view of Portainer, behind a bearer token that reads nothing else. The
+    #: Portainer key itself never reaches this worker.
+    inventory_url: str = "https://inventaire.infra.famillelallier.net"
+    inventory_token: SecretStr | None = None
+
+    #: What the scheduled `decouvrir-homelab` run does: `true` plans and writes nothing but
+    #: its artifact, `false` writes. A manual run says so itself (`dry_run`, true by default).
+    discovery_dry_run: bool = True
+    #: Drift in two steps: an object absent from a reachable environment is marked missing,
+    #: and retired (`valid_until`) only once it has stayed missing this many days.
+    drift_grace_days: int = Field(default=2, ge=1)
+    #: Above this share of an environment's known objects missing at once, nothing is
+    #: marked: a stopped Docker looks like everything vanished, and it is not.
+    drift_max_ratio: float = Field(default=0.3, gt=0, le=1)
+
     @field_validator("flows", mode="before")
     @classmethod
     def _split_flows(cls, value: object) -> object:
