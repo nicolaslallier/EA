@@ -10,15 +10,19 @@ import pytest
 
 from ea.domain.adm import DeliverableKind, Engagement, EngagementAction, Phase, PhaseAction
 from ea.domain.archimate import ElementType
+from ea.domain.compliance import AssessmentInput, ComplianceLevel, DispensationDecision
 from ea.domain.errors import (
     DeliverableLinkFailedError,
     EngagementNotFoundError,
     EngagementStaleError,
     FileStorageUnavailableError,
+    InvalidAnalysisError,
     InvalidEngagementError,
     InvalidTransitionError,
     NotAuthorisedError,
     ReportTooLargeError,
+    ReviewNotFoundError,
+    ScopeTooLargeError,
     UnsupportedReportSubjectError,
 )
 from ea.domain.ports import ElementFilter
@@ -41,7 +45,13 @@ from ea.services.packages import PackageService
 from ea.services.reports import ReportService
 from ea.services.requirements import RequirementService
 from ea.services.timeline import TimelineService
-from tests.conftest import FIXED_NOW, InMemoryObjectStore, InMemoryRepository, a_reader
+from tests.conftest import (
+    FIXED_NOW,
+    InMemoryObjectStore,
+    InMemoryRepository,
+    a_reader,
+    an_approver,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -278,10 +288,154 @@ class TestTheGovernanceRead:
     ) -> None:
         engagement = await an_active_engagement(package_service, engagement_service, service)
         await compliance_service.create_review(title="Revue", engagement_id=engagement.id)
-        ticks = iter([0.0, 1.0, 2.0, 100.0])
-        monkeypatch.setattr(engagement_reports, "_monotonic", lambda: next(ticks, 100.0))
+        # The clock stands still until the governance is read: only a check made inside
+        # `_governance_of` can see the deadline passed.
+        reading = {"governance": False}
+        listed = compliance_service.list_reviews
+
+        async def list_reviews(**kwargs: object) -> object:
+            reading["governance"] = True
+            return await listed(**kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(compliance_service, "list_reviews", list_reviews)
+        monkeypatch.setattr(
+            engagement_reports,
+            "_monotonic",
+            lambda: 100.0 if reading["governance"] else 0.0,
+        )
         with pytest.raises(ReportTooLargeError, match="seconds"):
             await engagement_reports.build(on(engagement, ASSESSMENT))
+        assert reading["governance"]
+
+    async def test_a_review_deleted_while_the_report_is_built_is_left_out(
+        self,
+        engagement_reports: ReportService,
+        package_service: PackageService,
+        engagement_service: EngagementService,
+        compliance_service: ComplianceService,
+        service: ArchitectureService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        engagement = await an_active_engagement(package_service, engagement_service, service)
+        gone = await compliance_service.create_review(title="Partie", engagement_id=engagement.id)
+        await compliance_service.create_review(title="Restée", engagement_id=engagement.id)
+        read = compliance_service.get_review
+
+        async def get_review(review_id: UUID) -> object:
+            if review_id == gone.review.id:
+                raise ReviewNotFoundError("deleted meanwhile")
+            return await read(review_id)
+
+        monkeypatch.setattr(compliance_service, "get_review", get_review)
+
+        html = (await engagement_reports.build(on(engagement, ASSESSMENT))).content.decode()
+
+        assert "Restée" in html
+        assert "Partie" not in html
+
+    @pytest.mark.parametrize("refusal", [ScopeTooLargeError, InvalidAnalysisError])
+    async def test_a_quality_check_the_analyses_refuse_is_a_report_too_large(
+        self,
+        engagement_reports: ReportService,
+        package_service: PackageService,
+        engagement_service: EngagementService,
+        service: ArchitectureService,
+        monkeypatch: pytest.MonkeyPatch,
+        refusal: type[Exception],
+    ) -> None:
+        engagement = await an_active_engagement(package_service, engagement_service, service)
+
+        async def refused(*_: object, **__: object) -> object:
+            raise refusal("over 5000 elements")
+
+        monkeypatch.setattr(AnalysisService, "check", refused)
+        with pytest.raises(ReportTooLargeError, match=r"quality findings.*over 5000 elements"):
+            await engagement_reports.build(on(engagement, ASSESSMENT))
+
+
+class TestTheDispensationsOfTheReviews:
+    """The register prints every dispensation a printed review counts (docs/adr/0089)."""
+
+    async def test_a_dispensation_naming_only_a_review_of_the_engagement_is_listed(
+        self,
+        engagement_reports: ReportService,
+        package_service: PackageService,
+        engagement_service: EngagementService,
+        compliance_service: ComplianceService,
+        service: ArchitectureService,
+    ) -> None:
+        engagement = await an_active_engagement(package_service, engagement_service, service)
+        subject = await an_element_in(service, package_service, engagement, "Sujet")
+        criterion = await a_principle(service, "Chiffrer au repos")
+        review = await compliance_service.create_review(
+            title="Revue du socle",
+            engagement_id=engagement.id,
+            assessments=[AssessmentInput(criterion, ComplianceLevel.NON_CONFORMANT)],
+        )
+        asked = await compliance_service.request_dispensation(
+            subject_element_id=subject,
+            criterion_element_id=criterion,
+            justification="Migration",
+            expires_on=date(2026, 12, 31),
+            review_id=review.review.id,
+        )
+        assert asked.dispensation.engagement_id is None
+        with acting_as(an_approver()):
+            await compliance_service.decide_dispensation(
+                asked.dispensation.id, DispensationDecision.GRANT, expected_revision=1
+            )
+
+        html = (await engagement_reports.build(on(engagement, ASSESSMENT))).content.decode()
+
+        assert "Chiffrer au repos" in html
+        assert "Aucune dérogation." not in html
+
+    async def test_the_dispensations_of_a_reviewed_element_are_listed_and_no_other(
+        self,
+        engagement_reports: ReportService,
+        package_service: PackageService,
+        engagement_service: EngagementService,
+        compliance_service: ComplianceService,
+        service: ArchitectureService,
+    ) -> None:
+        engagement = await an_active_engagement(package_service, engagement_service, service)
+        reviewed = await an_element_in(service, package_service, engagement, "Revu")
+        elsewhere = await service.create_element(
+            element_type=ElementType.APPLICATION_COMPONENT, name="Ailleurs"
+        )
+        await compliance_service.create_review(
+            title="Revue du composant", engagement_id=engagement.id, subject_element_id=reviewed
+        )
+        for subject, criterion in (
+            (reviewed, await a_principle(service, "Journaliser")),
+            (elsewhere.id, await a_principle(service, "Sauvegarder")),
+        ):
+            await compliance_service.request_dispensation(
+                subject_element_id=subject,
+                criterion_element_id=criterion,
+                justification="Migration",
+                expires_on=date(2026, 12, 31),
+            )
+
+        html = (await engagement_reports.build(on(engagement, ASSESSMENT))).content.decode()
+
+        assert "Journaliser" in html
+        assert "Sauvegarder" not in html
+
+
+async def an_element_in(
+    service: ArchitectureService,
+    packages: PackageService,
+    engagement: Engagement,
+    name: str,
+) -> UUID:
+    made = await service.create_element(element_type=ElementType.APPLICATION_COMPONENT, name=name)
+    await packages.move_elements([made.id], engagement.scope_package_id)
+    return made.id
+
+
+async def a_principle(service: ArchitectureService, name: str) -> UUID:
+    return (await service.create_element(element_type=ElementType.PRINCIPLE, name=name)).id
 
 
 async def an_evidence(service: ArchitectureService, name: str = "Vision 2027") -> UUID:

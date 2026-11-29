@@ -25,6 +25,7 @@ from ea.domain.change_requests import ChangeClass, ChangeRequestAction, ChangeRe
 from ea.domain.compliance import (
     AssessmentInput,
     ComplianceLevel,
+    DispensationCover,
     DispensationDecision,
     DispensationState,
     ReviewAction,
@@ -530,27 +531,54 @@ async def test_a_superseded_dispensation_records_what_it_was(
     assert event.before["decided_at"] is not None
 
 
-async def test_the_register_keeps_the_dispensations_of_one_engagement(
+async def test_the_register_keeps_the_dispensations_an_engagement_s_reviews_cover(
     compliance: ComplianceService,
     engagements: EngagementService,
     packages: PackageService,
     graph_service: ArchitectureService,
 ) -> None:
     crm, principle = await the_pair(graph_service)
+    erp = (await graph_service.create_element(element_type=E.APPLICATION_COMPONENT, name="ERP")).id
+    other = (await graph_service.create_element(element_type=E.NODE, name="Serveur")).id
     scope = await packages.create(name="Périmètre")
-    await packages.move_elements([crm], scope.package.id)
-    engagement = await engagements.create(name="Refonte", scope_package_id=scope.package.id)
-    await compliance.request_dispensation(
+    await packages.move_elements([crm, erp], scope.package.id)
+    engagement = (
+        await engagements.create(name="Refonte", scope_package_id=scope.package.id)
+    ).state.engagement
+    review = await compliance.create_review(
+        title="Revue",
+        engagement_id=engagement.id,
+        assessments=[AssessmentInput(principle, ComplianceLevel.NON_CONFORMANT)],
+    )
+    in_engagement = await compliance.request_dispensation(
         subject_element_id=crm,
         criterion_element_id=principle,
         justification="Dans l'engagement",
         expires_on=TODAY + timedelta(days=30),
-        engagement_id=engagement.state.engagement.id,
+        engagement_id=engagement.id,
     )
-    await a_request(compliance, crm, principle)  # outside any engagement
+    naming_the_review = await compliance.request_dispensation(
+        subject_element_id=erp,
+        criterion_element_id=principle,
+        justification="Par la revue",
+        expires_on=TODAY + timedelta(days=30),
+        review_id=review.review.id,
+    )
+    of_a_reviewed_subject = await a_request(compliance, other, principle)
+    await a_request(compliance, crm, principle)  # outside any engagement, and not reviewed
 
-    mine, total = await compliance.list_dispensations(engagement_id=engagement.state.engagement.id)
+    covered, total = await compliance.list_dispensations(
+        cover=DispensationCover(
+            engagement.id,
+            review_ids=frozenset({review.review.id}),
+            subject_ids=frozenset({other}),
+        )
+    )
     _, everyone = await compliance.list_dispensations()
 
-    assert (total, everyone) == (1, 2)
-    assert mine[0].dispensation.engagement_id == engagement.state.engagement.id
+    assert (total, everyone) == (3, 4)
+    assert {d.dispensation.id for d in covered} == {
+        in_engagement.dispensation.id,
+        naming_the_review.dispensation.id,
+        of_a_reviewed_subject,
+    }

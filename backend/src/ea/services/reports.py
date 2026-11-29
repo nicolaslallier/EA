@@ -31,18 +31,20 @@ from uuid import UUID, uuid4
 
 from ea.domain.adm import DeliverableKind
 from ea.domain.archimate import ElementType
-from ea.domain.compliance import MAX_GOVERNANCE_PAGE
+from ea.domain.compliance import MAX_GOVERNANCE_PAGE, DispensationCover
 from ea.domain.errors import (
     DeliverableLinkFailedError,
     DocumentNotFoundError,
     DomainError,
     ElementNotFoundError,
     FileStorageUnavailableError,
+    InvalidAnalysisError,
     InvalidEngagementError,
     PackageNotFoundError,
     ReportBusyError,
     ReportFormatUnavailableError,
     ReportTooLargeError,
+    ReviewNotFoundError,
     ScopeTooLargeError,
     UnsupportedReportSubjectError,
 )
@@ -609,12 +611,24 @@ class ReportService:
         whole(total, "compliance reviews")
         reviews = []
         for summary in summaries:
-            view = await compliance.get_review(summary.id)
-            reviews.append(ScopedReview(view.review, view.result))
-        self._within_time(started)
-        dispensations, total = await compliance.list_dispensations(
-            engagement_id=engagement.id, limit=page
+            # A review deleted while the report was being built is left out, like a plateau.
+            with contextlib.suppress(ReviewNotFoundError):
+                view = await compliance.get_review(summary.id)
+                reviews.append(ScopedReview(view.review, view.result))
+            self._within_time(started)
+        # Every dispensation the printed outcomes count, not only those asked in the engagement:
+        # one naming a review carries no engagement, and an element review counts all of its
+        # subject's (`DispensationCover`).
+        cover = DispensationCover(
+            engagement.id,
+            review_ids=frozenset(r.review.id for r in reviews),
+            subject_ids=frozenset(
+                r.review.subject_element_id
+                for r in reviews
+                if r.review.subject_element_id is not None
+            ),
         )
+        dispensations, total = await compliance.list_dispensations(cover=cover, limit=page)
         whole(total, "dispensations")
         contracts, total = await compliance.list_contracts(engagement_id=engagement.id, limit=page)
         whole(total, "contracts")
@@ -622,7 +636,14 @@ class ReportService:
             engagement_id=engagement.id, limit=page
         )
         whole(total, "change requests")
-        quality = await analysis.check(package_id=engagement.scope_package_id, limit=1)
+        try:
+            quality = await analysis.check(package_id=engagement.scope_package_id, limit=1)
+        except (ScopeTooLargeError, InvalidAnalysisError) as refused:
+            msg = (
+                "this template prints the quality findings of the engagement's package, and the "
+                f"analyses refused to check it ({refused}); choose a template without them"
+            )
+            raise ReportTooLargeError(msg) from None
         self._within_time(started)
         return replace(
             scope,

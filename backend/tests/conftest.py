@@ -74,6 +74,7 @@ from ea.domain.compliance import (
     ContractEngagement,
     ContractView,
     Dispensation,
+    DispensationCover,
     DispensationFact,
     DispensationState,
     DispensationWrite,
@@ -2363,7 +2364,7 @@ class InMemoryCompliance:
         today: date,
         limit: int,
         offset: int,
-        engagement_id: UUID | None = None,
+        cover: DispensationCover | None = None,
     ) -> tuple[tuple[Dispensation, ...], int]:
         def past(d: Dispensation) -> bool:
             return d.state is DispensationState.GRANTED and d.expired(today)
@@ -2378,7 +2379,7 @@ class InMemoryCompliance:
                     or element_id in (d.subject_element_id, d.criterion_element_id)
                 )
                 and (expired is None or past(d) is expired)
-                and (engagement_id is None or d.engagement_id == engagement_id)
+                and (cover is None or cover.covers(d))
             ),
             key=lambda d: (d.expires_on, d.id),
         )

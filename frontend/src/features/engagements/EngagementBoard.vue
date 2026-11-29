@@ -127,11 +127,12 @@ function generate(kind: DeliverableKind, elementId: string): void {
   emit('document', kind, elementId, settle)
 }
 
-/** A document is offered where a template writes this kind, on an engagement still open. */
-const documented = (kind: DeliverableKind) =>
-  canWrite.value &&
-  props.producers?.[kind] !== undefined &&
-  (props.board.status === 'draft' || props.board.status === 'active')
+/**
+ * A document is offered where a template writes this kind and the API still offers
+ * a gesture on it — the same test as « Lier ou dispenser », never a restated status.
+ */
+const documented = (row: { kind: DeliverableKind; actions: readonly string[] }) =>
+  canWrite.value && props.producers?.[row.kind] !== undefined && row.actions.length > 0
 
 const deliverablesOf = (kind: DeliverableKind) =>
   props.board.deliverables.filter((deliverable) => deliverable.kind === kind)
@@ -208,7 +209,7 @@ const deliverablesOf = (kind: DeliverableKind) =>
             <span v-if="deliverable.element_name">{{ deliverable.element_name }}</span>
             <span v-else>dispensé : {{ deliverable.waived_reason }}</span>
             <button
-              v-if="deliverable.element_id && documented(row.kind)"
+              v-if="deliverable.element_id && documented(row)"
               type="button"
               :disabled="busy"
               @click="generate(row.kind, deliverable.element_id)"

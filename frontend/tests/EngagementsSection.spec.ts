@@ -422,10 +422,14 @@ describe('EngagementsSection', () => {
     expect(screen.queryByRole('button', { name: 'Générer le document' })).toBeNull()
   })
 
-  it('offers no document on a closed engagement', async () => {
+  it('offers no document where the API offers nothing on the deliverable', async () => {
+    // An active engagement, but no link offered on the vision: the API's word wins.
+    const kinds: EngagementRead['kinds'] = [
+      { kind: 'architecture_vision', state: 'expected', actions: [] },
+    ]
     await open(`?engagement=${ID}`, [
       LIST,
-      { path: `/engagements/${ID}`, body: { ...LINKED, status: 'closed' } },
+      { path: `/engagements/${ID}`, body: { ...LINKED, kinds } },
       PACKAGES,
       TEMPLATES,
     ])

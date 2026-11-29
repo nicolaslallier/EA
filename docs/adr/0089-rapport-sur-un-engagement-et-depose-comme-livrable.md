@@ -44,17 +44,27 @@ registre des dérogations ne se filtrait que par élément.
    (`admLabels.ts`, `complianceLabels.ts`, `quality/labels.ts`), recopiés comme tables de
    traduction et non comme règles.
 3. **La gouvernance se lit par les services du lot 4, jamais par un dépôt** : `ComplianceService`
-   (`list_reviews` puis `get_review` pour le résultat de chaque revue, calculé au jour du rapport ;
-   `list_dispensations` ; `list_contracts`), `ChangeRequestService.list_requests`, et
+   (`list_reviews` puis `get_review` pour le résultat de chaque revue, calculé au jour du rapport,
+   une revue supprimée pendant la construction étant omise ; `list_dispensations` ;
+   `list_contracts`), `ChangeRequestService.list_requests`, et
    `AnalysisService.check` sur le paquet de l'engagement pour les constats qualité comptés par
-   règle (avec la mention « écourtée » quand la recherche des doublons l'a été). Chaque registre
+   règle (avec la mention « écourtée » quand la recherche des doublons l'a été ; si les analyses
+   refusent ce contrôle, `ScopeTooLargeError` ou `InvalidAnalysisError`, le rapport est
+   `report_too_large` et le dit, comme pour la couverture). Chaque registre
    est lu **entier**, jusqu'à `MAX_GOVERNANCE_PAGE` (200) : au-delà, `report_too_large`, jamais
    une coupe — une évaluation de conformité qui omet des revues se lit comme propre. Chaque
-   lecture passe par `_within_time`. Un gabarit qui lit la gouvernance sur un déploiement qui ne
+   lecture passe par `_within_time`, la lecture de chaque revue comprise. Un gabarit qui lit la gouvernance sur un déploiement qui ne
    la sert pas est refusé (`422 unsupported_subject`) avant toute lecture.
-4. **`list_dispensations` gagne un filtre `engagement_id`** (service, port, dépôt SQL, double en
-   mémoire) : les dérogations demandées dans l'engagement. Pas d'exposition HTTP ni MCP nouvelle —
-   le rapport en est le seul appelant.
+4. **Le chapitre « Dérogations » liste toutes celles que les revues imprimées comptent**, pas
+   seulement celles demandées dans l'engagement. Le résultat d'une revue (`granted_for_review`)
+   compte aussi une dérogation qui nomme la revue par `review_id` — elle ne porte alors aucun
+   `engagement_id` — et, pour une revue d'élément, toutes les dérogations de cet élément. Filtrer
+   sur `engagement_id` seul faisait lire « conforme avec dérogations » puis « Aucune dérogation »
+   dans le même document. `list_dispensations` prend donc un `DispensationCover` (domaine :
+   l'engagement, les revues imprimées, les sujets de ses revues d'élément ; un `OR` des trois en
+   SQL, `covers()` pour le double en mémoire), quel que soit l'état de la dérogation — le tableau
+   dit lequel. Même plafond (`MAX_GOVERNANCE_PAGE`), même refus. Pas d'exposition HTTP ni MCP
+   nouvelle : le rapport en est le seul appelant.
 5. **Déposer comme livrable : le fichier d'abord, le lien ensuite** (décision 8 du plan, recalée
    sur ADR 0084). `POST /reports` et `generate_report` prennent un `deliverable` facultatif
    (`element_id`, `expected_revision`) ; le genre de livrable est celui du gabarit
@@ -86,7 +96,8 @@ registre des dérogations ne se filtrait que par élément.
    on le télécharge ou on le dépose comme simple fichier ; la pièce reste le registre.
 7. **Le SPA** : un bouton « Rapport… » sur le tableau d'un engagement ouvre le dialogue de
    rapport sur le sujet `engagement` (téléchargement pour tous, dépôt pour un éditeur) ; un
-   livrable lié dont un gabarit écrit le genre offre « Générer le document », qui dépose ce
+   livrable lié dont un gabarit écrit le genre, et sur lequel l'API offre encore un geste
+   (`actions` non vide, comme pour « Lier ou dispenser »), offre « Générer le document », qui dépose ce
    gabarit (PDF si le serveur le sert) avec la révision lue, puis relit le tableau. Le SPA ne
    décide rien : quel gabarit écrit quel genre est le `deliverable_kind` que `/report-templates`
    annonce.
@@ -119,6 +130,10 @@ registre des dérogations ne se filtrait que par élément.
   prend une aussi, l'une après l'autre : un appelant qui a déjà deux analyses en vol reçoit
   `429 analysis_busy`.
 - Un fichier déposé dont le lien a échoué reste dans le seau : c'est voulu, et le message le dit.
+- **Cas accepté** : si l'élément est délié de l'engagement entre le jugement (`ready_to_link`,
+  qui l'a trouvé déjà lié) et la fin du dépôt, le fichier est déposé sans lien et sans erreur. Le
+  fichier nomme l'élément dans sa description ; relier l'élément, ou redéposer, répare. Rejuger
+  après le dépôt ajouterait une lecture pour une course qu'un éditeur provoque lui-même.
 - `_attach_reports` est appelé après `_attach_engagements` et `_attach_governance`, puisqu'un
   rapport sur un engagement les lit.
 
