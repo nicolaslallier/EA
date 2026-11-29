@@ -367,6 +367,16 @@ class TestTheRegister:
         assert old.dispensation.state is DispensationState.SUPERSEDED
         actions = [e.action for e in audit_log.events]
         assert actions.count(AuditAction.DISPENSATION_SUPERSEDED) == 1
+        gone = next(e for e in audit_log.events if e.action is AuditAction.DISPENSATION_SUPERSEDED)
+        # Review M5: what it was, who had granted it and when, beside what replaced it.
+        assert gone.before is not None
+        assert gone.before["state"] == DispensationState.GRANTED.value
+        assert gone.before["decided_by_sub"] == an_approver().subject
+        assert gone.before["decided_at"] == FIXED_NOW.isoformat()
+        assert gone.after == {
+            "state": DispensationState.SUPERSEDED.value,
+            "by": str(second.dispensation.id),
+        }
 
     async def test_the_requester_cannot_decide_it(
         self, compliance_service: ComplianceService, service: ArchitectureService
@@ -680,4 +690,47 @@ class TestTheScopeOfARequest:
                 justification=JUSTIFICATION,
                 expires_on=TODAY + timedelta(days=10),
                 engagement_id=uuid4(),
+            )
+
+
+class TestAnEngagementThatGoes:
+    """Regression (review B1): deleting an engagement nulls the reference of its reviews; the
+    one judging that engagement alone keeps its name, and can no longer scope a request."""
+
+    async def test_its_review_survives_under_its_name(
+        self,
+        compliance_service: ComplianceService,
+        engagement_service: EngagementService,
+        package_service: PackageService,
+        service: ArchitectureService,
+    ) -> None:
+        scope = (await package_service.create(name="Facturation")).package.id
+        made = await engagement_service.create(name="Refonte", scope_package_id=scope)
+        engagement = made.state.engagement
+        _, criterion = await the_pair(service)
+        review = await compliance_service.create_review(
+            title="Revue",
+            engagement_id=engagement.id,
+            assessments=[AssessmentInput(criterion, ComplianceLevel.CONFORMANT)],
+        )
+        assert review.review.engagement_name == "Refonte"
+        listed, _ = await compliance_service.list_reviews()
+        assert listed[0].engagement_name == "Refonte"
+        await engagement_service.transition(
+            engagement.id, EngagementAction.CANCEL, expected_revision=engagement.revision
+        )
+
+        await engagement_service.delete(engagement.id)
+
+        kept = await compliance_service.get_review(review.review.id)
+        assert kept.review.engagement_id is None
+        assert kept.review.engagement_name == "Refonte"
+        subject = await service.create_element(element_type=E.NODE, name="Serveur")
+        with pytest.raises(InvalidGovernanceError, match="no longer"):
+            await compliance_service.request_dispensation(
+                subject_element_id=subject.id,
+                criterion_element_id=criterion,
+                justification=JUSTIFICATION,
+                expires_on=TODAY + timedelta(days=10),
+                review_id=review.review.id,
             )

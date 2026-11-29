@@ -18,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ea.db.postgres import create_session_factory
-from ea.domain.adm import DeliverableState
+from ea.domain.adm import DeliverableState, EngagementAction, EngagementStatus
 from ea.domain.archimate import ElementType as E
 from ea.domain.audit import AuditAction, AuditFilter, EntityKind
 from ea.domain.change_requests import ChangeClass, ChangeRequestAction, ChangeRequestState
@@ -29,6 +29,7 @@ from ea.domain.compliance import (
     DispensationState,
     ReviewAction,
     ReviewOutcome,
+    ReviewState,
 )
 from ea.domain.errors import (
     ElementNotFoundError,
@@ -436,3 +437,94 @@ async def test_an_engagement_review_is_excused_only_by_a_dispensation_naming_it(
     assert (await compliance.get_review(review.review.id)).result.outcome is (
         ReviewOutcome.CONFORMANT_WITH_DISPENSATIONS
     )
+
+
+async def test_deleting_an_engagement_keeps_its_review_under_its_name(
+    compliance: ComplianceService,
+    engagements: EngagementService,
+    packages: PackageService,
+    graph_service: ArchitectureService,
+) -> None:
+    """Regression (review B1): the `SET NULL` used to leave a review of an engagement alone with
+    no subject at all, which `ck_compliance_reviews_has_subject` refused — a 500 on delete."""
+    scope = (await packages.create(name="Facturation")).package.id
+    engagement = (await engagements.create(name="Refonte", scope_package_id=scope)).state
+    principle = await graph_service.create_element(element_type=E.PRINCIPLE, name="Principe")
+    made = await compliance.create_review(
+        title="Revue",
+        engagement_id=engagement.engagement.id,
+        assessments=[AssessmentInput(principle.id, ComplianceLevel.CONFORMANT)],
+    )
+    submitted = await compliance.move_review(
+        made.review.id, ReviewAction.SUBMIT, expected_revision=1
+    )
+    with acting_as(an_approver()):
+        await compliance.decide_review(
+            made.review.id, ReviewAction.APPROVE, expected_revision=submitted.review.revision
+        )
+    cancelled = await engagements.transition(
+        engagement.engagement.id,
+        EngagementAction.CANCEL,
+        expected_revision=engagement.engagement.revision,
+    )
+    assert cancelled.state.engagement.status is EngagementStatus.CANCELLED
+
+    await engagements.delete(engagement.engagement.id)
+
+    kept = await compliance.get_review(made.review.id)
+    assert kept.review.engagement_id is None
+    assert kept.review.engagement_name == "Refonte"
+    assert kept.review.state is ReviewState.APPROVED
+    inside = await graph_service.create_element(
+        element_type=E.APPLICATION_COMPONENT, name="Facturier"
+    )
+    with pytest.raises(InvalidGovernanceError, match="no longer"):
+        await compliance.request_dispensation(
+            subject_element_id=inside.id,
+            criterion_element_id=principle.id,
+            justification="j",
+            expires_on=TODAY + timedelta(days=10),
+            review_id=made.review.id,
+        )
+
+
+async def test_granting_never_supersedes_across_a_deleted_criterion(
+    compliance: ComplianceService, graph_service: ArchitectureService
+) -> None:
+    """Regression (review M1): a criterion gone is `NULL`, and `= NULL` became `IS NULL`."""
+    crm, principle = await the_pair(graph_service)
+    other = await graph_service.create_element(element_type=E.REQUIREMENT, name="SSO")
+    kept = await a_request(compliance, crm, principle)
+    orphan = await a_request(compliance, crm, other.id)
+    with acting_as(an_approver()):
+        await compliance.decide_dispensation(kept, DispensationDecision.GRANT, expected_revision=1)
+    await graph_service.delete_element(other.id)
+
+    with acting_as(an_approver()), pytest.raises(InvalidGovernanceError, match="no longer"):
+        await compliance.decide_dispensation(
+            orphan, DispensationDecision.GRANT, expected_revision=1
+        )
+    assert (await compliance.get_dispensation(kept)).in_force
+
+
+async def test_a_superseded_dispensation_records_what_it_was(
+    compliance: ComplianceService,
+    graph_service: ArchitectureService,
+    trail: PostgresAuditRepository,
+) -> None:
+    """Review M5: the event of a superseded dispensation carries its state before."""
+    crm, principle = await the_pair(graph_service)
+    first = await a_request(compliance, crm, principle)
+    second = await a_request(compliance, crm, principle, days=90)
+    with acting_as(an_approver()):
+        await compliance.decide_dispensation(first, DispensationDecision.GRANT, expected_revision=1)
+        await compliance.decide_dispensation(
+            second, DispensationDecision.GRANT, expected_revision=1
+        )
+
+    page = await trail.page(AuditFilter(entity_id=first))
+    event = next(e for e in page.events if e.action is AuditAction.DISPENSATION_SUPERSEDED)
+    assert event.before is not None
+    assert event.before["state"] == DispensationState.GRANTED.value
+    assert event.before["decided_by_sub"] == an_approver().subject
+    assert event.before["decided_at"] is not None

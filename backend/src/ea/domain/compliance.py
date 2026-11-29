@@ -203,6 +203,9 @@ class ComplianceReview:
     subject_element_id: UUID | None = None
     #: The subject's name as it was when the review was opened: kept if the element goes.
     subject_name: str | None = None
+    #: The engagement's name, copied by the store when the review is written: kept if the
+    #: engagement is deleted, so a review of an engagement alone still names what it judged.
+    engagement_name: str | None = None
     revision: int = 1
     submitted_by_sub: str | None = None
     decided_by_sub: str | None = None
@@ -294,6 +297,7 @@ class ReviewSummary:
     subject_name: str | None
     updated_at: datetime
     criteria: int
+    engagement_name: str | None = None
 
 
 def check_review_revision(review: ComplianceReview, expected: int) -> None:
@@ -501,11 +505,11 @@ class Dispensation:
 @dataclass(frozen=True, slots=True)
 class DispensationWrite:
     """A decision as the repository wrote it: the row it locked, the row it stored, and the
-    dispensations in force for the same pair that granting this one superseded."""
+    dispensations in force for the same pair that granting this one superseded, as they were."""
 
     before: Dispensation
     after: Dispensation
-    superseded: tuple[UUID, ...] = ()
+    superseded: tuple[Dispensation, ...] = ()
 
 
 def check_dispensation_revision(dispensation: Dispensation, expected: int) -> None:
@@ -550,6 +554,12 @@ def plan_dispensation_decision(
     if decision not in allowed_dispensation_decisions(dispensation):
         msg = f"a {dispensation.state.value} dispensation cannot be {_DECIDED[decision].value}"
         raise InvalidTransitionError(msg)
+    if decision is DispensationDecision.GRANT and (
+        dispensation.subject_element_id is None or dispensation.criterion_element_id is None
+    ):
+        # A pair with a side gone is no pair: granting it would supersede what it does not name.
+        msg = "the subject or the criterion of this dispensation no longer exists: refuse it"
+        raise InvalidGovernanceError(msg)
     if decision is not DispensationDecision.REVOKE:
         guard_separation(dispensation.requested_by_sub, caller, separate_duties=separate_duties)
     expiry = dispensation.expires_on
@@ -613,6 +623,13 @@ def check_dispensation_scope(
     """
     if review is not None:
         judged = review.review
+        if judged.subject_element_id is None and (
+            judged.subject_name is not None or judged.engagement_id is None
+        ):
+            # Its element or its engagement deleted: what it judged no longer exists, and a
+            # review with neither left would scope nothing (review B1).
+            msg = "the review cited judges a subject that no longer exists"
+            raise InvalidGovernanceError(msg)
         if (
             judged.subject_element_id is not None
             and judged.subject_element_id != subject_element_id

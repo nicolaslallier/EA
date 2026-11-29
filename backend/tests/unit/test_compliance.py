@@ -528,6 +528,31 @@ class TestADispensation:
             check_dispensation_revision(a_dispensation(), 3)
         check_dispensation_revision(a_dispensation(), 1)
 
+    def test_a_dispensation_whose_subject_or_criterion_is_gone_is_not_granted(self) -> None:
+        """Review M1: a `NULL` pair would supersede what it does not name."""
+        for gone in (
+            a_dispensation(criterion_element_id=None),
+            a_dispensation(subject_element_id=None),
+        ):
+            with pytest.raises(InvalidGovernanceError, match="no longer"):
+                plan_dispensation_decision(
+                    gone,
+                    DispensationDecision.GRANT,
+                    caller=an_approver(),
+                    now=FIXED_NOW,
+                    today=TODAY,
+                    separate_duties=True,
+                )
+        refused = plan_dispensation_decision(
+            a_dispensation(criterion_element_id=None),
+            DispensationDecision.REFUSE,
+            caller=an_approver(),
+            now=FIXED_NOW,
+            today=TODAY,
+            separate_duties=True,
+        )
+        assert refused.state is DispensationState.REFUSED
+
     def test_a_fact_is_in_force_until_its_last_day(self) -> None:
         assert a_fact(expires_on=TODAY).in_force(TODAY)
         assert not a_fact(expires_on=TODAY - timedelta(days=1)).in_force(TODAY)
@@ -590,7 +615,7 @@ class TestTheScopeOfARequest:
 
     def test_an_engagement_review_needs_its_subject_in_scope(self) -> None:
         engagement = uuid4()
-        review = a_review(subject_element_id=None, engagement_id=engagement)
+        review = a_review(subject_element_id=None, subject_name=None, engagement_id=engagement)
         with pytest.raises(InvalidGovernanceError, match="scope"):
             check_dispensation_scope(
                 subject_element_id=uuid4(),
@@ -598,6 +623,30 @@ class TestTheScopeOfARequest:
                 engagement_id=None,
                 review=ReviewRecord(review, (a_line(),)),
                 subject_in_engagement=False,
+            )
+
+    def test_a_review_whose_engagement_is_gone_cannot_be_cited(self) -> None:
+        """Review B1: its engagement deleted, the review judges nothing left to scope a request."""
+        orphan = a_review(subject_element_id=None, subject_name=None, engagement_name="Refonte")
+        with pytest.raises(InvalidGovernanceError, match="no longer"):
+            check_dispensation_scope(
+                subject_element_id=SUBJECT,
+                criterion_element_id=CRITERION,
+                engagement_id=None,
+                review=ReviewRecord(orphan, (a_line(),)),
+                subject_in_engagement=None,
+            )
+
+    def test_a_review_whose_element_is_gone_cannot_be_cited(self) -> None:
+        """Its subject deleted, it must not pass for a review of its engagement alone."""
+        gone = a_review(subject_element_id=None, engagement_id=uuid4())
+        with pytest.raises(InvalidGovernanceError, match="no longer"):
+            check_dispensation_scope(
+                subject_element_id=SUBJECT,
+                criterion_element_id=CRITERION,
+                engagement_id=None,
+                review=ReviewRecord(gone, (a_line(),)),
+                subject_in_engagement=True,
             )
 
     def test_what_agrees_passes(self) -> None:

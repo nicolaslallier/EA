@@ -20,9 +20,17 @@ from sqlalchemy.schema import CreateIndex, CreateTable
 
 from ea.db.base import Base
 from ea.db.models.governance import ChangeRequestRecord, ComplianceReviewRecord, DispensationRecord
+from ea.domain.archimate import ElementType
 from ea.domain.change_requests import ChangeClass, ChangeRequest, ChangeRequestState
-from ea.domain.compliance import ComplianceReview, Dispensation, DispensationState, ReviewState
-from ea.domain.errors import DomainError, GovernanceStaleError
+from ea.domain.compliance import (
+    Assessment,
+    ComplianceLevel,
+    ComplianceReview,
+    Dispensation,
+    DispensationState,
+    ReviewState,
+)
+from ea.domain.errors import DomainError, GovernanceStaleError, ReviewNotFoundError
 from ea.repositories import change_request_store, compliance_store
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
@@ -171,3 +179,56 @@ def test_a_change_request_row_reads_back_the_request_written() -> None:
     change_request_store._store(row, request)
     assert row.classification is None
     assert change_request_store._request(row, ()) == request
+
+
+class LinesSession:
+    """Just enough of a session to hold a review's lines: what is added is what is read."""
+
+    def __init__(self) -> None:
+        self.rows: list[Any] = []
+        self.cleared = 0
+
+    async def execute(self, statement: object) -> None:
+        self.cleared += 1
+        self.rows = []
+
+    async def flush(self) -> None:
+        return None
+
+    def add_all(self, rows: Any) -> None:
+        self.rows.extend(rows)
+
+    async def scalars(self, statement: object) -> list[Any]:
+        return sorted(self.rows, key=lambda row: row.position)
+
+    async def get(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_a_reviews_lines_are_replaced_and_read_back_in_order() -> None:
+    review = ComplianceReview.create(
+        title="Revue", created_by_sub="editor-1", now=NOW, engagement_id=uuid4()
+    )
+    lines = (
+        Assessment(uuid4(), "SSO", ElementType.REQUIREMENT, ComplianceLevel.COMPLIANT, "ok"),
+        Assessment(None, "Parti", ElementType.PRINCIPLE, ComplianceLevel.NON_CONFORMANT),
+    )
+    row = ComplianceReviewRecord(id=review.id, created_by_sub="editor-1", created_at=NOW)
+    compliance_store._store_review(row, replace(review, engagement_name="Refonte"))
+    row.engagement_name = "Refonte"
+    session = LinesSession()
+
+    await compliance_store._write_lines(session, review.id, lines)  # type: ignore[arg-type]
+    record = await compliance_store._record(session, row)  # type: ignore[arg-type]
+
+    assert session.cleared == 1
+    assert [row.position for row in session.rows] == [0, 1]
+    assert record.assessments == lines
+    assert record.review.engagement_name == "Refonte"
+
+
+@pytest.mark.asyncio
+async def test_locking_an_absent_review_is_its_404() -> None:
+    with pytest.raises(ReviewNotFoundError):
+        await compliance_store._locked_review(LinesSession(), uuid4())  # type: ignore[arg-type]

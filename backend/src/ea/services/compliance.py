@@ -154,6 +154,17 @@ def _dispensation_trace(dispensation: Dispensation) -> dict[str, Any]:
     }
 
 
+def _superseded_trace(dispensation: Dispensation) -> dict[str, Any]:
+    """What a superseded dispensation was, and who had decided it when (review M5)."""
+    return {
+        "state": dispensation.state.value,
+        "expires_on": dispensation.expires_on.isoformat(),
+        "revision": dispensation.revision,
+        "decided_by_sub": dispensation.decided_by_sub,
+        "decided_at": dispensation.decided_at.isoformat() if dispensation.decided_at else None,
+    }
+
+
 _REVIEW_EVENTS = {
     ReviewAction.SUBMIT: AuditAction.COMPLIANCE_REVIEW_SUBMITTED,
     ReviewAction.REOPEN: AuditAction.COMPLIANCE_REVIEW_REOPENED,
@@ -556,7 +567,8 @@ class ComplianceService:
             superseded = tuple(
                 self._trail.event(
                     AuditAction.DISPENSATION_SUPERSEDED,
-                    entity_id=other,
+                    entity_id=other.id,
+                    before=_superseded_trace(other),
                     after={"state": DispensationState.SUPERSEDED.value, "by": str(write.after.id)},
                 )
                 for other in write.superseded

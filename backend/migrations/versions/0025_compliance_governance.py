@@ -67,6 +67,7 @@ def upgrade() -> None:
         sa.Column("engagement_id", sa.Uuid(), nullable=True),
         sa.Column("subject_element_id", sa.Uuid(), nullable=True),
         sa.Column("subject_name", sa.Text(), nullable=True),
+        sa.Column("engagement_name", sa.Text(), nullable=True),
         sa.Column("state", sa.Text(), nullable=False),
         sa.Column("revision", sa.Integer(), server_default="1", nullable=False),
         sa.Column("created_by_sub", sa.Text(), nullable=False),
@@ -82,8 +83,12 @@ def upgrade() -> None:
         sa.CheckConstraint("revision >= 1", name=op.f("ck_compliance_reviews_revision_positive")),
         sa.CheckConstraint(
             "engagement_id is not null or subject_element_id is not null "
-            "or subject_name is not null",
+            "or subject_name is not null or engagement_name is not null",
             name=op.f("ck_compliance_reviews_has_subject"),
+        ),
+        sa.CheckConstraint(
+            "engagement_id is null or engagement_name is not null",
+            name=op.f("ck_compliance_reviews_engagement_named"),
         ),
         _fk("engagement_id", "adm_engagements", "compliance_reviews", "SET NULL"),
         _fk("subject_element_id", "elements", "compliance_reviews", "SET NULL"),

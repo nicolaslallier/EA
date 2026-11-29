@@ -127,6 +127,7 @@ def _review(row: ComplianceReviewRecord) -> ComplianceReview:
         engagement_id=row.engagement_id,
         subject_element_id=row.subject_element_id,
         subject_name=row.subject_name,
+        engagement_name=row.engagement_name,
         revision=row.revision,
         submitted_by_sub=row.submitted_by_sub,
         decided_by_sub=row.decided_by_sub,
@@ -279,6 +280,7 @@ class PostgresComplianceRepository:
                         engagement_id=row.engagement_id,
                         subject_element_id=row.subject_element_id,
                         subject_name=row.subject_name,
+                        engagement_name=row.engagement_name,
                         updated_at=row.updated_at,
                         criteria=int(count or 0),
                     )
@@ -301,6 +303,15 @@ class PostgresComplianceRepository:
                 id=review.id, created_at=review.created_at, created_by_sub=review.created_by_sub
             )
             _store_review(row, review)
+            if review.engagement_id is not None:
+                # Copied in the transaction that references it: once the engagement is deleted,
+                # the `SET NULL` leaves the review named rather than without a subject (B1).
+                row.engagement_name = await session.scalar(
+                    select(EngagementRecord.name).where(EngagementRecord.id == review.engagement_id)
+                )
+                if row.engagement_name is None:
+                    msg = "the engagement does not exist"
+                    raise EngagementNotFoundError(msg)
             session.add(row)
             await _flushed(session)
             await _write_lines(session, review.id, record.assessments)
@@ -443,25 +454,34 @@ class PostgresComplianceRepository:
                 raise DispensationNotFoundError(msg)
             before = _dispensation(row)
             after = decide(before)
-            superseded: tuple[UUID, ...] = ()
-            if after.state is DispensationState.GRANTED and after.subject_element_id is not None:
-                # The one in force for the pair goes first: the index allows one at a time.
-                superseded = tuple(
-                    await session.scalars(
+            superseded: tuple[Dispensation, ...] = ()
+            if (
+                after.state is DispensationState.GRANTED
+                and after.subject_element_id is not None
+                and after.criterion_element_id is not None
+            ):
+                # The one in force for the pair goes first: the index allows one at a time. Both
+                # sides are named — a `NULL` here would read `IS NULL` and match other pairs (M1).
+                others = await session.scalars(
+                    select(DispensationRecord)
+                    .where(
+                        _GRANTED,
+                        DispensationRecord.id != dispensation_id,
+                        DispensationRecord.subject_element_id == after.subject_element_id,
+                        DispensationRecord.criterion_element_id == after.criterion_element_id,
+                    )
+                    .with_for_update()
+                )
+                superseded = tuple(_dispensation(other) for other in others)
+                if superseded:
+                    await session.execute(
                         update(DispensationRecord)
-                        .where(
-                            _GRANTED,
-                            DispensationRecord.id != dispensation_id,
-                            DispensationRecord.subject_element_id == after.subject_element_id,
-                            DispensationRecord.criterion_element_id == after.criterion_element_id,
-                        )
+                        .where(DispensationRecord.id.in_([d.id for d in superseded]))
                         .values(
                             state=DispensationState.SUPERSEDED.value,
                             revision=DispensationRecord.revision + 1,
                         )
-                        .returning(DispensationRecord.id)
                     )
-                )
             row.state = after.state.value
             row.expires_on = after.expires_on
             row.revision = after.revision

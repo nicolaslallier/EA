@@ -48,8 +48,12 @@ class ComplianceReviewRecord(Base):
         CheckConstraint("revision >= 1", name="revision_positive"),
         CheckConstraint(
             "engagement_id is not null or subject_element_id is not null "
-            "or subject_name is not null",
+            "or subject_name is not null or engagement_name is not null",
             name="has_subject",
+        ),
+        # The name is copied with the reference, so deleting the engagement leaves it named.
+        CheckConstraint(
+            "engagement_id is null or engagement_name is not null", name="engagement_named"
         ),
     )
 
@@ -63,6 +67,7 @@ class ComplianceReviewRecord(Base):
         Uuid, ForeignKey("elements.id", ondelete="SET NULL"), nullable=True, index=True
     )
     subject_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    engagement_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     state: Mapped[str] = mapped_column(Text, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     created_by_sub: Mapped[str] = mapped_column(Text, nullable=False)

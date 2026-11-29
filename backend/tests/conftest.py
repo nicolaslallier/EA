@@ -2114,6 +2114,8 @@ class InMemoryEngagements:
         self._graph = graph
         self._packages = packages
         self.states: dict[UUID, EngagementState] = {}
+        #: What hangs from an engagement by a `SET NULL` key, told when one is deleted.
+        self.on_delete: list[Callable[[UUID], None]] = []
 
     def _joined(self, state: EngagementState) -> EngagementState:
         def deliverable(found: Deliverable) -> Deliverable:
@@ -2215,6 +2217,8 @@ class InMemoryEngagements:
         if before is None:
             return False
         decide(before)
+        for detach in self.on_delete:
+            detach(engagement_id)
         del self.states[engagement_id]
         self.audit_log.append(events_for(audit, before))
         return True
@@ -2233,6 +2237,23 @@ class InMemoryCompliance:
         self._engagements = engagements
         self.reviews: dict[UUID, ReviewRecord] = {}
         self.dispensations: dict[UUID, Dispensation] = {}
+        engagements.on_delete.append(self._engagement_deleted)
+
+    def _engagement_deleted(self, engagement_id: UUID) -> None:
+        """The two `SET NULL` keys, and the `CHECK` the reviews' must still satisfy."""
+        for key, record in list(self.reviews.items()):
+            if record.review.engagement_id == engagement_id:
+                review = replace(record.review, engagement_id=None)
+                if (
+                    review.subject_element_id is None
+                    and review.subject_name is None
+                    and review.engagement_name is None
+                ):
+                    raise RuntimeError("violates ck_compliance_reviews_has_subject")
+                self.reviews[key] = ReviewRecord(review, record.assessments)
+        for key, dispensation in list(self.dispensations.items()):
+            if dispensation.engagement_id == engagement_id:
+                self.dispensations[key] = replace(dispensation, engagement_id=None)
 
     def _check_review(self, record: ReviewRecord) -> None:
         review = record.review
@@ -2276,6 +2297,7 @@ class InMemoryCompliance:
                     subject_name=r.review.subject_name,
                     updated_at=r.review.updated_at,
                     criteria=len(r.assessments),
+                    engagement_name=r.review.engagement_name,
                 )
                 for r in chosen[offset : offset + limit]
             ),
@@ -2289,6 +2311,9 @@ class InMemoryCompliance:
         self, record: ReviewRecord, *, audit: AuditOf[ReviewRecord]
     ) -> ReviewRecord:
         self._check_review(record)
+        if record.review.engagement_id is not None:
+            name = self._engagements.states[record.review.engagement_id].engagement.name
+            record = ReviewRecord(replace(record.review, engagement_name=name), record.assessments)
         self.reviews[record.review.id] = record
         self.audit_log.append(events_for(audit, record))
         return record
@@ -2384,8 +2409,12 @@ class InMemoryCompliance:
         if before is None:
             raise DispensationNotFoundError(f"no dispensation with id {dispensation_id}")
         after = decide(before)
-        superseded: list[UUID] = []
-        if after.state is DispensationState.GRANTED:
+        superseded: list[Dispensation] = []
+        if (
+            after.state is DispensationState.GRANTED
+            and after.subject_element_id is not None
+            and after.criterion_element_id is not None
+        ):
             for other in list(self.dispensations.values()):
                 if (
                     other.id != after.id
@@ -2396,7 +2425,7 @@ class InMemoryCompliance:
                     self.dispensations[other.id] = replace(
                         other, state=DispensationState.SUPERSEDED, revision=other.revision + 1
                     )
-                    superseded.append(other.id)
+                    superseded.append(other)
         self.dispensations[dispensation_id] = after
         self.audit_log.append(
             events_for(audit, DispensationWrite(before, after, tuple(superseded)))
