@@ -41,6 +41,7 @@ from ea.api.schemas import (
     RestoreRequest,
     SavedQueryCreate,
     SubnetCreate,
+    TogafRepositoryCreate,
 )
 from ea.core.config import Settings
 from ea.domain.archimate import ElementType, ViewpointId
@@ -70,6 +71,7 @@ from ea.services.requirements import RequirementService
 from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService
 from ea.services.timeline import TimelineService
+from ea.services.togaf import TogafService
 from tests.conftest import (
     FakeExternalSystem,
     InMemoryAuditLog,
@@ -105,6 +107,7 @@ def server(
     template_service: TemplateService,
     requirements: RequirementService,
     report_service: ReportService,
+    togaf_service: TogafService,
 ) -> MCPServer[Any]:
     """The adapter over the in-memory stores — no database, no transport."""
     return build_mcp_server(
@@ -125,6 +128,7 @@ def server(
         lambda: template_service,
         lambda: requirements,
         lambda: report_service,
+        lambda: togaf_service,
     )
 
 
@@ -152,6 +156,7 @@ def server_without_an_index(
     template_service: TemplateService,
     requirements: RequirementService,
     report_service: ReportService,
+    togaf_service: TogafService,
 ) -> MCPServer[Any]:
     """The same adapter on a deployment with `EA_EMBEDDINGS_ENABLED` off."""
     return build_mcp_server(
@@ -172,6 +177,7 @@ def server_without_an_index(
         lambda: template_service,
         lambda: requirements,
         lambda: report_service,
+        lambda: togaf_service,
     )
 
 
@@ -470,9 +476,10 @@ class TestTheToolset:
         names = {tool.name for tool in await server.list_tools()}
 
         # seventy-six, plus the three of the package versions (docs/adr/0074), plus the
-        # viewpoints (docs/adr/0081)
-        assert len(names) == 80
+        # viewpoints (docs/adr/0081), plus the TOGAF repository (docs/adr/0082)
+        assert len(names) == 81
         assert names == {
+            "create_togaf_repository",
             "list_viewpoints",
             "list_package_versions",
             "publish_package",
@@ -2299,6 +2306,7 @@ class TestTheSameBoundsAsTheHttpAdapter:
             ("open_external_issue", "body", ExternalIssueOpen, "body"),
             ("instantiate_diagram_template", "name", InstantiateRequest, "name"),
             ("instantiate_diagram_template", "bindings", InstantiateRequest, "bindings"),
+            ("create_togaf_repository", "root_name", TogafRepositoryCreate, "root_name"),
         ],
     )
     async def test_a_body_field_and_its_tool_argument_agree(
@@ -3203,3 +3211,38 @@ class TestViewpoints:
             == values(served["properties"]["viewpoint"], served.get("$defs", {}))
             == {v.value for v in ViewpointId}
         )
+
+
+@pytest.mark.asyncio
+class TestTheTogafRepository:
+    """The TOGAF repository laid out by an agent (docs/adr/0082)."""
+
+    async def test_it_lays_out_the_repository_once(self, server: MCPServer[Any]) -> None:
+        first = await call(server, "create_togaf_repository")
+        again = await call(server, "create_togaf_repository")
+
+        assert len(first["packages"]) == 12
+        assert all(p["created"] for p in first["packages"])
+        assert first["profile"]["stereotypes_added"] == ["Principe TOGAF", "Partie prenante TOGAF"]
+        assert again["root_id"] == first["root_id"]
+        assert not any(p["created"] for p in again["packages"])
+        listed = await call(server, "list_profiles")
+        assert [p["name"] for p in listed["result"]] == ["TOGAF"]
+
+    async def test_the_togaf_tool_says_it_writes_and_deletes_nothing(
+        self, server: MCPServer[Any]
+    ) -> None:
+        tool = next(t for t in await server.list_tools() if t.name == "create_togaf_repository")
+
+        assert tool.annotations is not None
+        assert tool.annotations.read_only_hint is False
+        assert tool.annotations.destructive_hint is False
+        assert tool.annotations.idempotent_hint is True
+        assert tool.input_schema["properties"]["root_name"]["default"] == "Architecture Repository"
+
+    async def test_a_reader_calling_it_gets_a_tool_error(self, server: MCPServer[Any]) -> None:
+        with acting_as(a_reader()), pytest.raises(ToolError, match="ea-editor"):
+            await call(server, "create_togaf_repository")
+
+    async def test_the_instructions_name_the_togaf_tool(self) -> None:
+        assert "create_togaf_repository" in INSTRUCTIONS

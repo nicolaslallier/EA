@@ -39,6 +39,7 @@ from ea.api.dependencies import (
     saved_query_service_of,
     template_service_of,
     timeline_service_of,
+    togaf_service_of,
 )
 from ea.api.diagram_templates import router as templates_router
 from ea.api.diagrams import REVISION_HEADER
@@ -60,6 +61,7 @@ from ea.api.reports import router as reports_router
 from ea.api.requirements import router as requirements_router
 from ea.api.schemas import ErrorResponse
 from ea.api.timeline import router as timeline_router
+from ea.api.togaf import router as togaf_router
 from ea.core.config import Settings, get_settings
 from ea.core.logging import configure_logging
 from ea.db.postgres import check_connectivity as check_relational_store
@@ -134,6 +136,7 @@ from ea.services.requirements import RequirementService
 from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService, build_admission
 from ea.services.timeline import TimelineService
+from ea.services.togaf import TogafService
 from ea.services.view_sources import QueriesAndPackages
 
 logger = logging.getLogger(__name__)
@@ -570,6 +573,7 @@ def _lifespan(
                 # seam that builds an app without PostgreSQL at all.
                 app.state.file_service = FileService(store, metadata=metadata_store)
             _attach_reports(app, detect_engines=True)
+            _attach_togaf(app)
             # Published once every probe has run: `/health` reads it, and it is
             # the only place an operator is told which store is missing without
             # opening the logs — see docs/adr/0037.
@@ -605,6 +609,24 @@ def _lifespan(
             logger.info("shutting down")
 
     return lifespan
+
+
+def _attach_togaf(app: FastAPI) -> None:
+    """The TOGAF repository use case, once the tree, the profiles and the graph exist.
+
+    Called wherever the last of them can appear, like `_attach_reports`. Idempotent.
+    """
+    packages = getattr(app.state, "package_service", None)
+    profiles = getattr(app.state, "profile_service", None)
+    architecture = getattr(app.state, "architecture_service", None)
+    if (
+        packages is None
+        or profiles is None
+        or architecture is None
+        or getattr(app.state, "togaf_service", None) is not None
+    ):
+        return
+    app.state.togaf_service = TogafService(packages, profiles, architecture)
 
 
 def _attach_reports(app: FastAPI, *, detect_engines: bool = False) -> None:
@@ -734,6 +756,7 @@ def _mount_mcp(app: FastAPI, settings: Settings) -> None:
         lambda: template_service_of(app),
         lambda: requirement_service_of(app),
         lambda: report_service_of(app),
+        lambda: togaf_service_of(app),
         version=app.version,
         token_verifier=KeycloakTokenVerifier(_LazyVerifier(app)) if auth else None,
         auth=auth_settings(settings) if auth else None,
@@ -943,6 +966,7 @@ def create_app(
     if files is not None:
         app.state.file_service = FileService(files, metadata=file_metadata)
     _attach_reports(app)
+    _attach_togaf(app)
     if audit is not None:
         app.state.audit_service = AuditService(audit)
     if baselines is not None:
@@ -993,6 +1017,7 @@ def create_app(
     app.include_router(documents_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(diagrams_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(profiles_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
+    app.include_router(togaf_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(templates_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(packages_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)
     app.include_router(queries_router, dependencies=[Authenticated], responses=AUTH_RESPONSES)

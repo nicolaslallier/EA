@@ -178,6 +178,7 @@ from ea.services.reports import ReportService
 from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService
 from ea.services.timeline import TimelineService
+from ea.services.togaf import TogafService
 
 #: Every suite that needs a timestamp uses this one, so nothing depends on
 #: when the tests happen to run.
@@ -2637,6 +2638,13 @@ def packages(repository: InMemoryRepository, diagrams: InMemoryDiagrams) -> InMe
 @pytest.fixture
 def package_service(packages: InMemoryPackages) -> PackageService:
     return PackageService(packages, clock=lambda: FIXED_NOW)
+
+
+@pytest.fixture
+def togaf_service(
+    package_service: PackageService, profile_service: ProfileService, service: ArchitectureService
+) -> TogafService:
+    return TogafService(package_service, profile_service, service)
 
 
 @pytest.fixture

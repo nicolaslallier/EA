@@ -35,6 +35,7 @@ from ea.services.requirements import RequirementService
 from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService
 from ea.services.timeline import TimelineService
+from ea.services.togaf import TogafService
 from tests.conftest import a_reader
 
 WRITES = {
@@ -71,6 +72,7 @@ WRITES = {
         "apply_stereotype",
         "remove_stereotype",
     },
+    TogafService: {"bootstrap"},
     TemplateService: {
         "create_template",
         "update_template",
