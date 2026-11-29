@@ -2297,7 +2297,9 @@ def build_mcp_server(
     ) -> DispensationRead:
         """Request a dispensation: one subject let off one criterion until a day. It stays
         `requested` until a person with the `ea-approver` role decides it — never say it is
-        granted. Write the justification the person gave you, not one of your own."""
+        granted. Write the justification the person gave you, not one of your own. A cited
+        engagement must hold the subject in its scope, and a cited review must judge this
+        subject on this criterion; to excuse a review of an engagement, cite that review."""
         view = await get_compliance().request_dispensation(
             subject_element_id=subject_element_id,
             criterion_element_id=criterion_element_id,

@@ -29,6 +29,7 @@ from ea.domain.compliance import (
     bounded,
     check_criterion,
     check_dispensation_revision,
+    check_dispensation_scope,
     check_review_deletable,
     check_review_revision,
     dispensation_needs_approver,
@@ -358,13 +359,35 @@ class TestTheOutcome:
 
         assert result.outcome is ReviewOutcome.NON_CONFORMANT
 
-    def test_an_engagement_review_is_covered_by_a_dispensation_of_that_engagement(self) -> None:
+    def test_an_engagement_review_is_covered_only_by_a_dispensation_naming_it(self) -> None:
         engagement = uuid4()
         review = a_review(subject_element_id=None, engagement_id=engagement)
         record = ReviewRecord(review, (a_line(ComplianceLevel.NON_CONFORMANT),))
 
-        assert review_outcome(record, (a_fact(engagement_id=engagement),), TODAY).covered == 1
+        named = a_fact(engagement_id=engagement, review_id=review.id)
+        assert review_outcome(record, (named,), TODAY).covered == 1
         assert review_outcome(record, (a_fact(),), TODAY).covered == 0
+
+    def test_citing_the_engagement_does_not_cover_its_reviews(self) -> None:
+        """Regression: a dispensation on any element that merely cites the engagement used to
+        cover every review of that engagement (security review, lot 4)."""
+        engagement = uuid4()
+        review = a_review(subject_element_id=None, engagement_id=engagement)
+        record = ReviewRecord(review, (a_line(ComplianceLevel.NON_CONFORMANT),))
+        elsewhere = a_fact(subject_element_id=uuid4(), engagement_id=engagement)
+
+        result = review_outcome(record, (elsewhere,), TODAY)
+
+        assert result.covered == 0
+        assert result.outcome is ReviewOutcome.NON_CONFORMANT
+
+    def test_a_dispensation_naming_another_review_does_not_cover(self) -> None:
+        engagement = uuid4()
+        review = a_review(subject_element_id=None, engagement_id=engagement)
+        record = ReviewRecord(review, (a_line(ComplianceLevel.NON_CONFORMANT),))
+        other = a_fact(engagement_id=engagement, review_id=uuid4())
+
+        assert review_outcome(record, (other,), TODAY).covered == 0
 
     def test_a_line_whose_criterion_was_deleted_is_never_covered(self) -> None:
         line = a_line(ComplianceLevel.NON_CONFORMANT, criterion_element_id=None)
@@ -518,3 +541,79 @@ class TestSeparation:
 
     def test_someone_else_decides(self) -> None:
         guard_separation("editor-1", an_approver(), separate_duties=True)
+
+
+class TestTheScopeOfARequest:
+    """A dispensation names one subject, one criterion and, optionally, the engagement and the
+    review it answers; they must agree (security review, lot 4)."""
+
+    def test_a_review_of_another_subject_is_refused(self) -> None:
+        with pytest.raises(InvalidGovernanceError, match="review"):
+            check_dispensation_scope(
+                subject_element_id=uuid4(),
+                criterion_element_id=CRITERION,
+                engagement_id=None,
+                review=ReviewRecord(a_review(), (a_line(),)),
+                subject_in_engagement=None,
+            )
+
+    def test_a_criterion_the_review_does_not_judge_is_refused(self) -> None:
+        with pytest.raises(InvalidGovernanceError, match="criterion"):
+            check_dispensation_scope(
+                subject_element_id=SUBJECT,
+                criterion_element_id=uuid4(),
+                engagement_id=None,
+                review=ReviewRecord(a_review(), (a_line(),)),
+                subject_in_engagement=None,
+            )
+
+    def test_a_review_of_another_engagement_is_refused(self) -> None:
+        review = a_review(engagement_id=uuid4())
+        with pytest.raises(InvalidGovernanceError, match="engagement"):
+            check_dispensation_scope(
+                subject_element_id=SUBJECT,
+                criterion_element_id=CRITERION,
+                engagement_id=uuid4(),
+                review=ReviewRecord(review, (a_line(),)),
+                subject_in_engagement=True,
+            )
+
+    def test_a_subject_outside_the_engagement_is_refused(self) -> None:
+        with pytest.raises(InvalidGovernanceError, match="scope"):
+            check_dispensation_scope(
+                subject_element_id=SUBJECT,
+                criterion_element_id=CRITERION,
+                engagement_id=uuid4(),
+                review=None,
+                subject_in_engagement=False,
+            )
+
+    def test_an_engagement_review_needs_its_subject_in_scope(self) -> None:
+        engagement = uuid4()
+        review = a_review(subject_element_id=None, engagement_id=engagement)
+        with pytest.raises(InvalidGovernanceError, match="scope"):
+            check_dispensation_scope(
+                subject_element_id=uuid4(),
+                criterion_element_id=CRITERION,
+                engagement_id=None,
+                review=ReviewRecord(review, (a_line(),)),
+                subject_in_engagement=False,
+            )
+
+    def test_what_agrees_passes(self) -> None:
+        engagement = uuid4()
+        review = a_review(engagement_id=engagement)
+        check_dispensation_scope(
+            subject_element_id=SUBJECT,
+            criterion_element_id=CRITERION,
+            engagement_id=engagement,
+            review=ReviewRecord(review, (a_line(),)),
+            subject_in_engagement=True,
+        )
+        check_dispensation_scope(
+            subject_element_id=SUBJECT,
+            criterion_element_id=CRITERION,
+            engagement_id=None,
+            review=None,
+            subject_in_engagement=None,
+        )

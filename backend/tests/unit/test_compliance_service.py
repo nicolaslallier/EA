@@ -526,3 +526,158 @@ class TestContractsAndEngagements:
         await engagement_service.transition(
             engagement_id, EngagementAction.ACTIVATE, expected_revision=1
         )
+
+
+class TestTheScopeOfARequest:
+    """Regression (security review, lot 4): a dispensation's subject, engagement and review must
+    agree, and citing an engagement never excuses its reviews."""
+
+    async def an_engagement_with(
+        self,
+        engagement_service: EngagementService,
+        package_service: PackageService,
+        service: ArchitectureService,
+    ) -> tuple[UUID, UUID, UUID]:
+        """An engagement scoped to « Facturation », a component inside it, one outside."""
+        scope = (await package_service.create(name="Facturation")).package.id
+        made = await engagement_service.create(name="Refonte", scope_package_id=scope)
+        inside = await service.create_element(
+            element_type=E.APPLICATION_COMPONENT, name="Facturier"
+        )
+        await package_service.move_elements([inside.id], scope)
+        outside = await service.create_element(element_type=E.APPLICATION_COMPONENT, name="Paie")
+        return made.state.engagement.id, inside.id, outside.id
+
+    async def test_citing_an_engagement_does_not_excuse_its_review(
+        self,
+        compliance_service: ComplianceService,
+        engagement_service: EngagementService,
+        package_service: PackageService,
+        service: ArchitectureService,
+    ) -> None:
+        engagement, inside, _ = await self.an_engagement_with(
+            engagement_service, package_service, service
+        )
+        principle = await service.create_element(element_type=E.PRINCIPLE, name="Principe")
+        review = await compliance_service.create_review(
+            title="Revue de l'engagement",
+            engagement_id=engagement,
+            assessments=[AssessmentInput(principle.id, ComplianceLevel.NON_CONFORMANT)],
+        )
+        asked = await compliance_service.request_dispensation(
+            subject_element_id=inside,
+            criterion_element_id=principle.id,
+            justification=JUSTIFICATION,
+            expires_on=TODAY + timedelta(days=10),
+            engagement_id=engagement,
+        )
+        with acting_as(an_approver()):
+            await compliance_service.decide_dispensation(
+                asked.dispensation.id, DispensationDecision.GRANT, expected_revision=1
+            )
+
+        read = await compliance_service.get_review(review.review.id)
+
+        assert read.result.outcome is ReviewOutcome.NON_CONFORMANT
+
+    async def test_a_dispensation_naming_the_review_excuses_it(
+        self,
+        compliance_service: ComplianceService,
+        engagement_service: EngagementService,
+        package_service: PackageService,
+        service: ArchitectureService,
+    ) -> None:
+        engagement, inside, _ = await self.an_engagement_with(
+            engagement_service, package_service, service
+        )
+        principle = await service.create_element(element_type=E.PRINCIPLE, name="Principe")
+        review = await compliance_service.create_review(
+            title="Revue",
+            engagement_id=engagement,
+            assessments=[AssessmentInput(principle.id, ComplianceLevel.NON_CONFORMANT)],
+        )
+        asked = await compliance_service.request_dispensation(
+            subject_element_id=inside,
+            criterion_element_id=principle.id,
+            justification=JUSTIFICATION,
+            expires_on=TODAY + timedelta(days=10),
+            review_id=review.review.id,
+        )
+        with acting_as(an_approver()):
+            await compliance_service.decide_dispensation(
+                asked.dispensation.id, DispensationDecision.GRANT, expected_revision=1
+            )
+
+        read = await compliance_service.get_review(review.review.id)
+        assert read.result.outcome is ReviewOutcome.CONFORMANT_WITH_DISPENSATIONS
+
+    async def test_a_subject_outside_the_engagement_is_a_422(
+        self,
+        compliance_service: ComplianceService,
+        engagement_service: EngagementService,
+        package_service: PackageService,
+        service: ArchitectureService,
+        audit_log: InMemoryAuditLog,
+    ) -> None:
+        engagement, _, outside = await self.an_engagement_with(
+            engagement_service, package_service, service
+        )
+        principle = await service.create_element(element_type=E.PRINCIPLE, name="Principe")
+        count = len(audit_log.events)
+
+        with pytest.raises(InvalidGovernanceError, match="scope"):
+            await compliance_service.request_dispensation(
+                subject_element_id=outside,
+                criterion_element_id=principle.id,
+                justification=JUSTIFICATION,
+                expires_on=TODAY + timedelta(days=10),
+                engagement_id=engagement,
+            )
+        assert len(audit_log.events) == count
+
+    async def test_a_review_of_another_subject_or_criterion_is_a_422(
+        self, compliance_service: ComplianceService, service: ArchitectureService
+    ) -> None:
+        review_id, _, subject, criterion = await a_submitted_review(compliance_service, service)
+        other = await service.create_element(element_type=E.APPLICATION_COMPONENT, name="ERP")
+        sso = await service.create_element(element_type=E.REQUIREMENT, name="SSO")
+
+        with pytest.raises(InvalidGovernanceError, match="another subject"):
+            await compliance_service.request_dispensation(
+                subject_element_id=other.id,
+                criterion_element_id=criterion,
+                justification=JUSTIFICATION,
+                expires_on=TODAY + timedelta(days=10),
+                review_id=review_id,
+            )
+        with pytest.raises(InvalidGovernanceError, match="criterion"):
+            await compliance_service.request_dispensation(
+                subject_element_id=subject,
+                criterion_element_id=sso.id,
+                justification=JUSTIFICATION,
+                expires_on=TODAY + timedelta(days=10),
+                review_id=review_id,
+            )
+        with pytest.raises(ReviewNotFoundError):
+            await compliance_service.request_dispensation(
+                subject_element_id=subject,
+                criterion_element_id=criterion,
+                justification=JUSTIFICATION,
+                expires_on=TODAY + timedelta(days=10),
+                review_id=uuid4(),
+            )
+
+    async def test_an_engagement_is_checked_even_without_a_scope_reader(
+        self, compliance: InMemoryCompliance, service: ArchitectureService
+    ) -> None:
+        """Fail closed: a service built without the scope reader refuses to cite one."""
+        bare = ComplianceService(compliance, service, clock=lambda: FIXED_NOW)
+        subject, criterion = await the_pair(service)
+        with pytest.raises(InvalidGovernanceError, match="scope"):
+            await bare.request_dispensation(
+                subject_element_id=subject,
+                criterion_element_id=criterion,
+                justification=JUSTIFICATION,
+                expires_on=TODAY + timedelta(days=10),
+                engagement_id=uuid4(),
+            )

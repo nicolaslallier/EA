@@ -140,7 +140,7 @@ from ea.services.architecture import ArchitectureService
 from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
 from ea.services.change_requests import ChangeRequestService
-from ea.services.compliance import ComplianceService
+from ea.services.compliance import ComplianceService, EngagementScope
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
 from ea.services.engagements import EngagementService, RegisterReader
@@ -247,6 +247,20 @@ def build_dispensation_reader(app: FastAPI) -> DispensationReader:
         return await store.granted_for_subjects(element_ids, limit)
 
     return granted
+
+
+def build_engagement_scope(app: FastAPI) -> EngagementScope:
+    """Whether an engagement's scope package holds a package (docs/adr/0086, C17).
+
+    Through the two services, read on the app at call time; an unknown engagement is its 404.
+    """
+
+    async def holds(engagement_id: UUID, package_id: UUID | None) -> bool:
+        view = await engagement_service_of(app).get(engagement_id)
+        scope = view.state.engagement.scope_package_id
+        return await package_service_of(app).contains(scope, package_id)
+
+    return holds
 
 
 def build_register_reader(app: FastAPI) -> RegisterReader:
@@ -735,7 +749,9 @@ def _attach_governance(app: FastAPI) -> None:
         return
     compliance = getattr(app.state, "compliance_store", None)
     if compliance is not None and getattr(app.state, "compliance_service", None) is None:
-        app.state.compliance_service = ComplianceService(compliance, architecture)
+        app.state.compliance_service = ComplianceService(
+            compliance, architecture, engagement_scope=build_engagement_scope(app)
+        )
     requests = getattr(app.state, "change_request_store", None)
     if requests is not None and getattr(app.state, "change_request_service", None) is None:
         app.state.change_request_service = ChangeRequestService(requests, architecture)

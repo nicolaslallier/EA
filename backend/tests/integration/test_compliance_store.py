@@ -58,14 +58,6 @@ TODAY = datetime.now(UTC).date()
 
 
 @pytest.fixture
-def compliance(
-    engine_at_head: AsyncEngine, graph_service: ArchitectureService
-) -> ComplianceService:
-    store = PostgresComplianceRepository(create_session_factory(engine_at_head))
-    return ComplianceService(store, graph_service)
-
-
-@pytest.fixture
 def requests(
     engine_at_head: AsyncEngine, graph_service: ArchitectureService
 ) -> ChangeRequestService:
@@ -84,6 +76,21 @@ def engagements(
 ) -> EngagementService:
     store = PostgresEngagementRepository(create_session_factory(engine_at_head))
     return EngagementService(store, graph_service, packages)
+
+
+@pytest.fixture
+def compliance(
+    engine_at_head: AsyncEngine,
+    graph_service: ArchitectureService,
+    engagements: EngagementService,
+    packages: PackageService,
+) -> ComplianceService:
+    async def in_scope(engagement_id: UUID, package_id: UUID | None) -> bool:
+        scope = (await engagements.get(engagement_id)).state.engagement.scope_package_id
+        return await packages.contains(scope, package_id)
+
+    store = PostgresComplianceRepository(create_session_factory(engine_at_head))
+    return ComplianceService(store, graph_service, engagement_scope=in_scope)
 
 
 @pytest.fixture
@@ -259,9 +266,8 @@ async def test_a_published_component_is_still_granted_a_dispensation(
     engine_at_head: AsyncEngine,
 ) -> None:
     scope = (await packages.create(name="Applications")).package.id
-    crm = await graph_service.create_element(
-        element_type=E.APPLICATION_COMPONENT, name="CRM", package_id=scope
-    )
+    crm = await graph_service.create_element(element_type=E.APPLICATION_COMPONENT, name="CRM")
+    await packages.move_elements([crm.id], scope)
     principle = await graph_service.create_element(element_type=E.PRINCIPLE, name="Principe")
     async with engine_at_head.begin() as connection:
         await publish(connection, scope)
@@ -380,3 +386,53 @@ async def test_a_submitted_review_is_decided_once(
                 made.review.id, ReviewAction.REJECT, expected_revision=submitted.review.revision
             )
     assert approved.result.outcome is ReviewOutcome.CONFORMANT
+
+
+async def test_an_engagement_review_is_excused_only_by_a_dispensation_naming_it(
+    compliance: ComplianceService,
+    engagements: EngagementService,
+    packages: PackageService,
+    graph_service: ArchitectureService,
+) -> None:
+    """Regression (security review, lot 4), against the SQL of `granted_for_review`."""
+    scope = (await packages.create(name="Facturation")).package.id
+    engagement = (await engagements.create(name="Refonte", scope_package_id=scope)).state
+    inside = await graph_service.create_element(
+        element_type=E.APPLICATION_COMPONENT, name="Facturier"
+    )
+    await packages.move_elements([inside.id], scope)
+    principle = await graph_service.create_element(element_type=E.PRINCIPLE, name="Principe")
+    review = await compliance.create_review(
+        title="Revue",
+        engagement_id=engagement.engagement.id,
+        assessments=[AssessmentInput(principle.id, ComplianceLevel.NON_CONFORMANT)],
+    )
+    citing = await compliance.request_dispensation(
+        subject_element_id=inside.id,
+        criterion_element_id=principle.id,
+        justification="j",
+        expires_on=TODAY + timedelta(days=10),
+        engagement_id=engagement.engagement.id,
+    )
+    with acting_as(an_approver()):
+        await compliance.decide_dispensation(
+            citing.dispensation.id, DispensationDecision.GRANT, expected_revision=1
+        )
+    assert (await compliance.get_review(review.review.id)).result.outcome is (
+        ReviewOutcome.NON_CONFORMANT
+    )
+
+    naming = await compliance.request_dispensation(
+        subject_element_id=inside.id,
+        criterion_element_id=principle.id,
+        justification="j",
+        expires_on=TODAY + timedelta(days=20),
+        review_id=review.review.id,
+    )
+    with acting_as(an_approver()):
+        await compliance.decide_dispensation(
+            naming.dispensation.id, DispensationDecision.GRANT, expected_revision=1
+        )
+    assert (await compliance.get_review(review.review.id)).result.outcome is (
+        ReviewOutcome.CONFORMANT_WITH_DISPENSATIONS
+    )

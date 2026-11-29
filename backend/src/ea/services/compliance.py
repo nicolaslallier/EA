@@ -15,7 +15,7 @@ shown, and never logged; the audit trail holds its length and digest only.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
@@ -45,6 +45,7 @@ from ea.domain.compliance import (
     allowed_review_actions,
     check_criterion,
     check_dispensation_revision,
+    check_dispensation_scope,
     check_review_deletable,
     check_review_revision,
     plan_assessments,
@@ -71,6 +72,8 @@ if TYPE_CHECKING:
     from ea.services.architecture import ArchitectureService
 
 Clock = Callable[[], datetime]
+#: Whether an engagement's scope holds a package (`None`: an element filed nowhere) — docs/adr/0086.
+EngagementScope = Callable[[UUID, UUID | None], Awaitable[bool]]
 
 logger = logging.getLogger(__name__)
 
@@ -171,11 +174,19 @@ class ComplianceService:
         architecture: ArchitectureService,
         *,
         clock: Clock = _utc_now,
+        engagement_scope: EngagementScope | None = None,
     ) -> None:
         self._repository = repository
         self._architecture = architecture
         self._now = clock
+        self._engagement_scope = engagement_scope
         self._trail = AuditTrail(clock)
+
+    async def _in_scope(self, engagement_id: UUID, package_id: UUID | None) -> bool:
+        """Fail closed: without the reader, no engagement can be shown to hold the subject."""
+        if self._engagement_scope is None:
+            return False
+        return await self._engagement_scope(engagement_id, package_id)
 
     def _today(self) -> date:
         return self._now().date()
@@ -463,6 +474,22 @@ class ComplianceService:
         subject = await self._architecture.get_element(subject_element_id)
         criterion = await self._architecture.get_element(criterion_element_id)
         check_criterion(criterion.element_type, criterion.properties)
+        review = None
+        if review_id is not None:
+            review = await self._repository.get_review(review_id)
+            if review is None:
+                msg = f"no compliance review with id {review_id}"
+                raise ReviewNotFoundError(msg)
+        in_play = engagement_id or (review.review.engagement_id if review is not None else None)
+        check_dispensation_scope(
+            subject_element_id=subject.id,
+            criterion_element_id=criterion.id,
+            engagement_id=engagement_id,
+            review=review,
+            subject_in_engagement=(
+                None if in_play is None else await self._in_scope(in_play, subject.package_id)
+            ),
+        )
         now = self._now()
         dispensation = Dispensation.request(
             subject_element_id=subject.id,

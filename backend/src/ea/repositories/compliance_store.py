@@ -491,10 +491,12 @@ class PostgresComplianceRepository:
         criteria = [a.criterion_element_id for a in record.assessments if a.criterion_element_id]
         if not criteria:
             return ()
+        # A review of an element: that element's dispensations. A review of an engagement
+        # alone: only those that name this review — citing the engagement is not enough (C17).
         owner = (
             DispensationRecord.subject_element_id == review.subject_element_id
             if review.subject_element_id is not None
-            else DispensationRecord.engagement_id == review.engagement_id
+            else DispensationRecord.review_id == review.id
         )
         async with reading(self._sessions) as session:
             rows = await session.scalars(

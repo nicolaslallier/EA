@@ -2424,7 +2424,7 @@ class InMemoryCompliance:
             and (
                 d.subject_element_id == review.subject_element_id
                 if review.subject_element_id is not None
-                else d.engagement_id == review.engagement_id
+                else d.review_id == review.id
             )
         )
 
@@ -3170,9 +3170,18 @@ def change_requests(
 
 @pytest.fixture
 def compliance_service(
-    compliance: InMemoryCompliance, service: ArchitectureService
+    compliance: InMemoryCompliance,
+    service: ArchitectureService,
+    engagement_service: EngagementService,
+    package_service: PackageService,
 ) -> ComplianceService:
-    return ComplianceService(compliance, service, clock=lambda: FIXED_NOW)
+    async def in_scope(engagement_id: UUID, package_id: UUID | None) -> bool:
+        scope = (await engagement_service.get(engagement_id)).state.engagement.scope_package_id
+        return await package_service.contains(scope, package_id)
+
+    return ComplianceService(
+        compliance, service, clock=lambda: FIXED_NOW, engagement_scope=in_scope
+    )
 
 
 @pytest.fixture

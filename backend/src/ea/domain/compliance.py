@@ -577,6 +577,7 @@ class DispensationFact:
     state: DispensationState
     expires_on: date
     engagement_id: UUID | None = None
+    review_id: UUID | None = None
 
     @classmethod
     def of(cls, dispensation: Dispensation) -> DispensationFact:
@@ -588,10 +589,49 @@ class DispensationFact:
             state=dispensation.state,
             expires_on=dispensation.expires_on,
             engagement_id=dispensation.engagement_id,
+            review_id=dispensation.review_id,
         )
 
     def in_force(self, today: date) -> bool:
         return self.state is DispensationState.GRANTED and not is_expired(self.expires_on, today)
+
+
+def check_dispensation_scope(
+    *,
+    subject_element_id: UUID,
+    criterion_element_id: UUID,
+    engagement_id: UUID | None,
+    review: ReviewRecord | None,
+    subject_in_engagement: bool | None,
+) -> None:
+    """Refuse a request whose subject, criterion, engagement and review disagree (C17).
+
+    A cited review must judge this subject (or, for a review of an engagement alone, a subject
+    in that engagement's scope) on this criterion; a cited engagement must be the review's and
+    must hold the subject in its scope. `subject_in_engagement` is the service's answer for the
+    engagement in play (the cited one, else the review's), `None` when there is none.
+    """
+    if review is not None:
+        judged = review.review
+        if (
+            judged.subject_element_id is not None
+            and judged.subject_element_id != subject_element_id
+        ):
+            msg = "the review cited judges another subject"
+            raise InvalidGovernanceError(msg)
+        if criterion_element_id not in {a.criterion_element_id for a in review.assessments}:
+            msg = "the review cited does not judge this criterion"
+            raise InvalidGovernanceError(msg)
+        if (
+            engagement_id is not None
+            and judged.engagement_id is not None
+            and judged.engagement_id != engagement_id
+        ):
+            msg = "the review cited belongs to another engagement"
+            raise InvalidGovernanceError(msg)
+    if subject_in_engagement is False:
+        msg = "the subject is outside the scope of the engagement"
+        raise InvalidGovernanceError(msg)
 
 
 # --- What follows, computed ------------------------------------------------------------------
@@ -608,11 +648,15 @@ class ReviewResult:
 
 
 def _covers(fact: DispensationFact, review: ComplianceReview, line: Assessment) -> bool:
+    """A review of an element is covered by a dispensation of that element; a review of an
+    engagement alone only by a dispensation that names *this review* — citing the engagement
+    is not enough, or a dispensation on any element would excuse the whole engagement
+    (docs/adr/0086, C17)."""
     if line.criterion_element_id is None or fact.criterion_element_id != line.criterion_element_id:
         return False
     if review.subject_element_id is not None:
         return fact.subject_element_id == review.subject_element_id
-    return review.engagement_id is not None and fact.engagement_id == review.engagement_id
+    return fact.review_id == review.id
 
 
 def review_outcome(

@@ -395,3 +395,37 @@ class TestContracts:
             "draft",
             [],
         )
+
+
+class TestTheScopeOfARequest:
+    """Regression (security review, lot 4): an engagement cited by a dispensation must hold its
+    subject, and citing it never excuses the engagement's reviews."""
+
+    async def test_a_subject_outside_the_engagement_is_a_422(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        package = (await client.post("/packages", json={"name": "Facturation"})).json()
+        engagement = (
+            await client.post(
+                "/engagements", json={"name": "Refonte", "scope_package_id": package["id"]}
+            )
+        ).json()
+        crm, principle = await the_pair(client)  # CRM is filed nowhere: outside the scope
+        body = {
+            "subject_element_id": crm,
+            "criterion_element_id": principle,
+            "justification": "x",
+            "expires_on": (today() + timedelta(days=10)).isoformat(),
+            "engagement_id": engagement["id"],
+        }
+
+        refused = await client.post("/dispensations", json=body)
+        moved = await client.post(
+            "/elements/move", json={"element_ids": [crm], "package_id": package["id"]}
+        )
+        assert moved.status_code == 204, moved.text
+        accepted = await client.post("/dispensations", json=body)
+
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"] == "invalid_governance"
+        assert accepted.status_code == 201, accepted.text
