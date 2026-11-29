@@ -160,7 +160,17 @@ async def test_403_for_a_reader_who_advances(secured: httpx.AsyncClient) -> None
 
 
 async def test_closing_is_the_approvers(secured: httpx.AsyncClient) -> None:
-    board = await an_active_engagement(secured, **as_(EDITOR))
+    active = await an_active_engagement(secured, **as_(EDITOR))
+    waived = await secured.post(
+        f"/engagements/{active['id']}/deliverables",
+        json={
+            "kind": "architecture_requirements_specification",
+            "waived_reason": "portées par le programme",
+            "expected_revision": active["revision"],
+        },
+        headers=as_(EDITOR),
+    )
+    board = waived.json()
 
     by_editor = await secured.post(
         f"/engagements/{board['id']}/transitions",
@@ -199,6 +209,20 @@ async def test_422_phase_incomplete_lists_what_is_missing(client: httpx.AsyncCli
     assert body["error"] == "phase_incomplete"
     assert body["missing"] == ["architecture_vision", "statement_of_architecture_work"]
     assert "confidentielle" not in refused.text
+
+
+async def test_closing_waits_for_the_requirements_specification(
+    client: httpx.AsyncClient,
+) -> None:
+    board = await an_active_engagement(client)
+
+    refused = await client.post(
+        f"/engagements/{board['id']}/transitions",
+        json={"action": "close", "expected_revision": board["revision"]},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["missing"] == ["architecture_requirements_specification"]
 
 
 async def test_409_engagement_stale(client: httpx.AsyncClient) -> None:

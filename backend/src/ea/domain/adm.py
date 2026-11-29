@@ -600,11 +600,7 @@ def plan_phase_transition(
         raise InvalidTransitionError(msg)
     moved = _moved_on(state.engagement, now)
     if action is PhaseAction.COMPLETE:
-        missing = missing_deliverables(phase, state.deliverables)
-        if missing:
-            codes = tuple(kind.value for kind in missing)
-            msg = f"phase {phase.value} still waits for: {', '.join(codes)}"
-            raise PhaseIncompleteError(msg, codes)
+        _check_complete(phase, state)
         run = current_run(state.runs, phase)
         if run is None:  # pragma: no cover - `allowed_phase_actions` said it is in progress
             raise InvalidTransitionError(f"phase {phase.value} is not in progress")
@@ -616,6 +612,15 @@ def plan_phase_transition(
             _new_run(state.runs, phase, now=now, by_sub=by_sub, note=note, state=run_state),
         ),
     )
+
+
+def _check_complete(phase: Phase, state: EngagementState) -> None:
+    """The checkpoint (D10): a phase completes only once what it expects is there or waived."""
+    missing = missing_deliverables(phase, state.deliverables)
+    if missing:
+        codes = tuple(kind.value for kind in missing)
+        msg = f"phase {phase.value} still waits for: {', '.join(codes)}"
+        raise PhaseIncompleteError(msg, codes)
 
 
 def plan_engagement_transition(
@@ -642,6 +647,8 @@ def plan_engagement_transition(
         if busy:
             msg = f"phases still in progress: {', '.join(busy)}: complete them first"
             raise InvalidTransitionError(msg)
+        # Closing completes Requirements Management: the same checkpoint as any completion.
+        _check_complete(Phase.REQUIREMENTS, state)
         moved = _moved_on(current, now, status=EngagementStatus.CLOSED, closed_at=now)
         ended = (_ended(centre, RunState.COMPLETED, now),) if centre_open and centre else ()
         return EngagementChange(moved, runs_ended=ended)

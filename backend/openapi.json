@@ -13774,7 +13774,7 @@
     },
     "/engagements/{engagement_id}/transitions": {
       "post": {
-        "description": "`activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.",
+        "description": "`activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.\nClosing completes Requirements Management: a 422 `phase_incomplete` while its\nspecification is missing.",
         "operationId": "transition_engagement_engagements__engagement_id__transitions_post",
         "parameters": [
           {

@@ -311,8 +311,9 @@ is missing — the refusal names the kinds: link an element that evidences it wi
 `link_engagement_deliverable` (a `deliverable`, or a `contract` for the
 Architecture Contract), and have it approved where the phase asks for it
 accepted. Never waive a deliverable on your own initiative: a waiver needs a
-reason the person gave you. Closing an engagement and completing phase G need
-the `ea-approver` role.
+reason the person gave you. Closing an engagement completes Requirements
+Management, so it waits for the requirements specification the same way.
+Closing an engagement and completing phase G need the `ea-approver` role.
 
 To find elements, prefer `search_elements` to paging through `list_elements`:
 it combines types, layers, a name fragment, a package (with or without its

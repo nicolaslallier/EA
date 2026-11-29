@@ -4,7 +4,8 @@
 // one instance each). Every write sends the `revision` of the board it was
 // drawn from — never a later one — and replaces the board with the answer.
 // A refusal raises: it is the screen's to show. A completion refused for
-// missing deliverables raises `PhaseIncomplete`, which carries their kinds.
+// missing deliverables (a phase, or closing) raises `PhaseIncomplete`, which
+// carries their kinds.
 import { ref } from 'vue'
 
 import type { components } from '../../api/schema'
@@ -98,8 +99,9 @@ export function useEngagements() {
   }
 
   async function move(current: Engagement, action: EngagementAction): Promise<Engagement> {
+    // Closing completes Requirements Management: it may be refused with `missing` too.
     return landed(
-      unwrap(
+      withMissing(
         await api.POST('/engagements/{engagement_id}/transitions', {
           params: { path: { engagement_id: current.id } },
           body: { action, expected_revision: current.revision },

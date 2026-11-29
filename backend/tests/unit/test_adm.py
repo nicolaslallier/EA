@@ -413,8 +413,21 @@ class TestTheEngagement:
         with pytest.raises(InvalidTransitionError, match="in progress"):
             plan_engagement_transition(state, EngagementAction.CLOSE, now=LATER, by_sub="e")
 
+    def test_closing_completes_requirements_management_so_it_waits_for_its_deliverable(
+        self,
+    ) -> None:
+        state = a_state(runs=(a_run(Phase.REQUIREMENTS),), deliverables=())
+
+        with pytest.raises(PhaseIncompleteError) as refused:
+            plan_engagement_transition(state, EngagementAction.CLOSE, now=LATER, by_sub="a")
+
+        assert refused.value.missing == ("architecture_requirements_specification",)
+
     def test_closing_ends_requirements_management_and_reopening_starts_it_again(self) -> None:
-        state = a_state(runs=(a_run(Phase.REQUIREMENTS),))
+        state = a_state(
+            runs=(a_run(Phase.REQUIREMENTS),),
+            deliverables=(evidence(DeliverableKind.ARCHITECTURE_REQUIREMENTS_SPECIFICATION),),
+        )
 
         closed = plan_engagement_transition(
             state, EngagementAction.CLOSE, now=LATER, by_sub="a"

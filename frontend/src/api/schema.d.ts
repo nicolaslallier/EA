@@ -986,6 +986,8 @@ export interface paths {
         /**
          * Transition Engagement
          * @description `activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.
+         *     Closing completes Requirements Management: a 422 `phase_incomplete` while its
+         *     specification is missing.
          */
         post: operations["transition_engagement_engagements__engagement_id__transitions_post"];
         delete?: never;

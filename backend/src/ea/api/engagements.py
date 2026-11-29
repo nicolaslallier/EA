@@ -120,7 +120,9 @@ async def delete_engagement(engagement_id: UUID, engagements: Engagements) -> Re
 async def transition_engagement(
     engagement_id: UUID, body: EngagementTransitionRequest, engagements: Engagements
 ) -> EngagementRead:
-    """`activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`."""
+    """`activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.
+    Closing completes Requirements Management: a 422 `phase_incomplete` while its
+    specification is missing."""
     move = engagements.govern if needs_approver(None, body.action) else engagements.transition
     return EngagementRead.of(
         await move(engagement_id, body.action, expected_revision=body.expected_revision)

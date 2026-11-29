@@ -254,6 +254,13 @@ async def test_closing_with_an_approved_contract_ends_requirements_management(
         expected_revision=board.state.engagement.revision,
     )
 
+    board = await engagements.waive_deliverable(
+        engagement_id,
+        DeliverableKind.ARCHITECTURE_REQUIREMENTS_SPECIFICATION,
+        "portées par le programme",
+        expected_revision=board.state.engagement.revision,
+    )
+
     with acting_as(an_approver()):
         board = await engagements.approve_phase(
             engagement_id, Phase.G, expected_revision=board.state.engagement.revision

@@ -332,6 +332,18 @@ async def test_closing_and_reopening_are_the_approvers(
     audit_log: InMemoryAuditLog,
 ) -> None:
     engagement_id, revision = await an_active_engagement(engagement_service, package_service)
+    # Closing completes Requirements Management, which waits for its specification.
+    with pytest.raises(PhaseIncompleteError), acting_as(an_approver()):
+        await engagement_service.govern(
+            engagement_id, EngagementAction.CLOSE, expected_revision=revision
+        )
+    waived = await engagement_service.waive_deliverable(
+        engagement_id,
+        DeliverableKind.ARCHITECTURE_REQUIREMENTS_SPECIFICATION,
+        "exigences portées par le programme",
+        expected_revision=revision,
+    )
+    revision = waived.state.engagement.revision
 
     with pytest.raises(NotAuthorisedError, match="ea-approver"):
         await engagement_service.transition(
