@@ -3752,6 +3752,20 @@ class ChangeClassRead(BaseModel):
     consequence: Consequence
 
 
+class GovernanceTextLimitsRead(BaseModel):
+    """The longest each text of the register may be, as the domain refuses it (review M4)."""
+
+    review_title: int
+    review_summary: int
+    assessment_comment: int
+    decision_note: int
+    justification: int
+    conditions: int
+    change_title: int
+    change_description: int
+    change_assessment: int
+
+
 class ComplianceCatalogueRead(BaseModel):
     """The vocabulary of governance, as the domain holds it: the SPA keeps no copy."""
 
@@ -3761,6 +3775,7 @@ class ComplianceCatalogueRead(BaseModel):
     standard_property: str
     change_classes: list[ChangeClassRead]
     max_dispensation_days: int
+    text_limits: GovernanceTextLimitsRead
 
     @classmethod
     def read(cls) -> ComplianceCatalogueRead:
@@ -3774,6 +3789,17 @@ class ComplianceCatalogueRead(BaseModel):
                 for c, consequence in CONSEQUENCES.items()
             ],
             max_dispensation_days=MAX_DISPENSATION_DAYS,
+            text_limits=GovernanceTextLimitsRead(
+                review_title=MAX_REVIEW_TITLE,
+                review_summary=MAX_REVIEW_SUMMARY,
+                assessment_comment=MAX_ASSESSMENT_COMMENT,
+                decision_note=MAX_DECISION_NOTE,
+                justification=MAX_JUSTIFICATION,
+                conditions=MAX_CONDITIONS,
+                change_title=MAX_CHANGE_TITLE,
+                change_description=MAX_CHANGE_DESCRIPTION,
+                change_assessment=MAX_CHANGE_ASSESSMENT,
+            ),
         )
 
 
@@ -3802,6 +3828,11 @@ class ReviewSummaryRead(BaseModel):
     engagement_id: UUID | None
     subject_element_id: UUID | None
     subject_name: str | None
+    engagement_name: str | None = Field(
+        default=None,
+        description="The engagement's name as copied when the review was opened: kept once it "
+        "is deleted.",
+    )
     updated_at: datetime
     criteria: int
 
@@ -3825,6 +3856,11 @@ class ReviewRead(BaseModel):
     engagement_id: UUID | None
     subject_element_id: UUID | None
     subject_name: str | None
+    engagement_name: str | None = Field(
+        default=None,
+        description="The engagement's name as copied when the review was opened: kept once it "
+        "is deleted.",
+    )
     revision: int
     created_by_sub: str
     submitted_by_sub: str | None
@@ -3851,6 +3887,7 @@ class ReviewRead(BaseModel):
             engagement_id=review.engagement_id,
             subject_element_id=review.subject_element_id,
             subject_name=review.subject_name,
+            engagement_name=review.engagement_name,
             revision=review.revision,
             created_by_sub=review.created_by_sub,
             submitted_by_sub=review.submitted_by_sub,

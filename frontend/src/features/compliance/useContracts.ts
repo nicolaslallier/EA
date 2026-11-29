@@ -10,6 +10,8 @@ import { useLatestRequest } from '../../lib/latest'
 export type Contract = components['schemas']['ContractRead']
 
 export function useContracts() {
+  /** How many the API holds: past one page, more than the list shows. */
+  const total = ref(0)
   const contracts = ref<Contract[]>([])
   const listing = useLatestRequest()
 
@@ -24,9 +26,10 @@ export function useContracts() {
         ),
       (answer) => {
         contracts.value = answer.items
+        total.value = answer.total
       },
     )
   }
 
-  return { contracts, status: listing.status, error: listing.error, load }
+  return { contracts, total, status: listing.status, error: listing.error, load }
 }

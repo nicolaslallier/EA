@@ -14,8 +14,9 @@ import {
   type ReviewAction,
 } from './complianceLabels'
 import type { Review } from './useReviews'
+import type { TextLimits } from './useGovernanceCatalogue'
 
-const props = defineProps<{ review: Review }>()
+const props = defineProps<{ review: Review; limits?: TextLimits | undefined }>()
 const emit = defineEmits<{
   move: [action: ReviewAction, note: string, done: (failure: unknown) => void]
 }>()
@@ -53,6 +54,7 @@ function move(action: ReviewAction): void {
     <p>
       {{ REVIEW_STATE_LABELS[review.state] }} · révision {{ review.revision }}
       <span v-if="review.subject_name"> · sujet : {{ review.subject_name }}</span>
+      <span v-if="review.engagement_name"> · engagement : {{ review.engagement_name }}</span>
     </p>
     <p v-if="review.summary" class="text">{{ review.summary }}</p>
     <p>
@@ -87,7 +89,7 @@ function move(action: ReviewAction): void {
     <div v-if="offered.length > 0" class="actions" role="group" aria-label="Gestes sur la revue">
       <label v-if="decides">
         Motif de la décision
-        <textarea v-model="note" maxlength="2000" rows="2" />
+        <textarea v-model="note" :maxlength="limits?.decision_note" rows="2" />
       </label>
       <button
         v-for="offer in offered"

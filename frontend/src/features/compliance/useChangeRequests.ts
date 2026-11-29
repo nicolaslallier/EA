@@ -11,6 +11,8 @@ import type { ChangeClass, ChangeRequestState } from './complianceLabels'
 export type ChangeRequest = components['schemas']['ChangeRequestRead']
 
 export function useChangeRequests() {
+  /** How many the API holds: past one page, more than the list shows. */
+  const total = ref(0)
   const requests = ref<ChangeRequest[]>([])
   const listing = useLatestRequest()
 
@@ -25,6 +27,7 @@ export function useChangeRequests() {
         ),
       (answer) => {
         requests.value = answer.items
+        total.value = answer.total
       },
     )
   }
@@ -88,6 +91,7 @@ export function useChangeRequests() {
 
   return {
     requests,
+    total,
     status: listing.status,
     error: listing.error,
     load,

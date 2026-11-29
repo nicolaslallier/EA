@@ -1776,6 +1776,9 @@
             },
             "title": "Standard Types",
             "type": "array"
+          },
+          "text_limits": {
+            "$ref": "#/components/schemas/GovernanceTextLimitsRead"
           }
         },
         "required": [
@@ -1784,7 +1787,8 @@
           "standard_types",
           "standard_property",
           "change_classes",
-          "max_dispensation_days"
+          "max_dispensation_days",
+          "text_limits"
         ],
         "title": "ComplianceCatalogueRead",
         "type": "object"
@@ -5102,6 +5106,60 @@
         "title": "Generation",
         "type": "string"
       },
+      "GovernanceTextLimitsRead": {
+        "description": "The longest each text of the register may be, as the domain refuses it (review M4).",
+        "properties": {
+          "assessment_comment": {
+            "title": "Assessment Comment",
+            "type": "integer"
+          },
+          "change_assessment": {
+            "title": "Change Assessment",
+            "type": "integer"
+          },
+          "change_description": {
+            "title": "Change Description",
+            "type": "integer"
+          },
+          "change_title": {
+            "title": "Change Title",
+            "type": "integer"
+          },
+          "conditions": {
+            "title": "Conditions",
+            "type": "integer"
+          },
+          "decision_note": {
+            "title": "Decision Note",
+            "type": "integer"
+          },
+          "justification": {
+            "title": "Justification",
+            "type": "integer"
+          },
+          "review_summary": {
+            "title": "Review Summary",
+            "type": "integer"
+          },
+          "review_title": {
+            "title": "Review Title",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review_title",
+          "review_summary",
+          "assessment_comment",
+          "decision_note",
+          "justification",
+          "conditions",
+          "change_title",
+          "change_description",
+          "change_assessment"
+        ],
+        "title": "GovernanceTextLimitsRead",
+        "type": "object"
+      },
       "GraphRead": {
         "description": "A sub-graph: the nodes and the edges between them, ready to be drawn.",
         "properties": {
@@ -8153,6 +8211,18 @@
             ],
             "title": "Engagement Id"
           },
+          "engagement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engagement's name as copied when the review was opened: kept once it is deleted.",
+            "title": "Engagement Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -8275,6 +8345,18 @@
               }
             ],
             "title": "Engagement Id"
+          },
+          "engagement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engagement's name as copied when the review was opened: kept once it is deleted.",
+            "title": "Engagement Name"
           },
           "id": {
             "format": "uuid",

@@ -12,8 +12,13 @@ import {
   type DispensationDecision,
 } from './complianceLabels'
 import type { Dispensation } from './useDispensations'
+import type { TextLimits } from './useGovernanceCatalogue'
 
-defineProps<{ dispensations: Dispensation[]; selected: string }>()
+defineProps<{
+  dispensations: Dispensation[]
+  selected: string
+  limits?: TextLimits | undefined
+}>()
 const emit = defineEmits<{
   select: [id: string]
   decide: [
@@ -72,7 +77,7 @@ function decide(dispensation: Dispensation, decision: DispensationDecision): voi
         >
           <label>
             Motif
-            <textarea v-model="note" maxlength="2000" rows="2" />
+            <textarea v-model="note" :maxlength="limits?.decision_note" rows="2" />
           </label>
           <button
             v-for="decision in item.decisions"

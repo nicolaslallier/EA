@@ -15,6 +15,8 @@ export type Review = components['schemas']['ReviewRead']
 export type ReviewSummary = components['schemas']['ReviewSummaryRead']
 
 export function useReviews() {
+  /** How many the API holds: past one page, more than the list shows. */
+  const total = ref(0)
   const reviews = ref<ReviewSummary[]>([])
   const review = ref<Review | null>(null)
   const listing = useLatestRequest()
@@ -31,6 +33,7 @@ export function useReviews() {
         ),
       (answer) => {
         reviews.value = answer.items
+        total.value = answer.total
       },
     )
   }
@@ -69,6 +72,7 @@ export function useReviews() {
 
   return {
     reviews,
+    total,
     status: listing.status,
     error: listing.error,
     review,

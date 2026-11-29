@@ -30,6 +30,7 @@ import ReviewSheet from './ReviewSheet.vue'
 import { useChangeRequests, type ChangeRequest } from './useChangeRequests'
 import { useContracts } from './useContracts'
 import { useDispensations, type Dispensation, type RegisterFilter } from './useDispensations'
+import { useGovernanceCatalogue } from './useGovernanceCatalogue'
 import { useReviews } from './useReviews'
 
 const route = useRoute()
@@ -56,6 +57,22 @@ const reviews = useReviews()
 const register = useDispensations()
 const contracts = useContracts()
 const changes = useChangeRequests()
+const catalogue = useGovernanceCatalogue()
+void catalogue.load()
+const limits = computed(() => catalogue.limits.value ?? undefined)
+
+/** « N sur total » when the API holds more than the one page drawn (review M3). */
+const truncation = computed(() => {
+  const [shown, total] =
+    tab.value === 'revues'
+      ? [reviews.reviews.value.length, reviews.total.value]
+      : tab.value === 'derogations'
+        ? [register.dispensations.value.length, register.total.value]
+        : tab.value === 'contrats'
+          ? [contracts.contracts.value.length, contracts.total.value]
+          : [changes.requests.value.length, changes.total.value]
+  return total > shown ? `${shown} sur ${total} affichés : filtrez pour voir les autres.` : ''
+})
 
 function reviewState(value: string): ReviewState | undefined {
   return Object.hasOwn(REVIEW_STATE_LABELS, value) ? (value as ReviewState) : undefined
@@ -198,6 +215,8 @@ async function submit(): Promise<void> {
       </select>
     </label>
 
+    <p v-if="truncation" role="note" class="truncated">{{ truncation }}</p>
+
     <div v-if="tab === 'revues'" role="tabpanel" aria-label="Revues">
       <p v-if="reviews.status.value === 'loading'" role="status">Chargement…</p>
       <p v-else-if="reviews.error.value" role="alert">
@@ -211,6 +230,7 @@ async function submit(): Promise<void> {
           }}</RouterLink>
           <span> · {{ REVIEW_STATE_LABELS[item.state] }}</span>
           <span v-if="item.subject_name"> · {{ item.subject_name }}</span>
+          <span v-else-if="item.engagement_name"> · {{ item.engagement_name }}</span>
           <span> · {{ item.criteria }} critère(s)</span>
         </li>
       </ul>
@@ -218,7 +238,12 @@ async function submit(): Promise<void> {
       <p v-else-if="openReview && reviews.reviewError.value" role="alert">
         {{ reviews.reviewError.value }}
       </p>
-      <ReviewSheet v-if="reviews.review.value" :review="reviews.review.value" @move="moveReview" />
+      <ReviewSheet
+        v-if="reviews.review.value"
+        :review="reviews.review.value"
+        :limits="limits"
+        @move="moveReview"
+      />
     </div>
 
     <div v-else-if="tab === 'derogations'" role="tabpanel" aria-label="Dérogations">
@@ -229,6 +254,7 @@ async function submit(): Promise<void> {
       <DispensationRegister
         v-else
         :dispensations="register.dispensations.value"
+        :limits="limits"
         :selected="param('dispensation')"
         @select="(id) => select('dispensation', id)"
         @decide="decide"
@@ -247,11 +273,11 @@ async function submit(): Promise<void> {
       <form v-if="canWrite" aria-label="Nouvelle demande de changement" @submit.prevent="submit">
         <label>
           Titre
-          <input v-model="title" required maxlength="200" />
+          <input v-model="title" required :maxlength="limits?.change_title" />
         </label>
         <label>
           Description
-          <textarea v-model="description" maxlength="4000" rows="2" />
+          <textarea v-model="description" :maxlength="limits?.change_description" rows="2" />
         </label>
         <button type="submit" :disabled="busy || !title.trim()">Soumettre la demande</button>
         <p v-if="failure" role="alert">{{ failure }}</p>
@@ -263,6 +289,7 @@ async function submit(): Promise<void> {
       <ChangeRequestList
         v-else
         :requests="changes.requests.value"
+        :limits="limits"
         :selected="param('request')"
         @select="(id) => select('request', id)"
         @act="act"
@@ -283,6 +310,9 @@ async function submit(): Promise<void> {
 [role='tab'][aria-selected='true'] {
   font-weight: bold;
   border-bottom: 2px solid currentColor;
+}
+.truncated {
+  font-style: italic;
 }
 .filter,
 form {

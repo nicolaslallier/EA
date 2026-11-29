@@ -13,7 +13,21 @@ import pytest
 import pytest_asyncio
 
 from ea.core.config import Settings
-from ea.domain.compliance import DispensationState
+from ea.domain.change_requests import (
+    MAX_CHANGE_ASSESSMENT,
+    MAX_CHANGE_DESCRIPTION,
+    MAX_CHANGE_TITLE,
+)
+from ea.domain.compliance import (
+    MAX_ASSESSMENT_COMMENT,
+    MAX_CONDITIONS,
+    MAX_DECISION_NOTE,
+    MAX_DISPENSATION_DAYS,
+    MAX_JUSTIFICATION,
+    MAX_REVIEW_SUMMARY,
+    MAX_REVIEW_TITLE,
+    DispensationState,
+)
 from ea.main import create_app
 from ea.services.architecture import ArchitectureService
 from tests.conftest import (
@@ -114,6 +128,22 @@ class TestTheCatalogue:
         ]
         assert len(body["change_classes"]) == 3
         assert "principle" in body["criterion_types"]
+
+    async def test_the_bounds_of_every_text_are_served(self, client: httpx.AsyncClient) -> None:
+        """Review M4: the SPA reads them here rather than restating them."""
+        body = (await client.get("/compliance/levels")).json()
+        assert body["max_dispensation_days"] == MAX_DISPENSATION_DAYS
+        assert body["text_limits"] == {
+            "review_title": MAX_REVIEW_TITLE,
+            "review_summary": MAX_REVIEW_SUMMARY,
+            "assessment_comment": MAX_ASSESSMENT_COMMENT,
+            "decision_note": MAX_DECISION_NOTE,
+            "justification": MAX_JUSTIFICATION,
+            "conditions": MAX_CONDITIONS,
+            "change_title": MAX_CHANGE_TITLE,
+            "change_description": MAX_CHANGE_DESCRIPTION,
+            "change_assessment": MAX_CHANGE_ASSESSMENT,
+        }
 
 
 class TestReviews:

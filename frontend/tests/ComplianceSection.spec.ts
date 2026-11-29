@@ -130,7 +130,30 @@ const ONE_REVIEW: Route = { path: `/compliance/reviews/${REVIEW}`, body: aReview
 const REGISTER: Route = { path: '/dispensations', body: page([aDispensation()]) }
 const REQUESTS: Route = { path: '/change-requests', body: page([aRequest()]) }
 const CONTRACTS: Route = { path: '/compliance/contracts', body: page([]) }
-const ROUTES = [REVIEWS, ONE_REVIEW, REGISTER, REQUESTS, CONTRACTS]
+const LIMITS = {
+  review_title: 200,
+  review_summary: 4000,
+  assessment_comment: 2000,
+  decision_note: 1234,
+  justification: 4000,
+  conditions: 2000,
+  change_title: 77,
+  change_description: 888,
+  change_assessment: 999,
+}
+const CATALOGUE: Route = {
+  path: '/compliance/levels',
+  body: {
+    levels: [],
+    criterion_types: [],
+    standard_types: [],
+    standard_property: 'standard_status',
+    change_classes: [],
+    max_dispensation_days: 731,
+    text_limits: LIMITS,
+  },
+}
+const ROUTES = [REVIEWS, ONE_REVIEW, REGISTER, REQUESTS, CONTRACTS, CATALOGUE]
 
 async function open(query = '', routes: Route[] = ROUTES) {
   const calls = stubApi(routes)
@@ -269,6 +292,50 @@ describe('ComplianceSection', () => {
     await screen.findByRole('listitem', { name: 'Remplacer le CRM' })
     expect(screen.queryByRole('form', { name: 'Nouvelle demande de changement' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Évaluer' })).toBeNull()
+  })
+
+  it('says when the page shows fewer than the API holds', async () => {
+    const truncated: Route = {
+      path: '/dispensations',
+      body: { ...page([aDispensation()]), total: 350 },
+    }
+    await open('?tab=derogations', [truncated, ...ROUTES])
+
+    expect(await screen.findByText(/1 sur 350/)).toBeTruthy()
+  })
+
+  it('says nothing when the page holds everything', async () => {
+    await open('?tab=derogations')
+
+    await screen.findByRole('listitem', { name: /CRM/ })
+    expect(screen.queryByText(/ sur \d+/)).toBeNull()
+  })
+
+  it('reads the bounds of its texts from the API', async () => {
+    await open('?tab=demandes')
+
+    const title = await screen.findByRole('textbox', { name: 'Titre' })
+    await waitFor(() => {
+      expect(title.getAttribute('maxlength')).toBe('77')
+    })
+    expect(screen.getByRole('textbox', { name: 'Description' }).getAttribute('maxlength')).toBe(
+      '888',
+    )
+  })
+
+  it('names the engagement a review judged, even once it is deleted', async () => {
+    const orphan: Route = {
+      path: `/compliance/reviews/${REVIEW}`,
+      body: aReview({
+        subject_element_id: null,
+        subject_name: null,
+        engagement_id: null,
+        engagement_name: 'Refonte',
+      }),
+    }
+    await open(`?tab=revues&review=${REVIEW}`, [orphan, ...ROUTES])
+
+    expect(await screen.findByText(/engagement : Refonte/)).toBeTruthy()
   })
 
   it('labels the dispensation_expired rule', () => {

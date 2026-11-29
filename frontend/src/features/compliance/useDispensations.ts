@@ -14,6 +14,8 @@ export type Dispensation = components['schemas']['DispensationRead']
 export type RegisterFilter = DispensationState | 'expired' | ''
 
 export function useDispensations() {
+  /** How many the API holds: past one page, more than the list shows. */
+  const total = ref(0)
   const dispensations = ref<Dispensation[]>([])
   const listing = useLatestRequest()
 
@@ -29,6 +31,7 @@ export function useDispensations() {
         ),
       (answer) => {
         dispensations.value = answer.items
+        total.value = answer.total
       },
     )
   }
@@ -55,6 +58,7 @@ export function useDispensations() {
 
   return {
     dispensations,
+    total,
     status: listing.status,
     error: listing.error,
     load,

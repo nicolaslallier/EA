@@ -3205,6 +3205,7 @@ export interface components {
             standard_property: string;
             /** Standard Types */
             standard_types: components["schemas"]["ElementType"][];
+            text_limits: components["schemas"]["GovernanceTextLimitsRead"];
         };
         /**
          * ComplianceLevel
@@ -4635,6 +4636,30 @@ export interface components {
          */
         Generation: "live" | "frozen";
         /**
+         * GovernanceTextLimitsRead
+         * @description The longest each text of the register may be, as the domain refuses it (review M4).
+         */
+        GovernanceTextLimitsRead: {
+            /** Assessment Comment */
+            assessment_comment: number;
+            /** Change Assessment */
+            change_assessment: number;
+            /** Change Description */
+            change_description: number;
+            /** Change Title */
+            change_title: number;
+            /** Conditions */
+            conditions: number;
+            /** Decision Note */
+            decision_note: number;
+            /** Justification */
+            justification: number;
+            /** Review Summary */
+            review_summary: number;
+            /** Review Title */
+            review_title: number;
+        };
+        /**
          * GraphRead
          * @description A sub-graph: the nodes and the edges between them, ready to be drawn.
          */
@@ -5968,6 +5993,11 @@ export interface components {
             /** Engagement Id */
             engagement_id: string | null;
             /**
+             * Engagement Name
+             * @description The engagement's name as copied when the review was opened: kept once it is deleted.
+             */
+            engagement_name?: string | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -6009,6 +6039,11 @@ export interface components {
             criteria: number;
             /** Engagement Id */
             engagement_id: string | null;
+            /**
+             * Engagement Name
+             * @description The engagement's name as copied when the review was opened: kept once it is deleted.
+             */
+            engagement_name?: string | null;
             /**
              * Id
              * Format: uuid

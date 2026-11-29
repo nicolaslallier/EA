@@ -15,13 +15,18 @@ import {
   type ChangeRequestAction,
 } from './complianceLabels'
 import type { ChangeRequest } from './useChangeRequests'
+import type { TextLimits } from './useGovernanceCatalogue'
 
 export type ChangeGesture =
   | { action: 'assess'; classification: ChangeClass; assessment: string }
   | { action: 'approve' | 'reject'; note: string }
   | { action: 'close' }
 
-defineProps<{ requests: ChangeRequest[]; selected: string }>()
+defineProps<{
+  requests: ChangeRequest[]
+  selected: string
+  limits?: TextLimits | undefined
+}>()
 const emit = defineEmits<{
   select: [id: string]
   act: [request: ChangeRequest, gesture: ChangeGesture, done: (failure: unknown) => void]
@@ -96,12 +101,12 @@ function act(request: ChangeRequest, action: ChangeRequestAction): void {
             </label>
             <label>
               Analyse
-              <textarea v-model="assessment" maxlength="4000" rows="2" />
+              <textarea v-model="assessment" :maxlength="limits?.change_assessment" rows="2" />
             </label>
           </template>
           <label v-if="offered(item).some((offer) => offer.needs_approver)">
             Motif
-            <textarea v-model="note" maxlength="2000" rows="2" />
+            <textarea v-model="note" :maxlength="limits?.decision_note" rows="2" />
           </label>
           <button
             v-for="offer in offered(item)"
