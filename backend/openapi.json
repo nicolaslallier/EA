@@ -1115,6 +1115,17 @@
               }
             ],
             "title": "Package Id"
+          },
+          "viewpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewpointId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element."
           }
         },
         "required": [
@@ -1184,6 +1195,17 @@
           },
           "source": {
             "$ref": "#/components/schemas/ViewSource"
+          },
+          "viewpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewpointId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element."
           }
         },
         "required": [
@@ -1511,6 +1533,15 @@
             "title": "Objects",
             "type": "array"
           },
+          "outside_viewpoint_element_ids": {
+            "description": "Boxes whose element type the declared viewpoint does not show: drawn, kept, and reported by the quality rule `outside_viewpoint`.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Outside Viewpoint Element Ids",
+            "type": "array"
+          },
           "package_id": {
             "anyOf": [
               {
@@ -1550,6 +1581,16 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "viewpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewpointId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1561,6 +1602,8 @@
           "package_id",
           "generation",
           "source",
+          "viewpoint",
+          "outside_viewpoint_element_ids",
           "revision",
           "nodes",
           "objects",
@@ -1622,6 +1665,16 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "viewpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewpointId"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1631,6 +1684,7 @@
           "node_count",
           "package_id",
           "generation",
+          "viewpoint",
           "created_at",
           "updated_at"
         ],
@@ -1823,7 +1877,7 @@
       },
       "DiagramUpdate": {
         "additionalProperties": false,
-        "description": "A partial update. An omitted field keeps its stored value.\n\n`package_id` is three-valued like a package's `parent_id`: absent keeps the\npackage, `null` puts the diagram at the root.",
+        "description": "A partial update. An omitted field keeps its stored value.\n\n`package_id` is three-valued like a package's `parent_id`: absent keeps the\npackage, `null` puts the diagram at the root. `viewpoint` too: absent keeps it,\n`null` removes it.",
         "properties": {
           "description": {
             "anyOf": [
@@ -1861,6 +1915,17 @@
               }
             ],
             "title": "Package Id"
+          },
+          "viewpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewpointId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element."
           }
         },
         "title": "DiagramUpdate",
@@ -3503,6 +3568,17 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "viewpoint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewpointId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element."
           }
         },
         "required": [
@@ -5575,7 +5651,8 @@
           "missing_property",
           "no_description",
           "inconsistent_relationship",
-          "unreadable_property"
+          "unreadable_property",
+          "outside_viewpoint"
         ],
         "title": "RuleCode",
         "type": "string"
@@ -6594,6 +6671,106 @@
           "recursive"
         ],
         "title": "ViewSource",
+        "type": "object"
+      },
+      "ViewpointCategory": {
+        "description": "How Appendix C groups its viewpoints: four kinds of basic ones, then three families.",
+        "enum": [
+          "composition",
+          "support",
+          "cooperation",
+          "realization",
+          "motivation",
+          "strategy",
+          "implementation_migration"
+        ],
+        "title": "ViewpointCategory",
+        "type": "string"
+      },
+      "ViewpointId": {
+        "description": "Every viewpoint of Appendix C. The value is the wire and storage form.",
+        "enum": [
+          "organization",
+          "application_structure",
+          "information_structure",
+          "technology",
+          "layered",
+          "physical",
+          "product",
+          "application_usage",
+          "technology_usage",
+          "business_process_cooperation",
+          "application_cooperation",
+          "service_realization",
+          "implementation_deployment",
+          "stakeholder",
+          "goal_realization",
+          "requirements_realization",
+          "motivation",
+          "strategy",
+          "capability",
+          "value_stream",
+          "outcome_realization",
+          "resource",
+          "project",
+          "migration",
+          "implementation_migration"
+        ],
+        "title": "ViewpointId",
+        "type": "string"
+      },
+      "ViewpointRead": {
+        "description": "One viewpoint of Appendix C (docs/adr/0081): who it is for, and what it may show.\n\n`element_types` is the **effective** list - junction and grouping included - in the order\nof `/metamodel`, so a client hands it as it is to `GET /elements?element_type=`.",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/ViewpointCategory"
+          },
+          "concerns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Concerns",
+            "type": "array"
+          },
+          "element_types": {
+            "items": {
+              "$ref": "#/components/schemas/ElementType"
+            },
+            "title": "Element Types",
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ViewpointId"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "relationship_types": {
+            "items": {
+              "$ref": "#/components/schemas/RelationshipType"
+            },
+            "title": "Relationship Types",
+            "type": "array"
+          },
+          "stakeholders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stakeholders",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "stakeholders",
+          "concerns",
+          "element_types",
+          "relationship_types"
+        ],
+        "title": "ViewpointRead",
         "type": "object"
       }
     },
@@ -8837,7 +9014,7 @@
     },
     "/diagrams/{diagram_id}/layout": {
       "put": {
-        "description": "Replace the whole scene of a diagram at once.\n\n`revision` is the one the client read; if somebody saved since, nothing is\nwritten and the answer is a 409 `diagram_revision_conflict`. Otherwise the\nnew revision comes back in `X-Diagram-Revision`. Each element must exist\nand appear once, and a route may only name a link joining two placed\nelements; otherwise nothing is written.",
+        "description": "Replace the whole scene of a diagram at once.\n\n`revision` is the one the client read; if somebody saved since, nothing is\nwritten and the answer is a 409 `diagram_revision_conflict`. Otherwise the\nnew revision comes back in `X-Diagram-Revision`. Each element must exist\nand appear once, and a route may only name a link joining two placed\nelements; otherwise nothing is written. Under a declared viewpoint, a box it\ndoes not show cannot be *added*, nor a route drawn for a link of a type it\ndoes not show: 422 `outside_viewpoint` (docs/adr/0081).",
         "operationId": "replace_diagram_layout_diagrams__diagram_id__layout_put",
         "parameters": [
           {
@@ -13824,7 +14001,7 @@
     },
     "/metamodel/relationships": {
       "get": {
-        "description": "Which relationships may run between two element types, strongest first.",
+        "description": "Which relationships may run between two element types, strongest first.\n\nWith `viewpoint`, narrowed to what a diagram declaring it may draw (docs/adr/0081), so a\nclient never intersects two lists itself.",
         "operationId": "read_permitted_relationships_metamodel_relationships_get",
         "parameters": [
           {
@@ -13845,6 +14022,24 @@
             "schema": {
               "$ref": "#/components/schemas/ElementType",
               "description": "Type of the element the link ends at."
+            }
+          },
+          {
+            "description": "Only what this viewpoint shows: nothing if either end is outside it.",
+            "in": "query",
+            "name": "viewpoint",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ViewpointId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only what this viewpoint shows: nothing if either end is outside it.",
+              "title": "Viewpoint"
             }
           }
         ],
@@ -13900,6 +14095,57 @@
           }
         ],
         "summary": "Read Permitted Relationships",
+        "tags": [
+          "metamodel"
+        ]
+      }
+    },
+    "/metamodel/viewpoints": {
+      "get": {
+        "description": "The viewpoints of ArchiMate 3.2, Appendix C: audience, concerns and what each may show.\n\nApart from `GET /metamodel`, which nearly every screen loads: 25 viewpoints would weigh\non every call for the few that need them.",
+        "operationId": "read_viewpoints_metamodel_viewpoints_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ViewpointRead"
+                  },
+                  "title": "Response Read Viewpoints Metamodel Viewpoints Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Viewpoints",
         "tags": [
           "metamodel"
         ]

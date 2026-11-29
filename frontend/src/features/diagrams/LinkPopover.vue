@@ -4,20 +4,22 @@
 //
 // It does not know what ArchiMate permits; it asks `/metamodel/relationships`
 // for the pair — through the relations panel's own composable — and offers
-// only the answer.
+// only the answer, narrowed by the diagram's viewpoint when it declares one
+// (docs/adr/0081).
 import { computed, ref, watch } from 'vue'
 
 import { messageOf } from '../../lib/api'
 import { ACCESS_LABELS, RELATIONSHIP_LABELS } from '../relationships/labels'
 import type { AccessType, RelationshipType } from '../relationships/useElementRelationships'
 import { useElementRelationships } from '../relationships/useElementRelationships'
-import type { ElementRead, RelationshipCreate } from './useDiagram'
+import type { ElementRead, RelationshipCreate, ViewpointId } from './useDiagram'
 
 const props = defineProps<{
   source: ElementRead
   target: ElementRead
   /** Creates the relationship; a refusal is thrown and shown here. */
   connect: (payload: RelationshipCreate) => Promise<void>
+  viewpoint?: ViewpointId | null
 }>()
 
 const emit = defineEmits<{ done: []; cancel: [] }>()
@@ -42,7 +44,11 @@ watch(
     failure.value = ''
     answered.value = false
     relations.clearPermitted()
-    await relations.loadPermitted(props.source.element_type, props.target.element_type)
+    await relations.loadPermitted(
+      props.source.element_type,
+      props.target.element_type,
+      props.viewpoint,
+    )
     answered.value = true
   },
   { immediate: true },

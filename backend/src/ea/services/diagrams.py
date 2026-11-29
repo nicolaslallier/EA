@@ -18,6 +18,13 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from ea.domain.archimate import (
+    VIEWPOINTS,
+    Viewpoint,
+    ViewpointId,
+    refuse_types_outside,
+    viewpoint_refusal,
+)
 from ea.domain.audit import AuditAction, diagram_view, scene_views
 from ea.domain.diagram_objects import DiagramEdge, DiagramObject, DiagramScene, check_scene
 from ea.domain.diagrams import MAX_DIAGRAMS, Diagram, DiagramDetail, DiagramNode, check_layout
@@ -32,6 +39,7 @@ from ea.domain.errors import (
     PackageNotFoundError,
     ScopeTooLargeError,
     UnknownLayoutElementError,
+    ViewpointViolationError,
 )
 from ea.domain.generated_views import (
     MAX_GENERATED_MEMBERS,
@@ -42,6 +50,7 @@ from ea.domain.generated_views import (
     resolve_members,
 )
 from ea.domain.packages import UNSET, Unset, descendants_of
+from ea.domain.ports import GraphView
 from ea.domain.timeline import Lifespan
 from ea.services.audit import AuditTrail
 from ea.services.caller import logged, require_caller, require_editor
@@ -51,7 +60,8 @@ if TYPE_CHECKING:
     from uuid import UUID
 
     from ea.domain.audit import AuditEvent
-    from ea.domain.ports import DiagramRepository, GraphView, PackageRepository, ViewSourceResolver
+    from ea.domain.model import Element
+    from ea.domain.ports import DiagramRepository, PackageRepository, ViewSourceResolver
     from ea.services.architecture import ArchitectureService
 
 Clock = Callable[[], datetime]
@@ -65,6 +75,48 @@ def _utc_now() -> datetime:
 
 def _not_found(diagram_id: UUID) -> DiagramNotFoundError:
     return DiagramNotFoundError(f"no diagram with id {diagram_id}")
+
+
+def _viewpoint_of(diagram: Diagram) -> Viewpoint | None:
+    return VIEWPOINTS[diagram.viewpoint] if diagram.viewpoint is not None else None
+
+
+def _within(viewpoint: Viewpoint | None, graph: GraphView) -> GraphView:
+    """What a live view shows under its viewpoint: the members it admits, the links between them."""
+    if viewpoint is None:
+        return graph
+    elements = tuple(e for e in graph.elements if viewpoint.permits_element(e.element_type))
+    kept = {e.id for e in elements}
+    return GraphView(
+        elements=elements,
+        relationships=tuple(
+            link
+            for link in graph.relationships
+            if link.relationship_type in viewpoint.relationship_types
+            and link.source_id in kept
+            and link.target_id in kept
+        ),
+    )
+
+
+def _links_within(viewpoint: Viewpoint | None, graph: GraphView) -> GraphView:
+    """A drawn diagram keeps every box; only the links of a type it does not admit are hidden."""
+    if viewpoint is None:
+        return graph
+    return GraphView(
+        elements=graph.elements,
+        relationships=tuple(
+            link
+            for link in graph.relationships
+            if link.relationship_type in viewpoint.relationship_types
+        ),
+    )
+
+
+def _outside(viewpoint: Viewpoint | None, elements: Sequence[Element]) -> frozenset[UUID]:
+    if viewpoint is None:
+        return frozenset()
+    return frozenset(e.id for e in elements if not viewpoint.permits_element(e.element_type))
 
 
 class DiagramService:
@@ -120,12 +172,21 @@ class DiagramService:
             raise PackageNotFoundError(msg)
 
     async def create(
-        self, *, name: str, description: str = "", package_id: UUID | None = None
+        self,
+        *,
+        name: str,
+        description: str = "",
+        package_id: UUID | None = None,
+        viewpoint: ViewpointId | None = None,
     ) -> Diagram:
         require_editor()
         await self._require_package(package_id)
         diagram = Diagram.create(
-            name=name, description=description, now=self._now(), package_id=package_id
+            name=name,
+            description=description,
+            now=self._now(),
+            package_id=package_id,
+            viewpoint=viewpoint,
         )
 
         def created(stored: Diagram) -> tuple[AuditEvent, ...]:
@@ -158,10 +219,12 @@ class DiagramService:
         """
         require_caller()
         diagram = await self.get(diagram_id)
+        viewpoint = _viewpoint_of(diagram)
         if diagram.generation is Generation.LIVE:
-            # No box is stored: who is on it is what the source yields now (docs/adr/0071).
+            # No box is stored: who is on it is what the source yields now (docs/adr/0071),
+            # narrowed to what its viewpoint shows, so a live view is never outside it.
             members = await self._members_of(diagram)
-            graph = await self._architecture.view_of(members)
+            graph = _within(viewpoint, await self._architecture.view_of(members))
             live_elements, live_links = self._out_of_period(graph, as_of)
             return DiagramDetail(
                 diagram=diagram,
@@ -173,8 +236,11 @@ class DiagramService:
         nodes = await self._repository.nodes_of(diagram_id)
         objects = await self._repository.objects_of(diagram_id)
         edges = await self._repository.edges_of(diagram_id)
-        graph = await self._architecture.view_of(
-            [node.element_id for node in nodes], link_limit=link_limit
+        graph = _links_within(
+            viewpoint,
+            await self._architecture.view_of(
+                [node.element_id for node in nodes], link_limit=link_limit
+            ),
         )
         present = {element.id for element in graph.elements}
         linked = {link.id for link in graph.relationships}
@@ -187,6 +253,7 @@ class DiagramService:
             edges=tuple(edge for edge in edges if edge.relationship_id in linked),
             inactive_elements=inactive_elements,
             inactive_relationships=inactive_links,
+            outside_viewpoint=_outside(viewpoint, graph.elements),
         )
 
     @staticmethod
@@ -215,13 +282,20 @@ class DiagramService:
         name: str | None = None,
         description: str | None = None,
         package_id: UUID | Unset | None = UNSET,
+        viewpoint: ViewpointId | Unset | None = UNSET,
     ) -> Diagram:
+        """Rename, describe, file or declare a viewpoint. Declaring one on a populated diagram
+        is accepted and moves no `revision`: what is already drawn is reported, not refused."""
         require_editor()
         current = await self.get(diagram_id)
         if not isinstance(package_id, Unset):
             await self._require_package(package_id)
         revised = current.revise(
-            name=name, description=description, package_id=package_id, now=self._now()
+            name=name,
+            description=description,
+            package_id=package_id,
+            viewpoint=viewpoint,
+            now=self._now(),
         )
 
         def events(before: Diagram) -> tuple[AuditEvent, ...]:
@@ -298,6 +372,7 @@ class DiagramService:
         if stray:
             msg = f"no relationship between two elements of the diagram: {', '.join(stray)}"
             raise ValueError(msg)
+        await self._keep_to_viewpoint(diagram, scene, graph)
 
         def events(before: DiagramScene) -> tuple[AuditEvent, ...]:
             old, new = scene_views(before, scene, revision=revision)
@@ -331,6 +406,33 @@ class DiagramService:
         )
         return stored
 
+    async def _keep_to_viewpoint(
+        self, diagram: Diagram, scene: DiagramScene, graph: GraphView
+    ) -> None:
+        """Refuse a box *added* outside the viewpoint, and a route for a link it does not admit.
+
+        A box already stored stays and moves (docs/adr/0081): declaring a viewpoint on a
+        populated diagram must not make it unsavable. Checked outside the row lock; a
+        viewpoint changed meanwhile is the quality rule's to report.
+        """
+        viewpoint = _viewpoint_of(diagram)
+        if viewpoint is None:
+            return
+        stored = {node.element_id for node in await self._repository.nodes_of(diagram.id)}
+        types = {element.id: element.element_type for element in graph.elements}
+        refuse_types_outside(
+            viewpoint.id,
+            [types[n.element_id] for n in scene.nodes if n.element_id not in stored],
+        )
+        kinds = {link.id: link.relationship_type for link in graph.relationships}
+        refused = [
+            kinds[edge.relationship_id].value
+            for edge in scene.edges
+            if kinds[edge.relationship_id] not in viewpoint.relationship_types
+        ]
+        if refused:
+            raise ViewpointViolationError(viewpoint_refusal(viewpoint, refused, "route(s)"))
+
     # --- Generated views (docs/adr/0071) -------------------------------------
 
     def _resolver(self) -> ViewSourceResolver:
@@ -346,16 +448,23 @@ class DiagramService:
         found = await self._resolver().members(diagram.source, limit=MAX_GENERATED_MEMBERS)
         return resolve_members(found)
 
-    async def generate(self, *, name: str, source: ViewSource) -> DiagramDetail:
+    async def generate(
+        self, *, name: str, source: ViewSource, viewpoint: ViewpointId | None = None
+    ) -> DiagramDetail:
         """A new live view of everything a query or a package yields.
 
         The source is read once now, to refuse a missing one and one too big for a
-        diagram; nothing of it is stored but the reference.
+        diagram; nothing of it is stored but the reference. Under a viewpoint, the view
+        shows only the members it admits; the ceiling is still judged on the whole source.
         """
         require_editor()
         resolve_members(await self._resolver().members(source, limit=MAX_GENERATED_MEMBERS))
         diagram = Diagram.create(
-            name=name, now=self._now(), generation=Generation.LIVE, source=source
+            name=name,
+            now=self._now(),
+            generation=Generation.LIVE,
+            source=source,
+            viewpoint=viewpoint,
         )
 
         def generated(stored: Diagram) -> tuple[AuditEvent, ...]:
@@ -375,7 +484,8 @@ class DiagramService:
         diagram = await self._frozen(diagram_id)
         stored = [node.element_id for node in await self._repository.nodes_of(diagram_id)]
         added, removed = diff_members(stored, await self._members_of(diagram))
-        return SourceDiff(added=(await self._architecture.view_of(added)).elements, removed=removed)
+        shown = _within(_viewpoint_of(diagram), await self._architecture.view_of(added))
+        return SourceDiff(added=shown.elements, removed=removed)
 
     async def freeze(
         self, diagram_id: UUID, nodes: Sequence[DiagramNode], *, revision: int
@@ -392,7 +502,11 @@ class DiagramService:
             raise DiagramNotGeneratedError("this diagram was drawn by hand: it has no source")
         if diagram.generation is Generation.FROZEN:
             raise DiagramNotLiveError("this view is already frozen")
-        members = set(await self._members_of(diagram))
+        shown = _within(
+            _viewpoint_of(diagram),
+            await self._architecture.view_of(await self._members_of(diagram)),
+        )
+        members = {element.id for element in shown.elements}
         strangers = [n for n in layout if n.element_id not in members]
         if strangers:
             msg = f"{len(strangers)} box(es) are not in the source of this view"

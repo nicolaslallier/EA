@@ -279,6 +279,71 @@ describe('useDiagram', () => {
     expect(editor.saveError.value).toContain('ne sont plus enregistrées')
   })
 
+  it('says a refused save was the viewpoint, in words a person reads', async () => {
+    const { editor } = await opened([
+      READ,
+      {
+        ...SAVE,
+        status: 422,
+        body: { error: 'outside_viewpoint', detail: "the viewpoint 'organization' does not admit node" },
+      },
+    ])
+
+    editor.place(B, { x: 0, y: 0 })
+    await pause()
+
+    expect(editor.saveError.value).toContain("Le point de vue de ce diagramme n'admet pas")
+    expect(editor.refused.value).toBe(true)
+  })
+
+  it('reads the viewpoint and the boxes outside it from the answer', async () => {
+    stubApi([
+      {
+        path: `/diagrams/${DIAGRAM_ID}`,
+        body: aDiagram({ viewpoint: 'organization', outside_viewpoint_element_ids: [A.id] }),
+      },
+    ])
+    const editor = useDiagram()
+
+    await editor.open(DIAGRAM_ID)
+
+    expect(editor.viewpoint.value).toBe('organization')
+    expect(editor.outsideIds.value).toEqual([A.id])
+  })
+
+  it('saves the pending layout before it declares a viewpoint', async () => {
+    const { calls, editor } = await opened([
+      READ,
+      SAVE,
+      { method: 'PATCH', path: `/diagrams/${DIAGRAM_ID}`, body: {} },
+    ])
+
+    editor.place(B, { x: 0, y: 0 })
+    await editor.declareViewpoint('organization')
+
+    const writes = calls.filter((call) => call.method !== 'GET').map((call) => call.method)
+    expect(writes).toEqual(['PUT', 'PATCH'])
+  })
+
+  it('declares a viewpoint by a PATCH, then reads the diagram again', async () => {
+    const calls = stubApi([
+      { path: `/diagrams/${DIAGRAM_ID}`, body: aDiagram() },
+      { method: 'PATCH', path: `/diagrams/${DIAGRAM_ID}`, body: {} },
+    ])
+    const editor = useDiagram()
+    await editor.open(DIAGRAM_ID)
+
+    await editor.declareViewpoint('organization')
+    await editor.declareViewpoint(null)
+
+    const patches = calls.filter((call) => call.method === 'PATCH')
+    expect(patches.map((call) => call.body)).toEqual([
+      { viewpoint: 'organization' },
+      { viewpoint: null },
+    ])
+    expect(calls.filter((call) => call.method === 'GET')).toHaveLength(3)
+  })
+
   it('sends a layout whose save failed again when the diagram is closed', async () => {
     const { calls, editor } = await opened([
       READ,
@@ -364,5 +429,26 @@ describe('useElementPalette', () => {
     expect(calls[0].url.searchParams.get('search')).toBe('fact')
     expect(palette.find(B.id)).toEqual(B)
     expect(palette.find(GONE)).toBeUndefined()
+  })
+
+  it('asks the palette for the viewpoint\'s element types only', async () => {
+    const calls = stubApi([{ path: '/elements', body: aPage([A]) }])
+    const palette = useElementPalette()
+
+    await palette.search('', ['application_component', 'junction'])
+
+    expect(calls[0].url.searchParams.getAll('element_type')).toEqual([
+      'application_component',
+      'junction',
+    ])
+  })
+
+  it('asks for every type when the diagram declares none', async () => {
+    const calls = stubApi([{ path: '/elements', body: aPage([A]) }])
+    const palette = useElementPalette()
+
+    await palette.search('fact')
+
+    expect(calls[0].url.searchParams.getAll('element_type')).toEqual([])
   })
 })

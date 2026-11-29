@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from ea.domain.model import StereotypeRef
     from ea.domain.package_versions import Bump, PackageVersion, Publication, PublicationPreview
     from ea.domain.profiles import Profile, Stereotype
+    from ea.domain.quality import ViewpointPlacement
 
 
 @dataclass(slots=True)
@@ -856,6 +857,16 @@ class AnalysisRepository(Protocol):
         self, element_ids: Sequence[UUID], *, limit: int | None = None
     ) -> tuple[Relationship, ...]:
         """Every link with at least one end among these ids; at most `limit` (a SQL LIMIT)."""
+        ...
+
+    async def boxes_under_viewpoint(
+        self, element_ids: Sequence[UUID], *, limit: int | None = None
+    ) -> tuple[ViewpointPlacement, ...]:
+        """The boxes of these elements on drawn diagrams (not live views) declaring a viewpoint.
+
+        At most `limit` (a SQL LIMIT) - the quality run reads one past its ceiling
+        (docs/adr/0081).
+        """
         ...
 
     async def grouped(

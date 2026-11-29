@@ -5,7 +5,7 @@ import { createMemoryHistory } from 'vue-router'
 
 import MetamodelSection from '../src/features/metamodel/MetamodelSection.vue'
 import { createAppRouter } from '../src/router'
-import { aMatrix, METAMODEL, stubApi, type Route } from './support/api'
+import { aMatrix, METAMODEL, stubApi, VIEWPOINTS, type Route } from './support/api'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -20,7 +20,9 @@ const MATRIX: Route = {
   }),
 }
 
-const ROUTES = [PALETTE, MATRIX]
+const LIBRARY: Route = { path: '/metamodel/viewpoints', body: VIEWPOINTS }
+
+const ROUTES = [PALETTE, MATRIX, LIBRARY]
 
 async function open(query = ''): Promise<Router> {
   const router = createAppRouter(createMemoryHistory())
@@ -119,10 +121,30 @@ describe('MetamodelSection', () => {
   it('reports a refused row instead of drawing an empty table', async () => {
     stubApi([
       PALETTE,
+      LIBRARY,
       { path: '/metamodel/matrix', status: 422, body: { error: 'unknown', detail: 'Type inconnu' } },
     ])
     await open('?source=application_component')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Type inconnu')
+  })
+
+  it('keeps the chosen viewpoint in ?viewpoint= and reads it in full', async () => {
+    stubApi(ROUTES)
+    const router = await open()
+
+    const select = await screen.findByLabelText('Point de vue')
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Organisation' })).toBeInTheDocument())
+    await fireEvent.update(select, 'organization')
+
+    await waitFor(() => expect(router.currentRoute.value.query.viewpoint).toBe('organization'))
+    expect(await screen.findByText('enterprise architects, managers')).toBeInTheDocument()
+  })
+
+  it('opens the viewpoint the URL names', async () => {
+    stubApi(ROUTES)
+    await open('?viewpoint=application_cooperation')
+
+    expect(await screen.findByRole('heading', { name: /Coopération applicative/ })).toBeInTheDocument()
   })
 })

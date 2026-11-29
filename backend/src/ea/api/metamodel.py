@@ -15,10 +15,13 @@ from fastapi import APIRouter, Query
 from ea.api.schemas import (
     MetamodelRead,
     RelationshipMatrixRead,
+    ViewpointRead,
 )
 from ea.domain.archimate import (
+    VIEWPOINTS,
     ElementType,
     RelationshipType,
+    ViewpointId,
     permitted_relationships,
 )
 
@@ -35,9 +38,31 @@ async def read_metamodel() -> MetamodelRead:
 async def read_permitted_relationships(
     source: Annotated[ElementType, Query(description="Type of the element the link starts at.")],
     target: Annotated[ElementType, Query(description="Type of the element the link ends at.")],
+    viewpoint: Annotated[
+        ViewpointId | None,
+        Query(description="Only what this viewpoint shows: nothing if either end is outside it."),
+    ] = None,
 ) -> list[RelationshipType]:
-    """Which relationships may run between two element types, strongest first."""
-    return list(permitted_relationships(source, target))
+    """Which relationships may run between two element types, strongest first.
+
+    With `viewpoint`, narrowed to what a diagram declaring it may draw (docs/adr/0081), so a
+    client never intersects two lists itself.
+    """
+    allowed = permitted_relationships(source, target)
+    if viewpoint is None:
+        return list(allowed)
+    declared = VIEWPOINTS[viewpoint]
+    return [r for r in allowed if declared.permits_relationship(r, source, target)]
+
+
+@router.get("/viewpoints", response_model=list[ViewpointRead])
+async def read_viewpoints() -> list[ViewpointRead]:
+    """The viewpoints of ArchiMate 3.2, Appendix C: audience, concerns and what each may show.
+
+    Apart from `GET /metamodel`, which nearly every screen loads: 25 viewpoints would weigh
+    on every call for the few that need them.
+    """
+    return [ViewpointRead.of(viewpoint) for viewpoint in VIEWPOINTS.values()]
 
 
 @router.get("/matrix", response_model=RelationshipMatrixRead)

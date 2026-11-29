@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/vue'
 import { describe, expect, it, vi } from 'vitest'
 
 import InstantiateWizard from '../src/features/diagrams/InstantiateWizard.vue'
-import { anElement } from './support/api'
+import { anElement, VIEWPOINTS } from './support/api'
 
 const TEMPLATE = {
   id: 't1',
@@ -96,5 +96,17 @@ describe('InstantiateWizard', () => {
     draw({ failure: "slot 'app' wants a application_component, got node" })
 
     expect(screen.getByRole('alert')).toHaveTextContent('wants a application_component')
+  })
+
+  it('declares the viewpoint chosen on the diagram it builds', async () => {
+    const { rendered } = draw({ viewpoints: VIEWPOINTS })
+    await fireEvent.update(screen.getByLabelText('Nom de la vue'), 'Coop')
+    await fireEvent.update(screen.getByLabelText('Point de vue'), 'application_cooperation')
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Créer la vue' }))
+
+    expect((rendered.emitted().submit[0] as [{ viewpoint: string }])[0].viewpoint).toBe(
+      'application_cooperation',
+    )
   })
 })

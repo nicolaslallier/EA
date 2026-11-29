@@ -16,6 +16,7 @@ import { BOX_HEIGHT } from '../../lib/graphLayout'
 import ElementDetail from '../elements/ElementDetail.vue'
 import { useElementDetail } from '../elements/useElementDetail'
 import { useMetamodel } from '../metamodel/useMetamodel'
+import { useViewpoints, type ViewpointId } from '../metamodel/useViewpoints'
 import PackageTree from '../packages/PackageTree.vue'
 import ReportDialog from '../reports/ReportDialog.vue'
 import { ALL, ROOT } from '../packages/packageTree'
@@ -45,6 +46,15 @@ const list = useDiagrams()
 const editor = useDiagram()
 const palette = useElementPalette()
 const metamodel = useMetamodel()
+const viewpoints = useViewpoints()
+/** The palette offers only what the diagram's viewpoint admits (docs/adr/0081). */
+const viewpointTypes = computed(() => viewpoints.find(editor.viewpoint.value ?? '')?.element_types)
+const paletteTerm = ref('')
+
+async function searchPalette(term: string): Promise<void> {
+  paletteTerm.value = term
+  await palette.search(term, viewpointTypes.value)
+}
 const detail = useElementDetail()
 const selection = useSelection()
 const exportError = ref('')
@@ -142,6 +152,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onShortcut)
   await Promise.all([
     metamodel.load(),
+    viewpoints.load(),
     packages.load(),
     templates.load(),
     canWrite.value ? savedQueries.load() : undefined,
@@ -195,11 +206,26 @@ watch(
     }
     await Promise.all([
       editor.open(id, asOf.value),
-      palette.status.value === 'idle' ? palette.search('') : undefined,
+      palette.status.value === 'idle' ? searchPalette('') : undefined,
     ])
   },
   { immediate: true },
 )
+
+watch(viewpointTypes, async () => {
+  if (diagramId.value && palette.status.value !== 'idle') {
+    await searchPalette(paletteTerm.value)
+  }
+})
+
+async function declareViewpoint(chosen: ViewpointId | null): Promise<void> {
+  viewFailure.value = ''
+  try {
+    await editor.declareViewpoint(chosen)
+  } catch (caught) {
+    viewFailure.value = messageOf(caught)
+  }
+}
 
 watch(
   selectedId,
@@ -344,10 +370,23 @@ function refreshAfterStereotype(): void {
   void editor.open(diagramId.value, asOf.value)
 }
 
-async function createView(payload: { name: string; source: ViewSource; frozen: boolean }): Promise<void> {
+async function createView(payload: {
+  name: string
+  source: ViewSource
+  frozen: boolean
+  viewpoint: ViewpointId | null
+}): Promise<void> {
   viewFailure.value = ''
   try {
-    const created = unwrap(await api.POST('/diagrams/generate', { body: { name: payload.name, source: payload.source } }))
+    const created = unwrap(
+      await api.POST('/diagrams/generate', {
+        body: {
+          name: payload.name,
+          source: payload.source,
+          ...(payload.viewpoint ? { viewpoint: payload.viewpoint } : {}),
+        },
+      }),
+    )
     if (payload.frozen) {
       await editor.open(created.id)
       await editor.freeze()
@@ -525,6 +564,7 @@ async function exportAs(format: ExportFormat): Promise<void> {
         v-if="creatingView && canWrite"
         :queries="savedQueries.queries.value.map((q) => ({ id: q.id, name: q.name }))"
         :packages="packages.packages.value.map((p) => ({ id: p.id, path: p.path }))"
+        :viewpoints="viewpoints.viewpoints.value"
         @create="createView"
       />
       <p v-if="viewFailure" class="banner banner--error" role="alert">{{ viewFailure }}</p>
@@ -541,6 +581,7 @@ async function exportAs(format: ExportFormat): Promise<void> {
         :search="searchByType"
         :type-label="metamodel.labelOf"
         :failure="wizardFailure"
+        :viewpoints="viewpoints.viewpoints.value"
         @submit="instantiate"
         @cancel="wizardTemplate = null"
       />
@@ -617,6 +658,11 @@ async function exportAs(format: ExportFormat): Promise<void> {
       <button type="button" @click="editor.pasteMine()">Recoller mes modifications</button>
       <button type="button" class="secondary" @click="editor.discardMine()">Les abandonner</button>
     </p>
+    <p v-if="editor.outsideIds.value.length > 0" class="banner" role="status">
+      {{ editor.outsideIds.value.length }} élément{{ editor.outsideIds.value.length > 1 ? 's' : '' }}
+      hors du point de vue de ce diagramme, encadré{{ editor.outsideIds.value.length > 1 ? 's' : '' }}
+      en rouge.
+    </p>
     <p v-if="editor.live.value" class="banner" role="status">
       Vue vivante : recalculée à chaque ouverture depuis sa source, en lecture seule.
       <button v-if="canWrite" type="button" @click="freezeView">Figer</button>
@@ -655,7 +701,7 @@ async function exportAs(format: ExportFormat): Promise<void> {
           :placed="editor.placed.value"
           :error="palette.error.value"
           :type-label="metamodel.labelOf"
-          @search="(term) => palette.search(term)"
+          @search="searchPalette"
           @add="onAdd"
         />
         <AnnotationPalette @add-note="addAnnotation('note')" @add-group="addAnnotation('group')" />
@@ -668,6 +714,7 @@ async function exportAs(format: ExportFormat): Promise<void> {
           :source="link.source"
           :target="link.target"
           :connect="editor.connect"
+          :viewpoint="editor.viewpoint.value"
           @done="link = null"
           @cancel="link = null"
         />
@@ -676,12 +723,15 @@ async function exportAs(format: ExportFormat): Promise<void> {
           :can-undo="editor.canUndo.value"
           :can-redo="editor.canRedo.value"
           :selection-count="selection.ids.value.length"
+          :viewpoint="editor.viewpoint.value"
+          :viewpoints="viewpoints.viewpoints.value"
           @undo="editor.undo"
           @redo="editor.redo"
           @align="arrange"
           @distribute="spread"
           @export="exportAs"
           @save-template="savingTemplate = true"
+          @viewpoint="declareViewpoint"
         />
         <form
           v-if="savingTemplate && canWrite"
@@ -702,6 +752,7 @@ async function exportAs(format: ExportFormat): Promise<void> {
           :type-label="metamodel.labelOf"
           :readonly="!canWrite || editor.live.value"
           :inactive-ids="editor.inactiveIds.value"
+          :outside-ids="editor.outsideIds.value"
           :selection="selection.ids.value"
           :objects="editor.objects.value"
           :routed="editor.edges.value"

@@ -18,6 +18,7 @@ export type RelationshipCreate = components['schemas']['RelationshipCreate']
 export type RelationshipType = components['schemas']['RelationshipType']
 export type ElementType = components['schemas']['ElementType']
 export type AccessType = components['schemas']['AccessType']
+type ViewpointId = components['schemas']['ViewpointId']
 
 /** How many candidates a target search offers before asking for a narrower term. */
 export const CANDIDATE_LIMIT = 20
@@ -98,12 +99,17 @@ export function useElementRelationships() {
    * offers exactly what will be accepted rather than a list of eleven types of
    * which nine would be refused.
    */
-  async function loadPermitted(source: ElementType, target: ElementType): Promise<void> {
+  /** With a `viewpoint`, only what a diagram declaring it may draw (docs/adr/0081). */
+  async function loadPermitted(
+    source: ElementType,
+    target: ElementType,
+    viewpoint?: ViewpointId | null,
+  ): Promise<void> {
     await permission.run(
       async (signal) =>
         unwrap(
           await api.GET('/metamodel/relationships', {
-            params: { query: { source, target } },
+            params: { query: { source, target, ...(viewpoint ? { viewpoint } : {}) } },
             signal,
           }),
         ),

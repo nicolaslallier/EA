@@ -129,6 +129,14 @@ class UnknownLayoutElementError(DomainError):
     """
 
 
+class ViewpointViolationError(DomainError):
+    """A diagram that declares a viewpoint was asked to add what that viewpoint does not show.
+
+    The message names the viewpoint, the refused types and how many boxes or links,
+    never an element's name (docs/adr/0081).
+    """
+
+
 class SearchUnavailableError(DomainError):
     """Semantic search was asked for on a deployment that has no index.
 

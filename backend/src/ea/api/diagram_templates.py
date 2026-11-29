@@ -103,6 +103,7 @@ async def instantiate_template(
         name=body.name,
         bindings=[binding.placed() for binding in body.bindings],
         create_relationships=body.create_relationships,
+        viewpoint=body.viewpoint,
     )
     return DiagramRead.of(detail, freezes=await packages.freezes())
 

@@ -38,7 +38,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import aliased
 
 from ea.db.models.architecture import ElementRecord, RelationshipRecord
-from ea.db.models.diagram import DiagramNodeRecord
+from ea.db.models.diagram import DiagramNodeRecord, DiagramRecord
 from ea.db.models.document import ElementDocument
 from ea.db.models.package import PackageRecord
 from ea.db.unit_of_work import is_query_canceled, reading, shared_transaction, work
@@ -51,7 +51,7 @@ from ea.domain.analytics import (
     RawGroup,
 )
 from ea.domain.approval import ApprovalState
-from ea.domain.archimate import AccessType, ElementType, RelationshipType
+from ea.domain.archimate import AccessType, ElementType, RelationshipType, ViewpointId
 from ea.domain.audit import AUDIT_LISTED_IDS, events_for
 from ea.domain.errors import (
     AddressAlreadyAssignedError,
@@ -62,6 +62,7 @@ from ea.domain.errors import (
     ElementNotFoundError,
     ScopeTooLargeError,
 )
+from ea.domain.generated_views import Generation
 from ea.domain.ipam import ADDRESS_PROPERTY, PREFIX_PROPERTY, VRF_PROPERTY, read_vrf
 from ea.domain.model import Element, Relationship
 from ea.domain.ports import (
@@ -74,6 +75,7 @@ from ea.domain.ports import (
     Held,
     RelationshipChange,
 )
+from ea.domain.quality import ViewpointPlacement
 from ea.domain.query import Direction, PropertyOp, PropertyTest, QueryOrder, RelationTest
 from ea.domain.requirements import MAX_JUNCTION_HOPS, REQUIREMENT_TYPES
 from ea.domain.timeline import MEMBERSHIP, ROADMAP_EDGES, VALID_FROM, VALID_UNTIL
@@ -1141,6 +1143,40 @@ class PostgresArchitectureRepository:
             statement = statement.limit(limit)
         async with reading(self._sessions) as session:
             return tuple(relationship_from_row(row) for row in await session.scalars(statement))
+
+    async def boxes_under_viewpoint(
+        self, element_ids: Sequence[UUID], *, limit: int | None = None
+    ) -> tuple[ViewpointPlacement, ...]:
+        if not element_ids:
+            return ()
+        statement = (
+            select(
+                DiagramNodeRecord.element_id,
+                DiagramRecord.id,
+                DiagramRecord.name,
+                DiagramRecord.viewpoint,
+            )
+            .join(DiagramRecord, DiagramRecord.id == DiagramNodeRecord.diagram_id)
+            .where(
+                DiagramNodeRecord.element_id.in_(list(element_ids)),
+                DiagramRecord.viewpoint.is_not(None),
+                # A live view stores no box; a frozen one is drawn like any other.
+                DiagramRecord.generation.is_distinct_from(Generation.LIVE.value),
+            )
+            .order_by(DiagramRecord.name, DiagramRecord.id, DiagramNodeRecord.element_id)
+        )
+        if limit:
+            statement = statement.limit(limit)
+        async with reading(self._sessions) as session:
+            return tuple(
+                ViewpointPlacement(
+                    element_id=element_id,
+                    diagram_id=diagram_id,
+                    diagram_name=name,
+                    viewpoint=ViewpointId(cast("str", viewpoint)),  # NOT NULL by the WHERE
+                )
+                for element_id, diagram_id, name, viewpoint in await session.execute(statement)
+            )
 
     async def grouped(
         self,

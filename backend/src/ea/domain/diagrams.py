@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Final
 from uuid import UUID, uuid4
 
+from ea.domain.archimate import ViewpointId
 from ea.domain.generated_views import Generation, ViewSource
 from ea.domain.model import reject_nul
 from ea.domain.packages import UNSET, Unset
@@ -84,6 +85,8 @@ class Diagram:
     source: ViewSource | None = None
     #: The package that files this view; `None` is "at the root".
     package_id: UUID | None = None
+    #: The Appendix C viewpoint it keeps to; `None`: any element (docs/adr/0081).
+    viewpoint: ViewpointId | None = None
 
     @classmethod
     def create(
@@ -95,6 +98,7 @@ class Diagram:
         package_id: UUID | None = None,
         generation: Generation | None = None,
         source: ViewSource | None = None,
+        viewpoint: ViewpointId | None = None,
     ) -> Diagram:
         if (generation is None) != (source is None):
             msg = "a generated view has a source and a generation, a hand-drawn one has neither"
@@ -108,6 +112,7 @@ class Diagram:
             package_id=package_id,
             generation=generation,
             source=source,
+            viewpoint=viewpoint,
         )
 
     def revise(
@@ -117,10 +122,13 @@ class Diagram:
         name: str | None = None,
         description: str | None = None,
         package_id: UUID | Unset | None = UNSET,
+        viewpoint: ViewpointId | Unset | None = UNSET,
     ) -> Diagram:
-        """The same diagram under a new name, description or package; an omitted one is kept.
+        """The same diagram under a new name, description, package or viewpoint; an omitted
+        one is kept.
 
         `package_id=None` is the root; leaving it out (`UNSET`) is "do not move".
+        `viewpoint=None` removes the viewpoint; `UNSET` keeps it.
         """
         return replace(
             self,
@@ -129,6 +137,7 @@ class Diagram:
             if description is None
             else reject_nul(description, "a diagram description").strip(),
             package_id=self.package_id if isinstance(package_id, Unset) else package_id,
+            viewpoint=self.viewpoint if isinstance(viewpoint, Unset) else viewpoint,
             updated_at=now,
         )
 
@@ -154,6 +163,8 @@ class DiagramDetail:
     #: On the `as_of` day asked, what is out of period - greyed by the SPA, never removed.
     inactive_elements: frozenset[UUID] = frozenset()
     inactive_relationships: frozenset[UUID] = frozenset()
+    #: Boxes whose element type the declared viewpoint does not show (docs/adr/0081).
+    outside_viewpoint: frozenset[UUID] = frozenset()
 
 
 def check_layout(nodes: Sequence[DiagramNode]) -> tuple[DiagramNode, ...]:

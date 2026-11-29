@@ -130,6 +130,7 @@ from ea.domain.errors import (
     UnknownReportTemplateError,
     UnknownScopeError,
     UnsupportedReportSubjectError,
+    ViewpointViolationError,
     WriteConflictError,
 )
 
@@ -191,6 +192,7 @@ _STATUS: Final[dict[type[Exception], tuple[int, str]]] = {
     SavedQueryNotFoundError: (status.HTTP_404_NOT_FOUND, "not_found"),
     DuplicateSavedQueryError: (status.HTTP_409_CONFLICT, "duplicate"),
     UnknownLayoutElementError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown_element"),
+    ViewpointViolationError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "outside_viewpoint"),
     DiagramRevisionConflictError: (status.HTTP_409_CONFLICT, "diagram_revision_conflict"),
     # --- Diagram templates (docs/adr/0072) ---
     TemplateNotFoundError: (status.HTTP_404_NOT_FOUND, "not_found"),

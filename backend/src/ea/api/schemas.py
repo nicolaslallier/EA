@@ -26,6 +26,9 @@ from ea.domain.archimate import (
     Layer,
     RelationshipCategory,
     RelationshipType,
+    Viewpoint,
+    ViewpointCategory,
+    ViewpointId,
     permitted_relationships,
 )
 from ea.domain.audit import (
@@ -569,6 +572,35 @@ class MetamodelRead(BaseModel):
         )
 
 
+class ViewpointRead(BaseModel):
+    """One viewpoint of Appendix C (docs/adr/0081): who it is for, and what it may show.
+
+    `element_types` is the **effective** list - junction and grouping included - in the order
+    of `/metamodel`, so a client hands it as it is to `GET /elements?element_type=`.
+    """
+
+    id: ViewpointId
+    name: str
+    category: ViewpointCategory
+    stakeholders: list[str]
+    concerns: list[str]
+    element_types: list[ElementType]
+    relationship_types: list[RelationshipType]
+
+    @classmethod
+    def of(cls, viewpoint: Viewpoint) -> ViewpointRead:
+        permitted = viewpoint.permitted_element_types
+        return cls(
+            id=viewpoint.id,
+            name=viewpoint.name,
+            category=viewpoint.category,
+            stakeholders=list(viewpoint.stakeholders),
+            concerns=list(viewpoint.concerns),
+            element_types=[t for t in ElementType if t in permitted],
+            relationship_types=[r for r in RelationshipType if r in viewpoint.relationship_types],
+        )
+
+
 class RelationshipRuleRead(BaseModel):
     """Which relationships one source type may open toward one target type."""
 
@@ -978,22 +1010,28 @@ Revision = Annotated[int, Field(ge=0)]
 ObjectText = Annotated[str, Field(max_length=MAX_OBJECT_TEXT)]
 
 
+_VIEWPOINT = "An ArchiMate viewpoint (`GET /metamodel/viewpoints`); null: any element."
+
+
 class DiagramCreate(_Input):
     name: Name
     description: Description = ""
     package_id: UUID | None = None
+    viewpoint: ViewpointId | None = Field(default=None, description=_VIEWPOINT)
 
 
 class DiagramUpdate(_Input):
     """A partial update. An omitted field keeps its stored value.
 
     `package_id` is three-valued like a package's `parent_id`: absent keeps the
-    package, `null` puts the diagram at the root.
+    package, `null` puts the diagram at the root. `viewpoint` too: absent keeps it,
+    `null` removes it.
     """
 
     name: Name | None = None
     description: Description | None = None
     package_id: UUID | None = None
+    viewpoint: ViewpointId | None = Field(default=None, description=_VIEWPOINT)
 
 
 class DiagramNode(_Input):
@@ -1157,6 +1195,7 @@ class ViewSource(_Input):
 class DiagramGenerate(_Input):
     name: Name
     source: ViewSource
+    viewpoint: ViewpointId | None = Field(default=None, description=_VIEWPOINT)
 
 
 class DiagramFreeze(_Input):
@@ -1193,6 +1232,7 @@ class DiagramSummaryRead(BaseModel):
     node_count: int
     package_id: UUID | None
     generation: Generation | None
+    viewpoint: ViewpointId | None
     created_at: datetime
     updated_at: datetime
 
@@ -1205,6 +1245,7 @@ class DiagramSummaryRead(BaseModel):
             node_count=diagram.node_count,
             package_id=diagram.package_id,
             generation=diagram.generation,
+            viewpoint=diagram.viewpoint,
             created_at=diagram.created_at,
             updated_at=diagram.updated_at,
         )
@@ -1221,6 +1262,13 @@ class DiagramRead(BaseModel):
     package_id: UUID | None
     generation: Generation | None
     source: ViewSource | None
+    viewpoint: ViewpointId | None
+    outside_viewpoint_element_ids: list[UUID] = Field(
+        description=(
+            "Boxes whose element type the declared viewpoint does not show: drawn, kept,"
+            " and reported by the quality rule `outside_viewpoint`."
+        )
+    )
     revision: int = Field(
         description="Send it back with the next PUT /layout: a stale one is a 409."
     )
@@ -1259,6 +1307,8 @@ class DiagramRead(BaseModel):
             package_id=diagram.package_id,
             generation=diagram.generation,
             source=ViewSource.of(diagram.source) if diagram.source else None,
+            viewpoint=diagram.viewpoint,
+            outside_viewpoint_element_ids=sorted(detail.outside_viewpoint, key=str),
             revision=diagram.revision,
             nodes=[DiagramNode.of(node) for node in detail.nodes],
             objects=[DiagramObject.of(item) for item in detail.objects],
@@ -2088,6 +2138,8 @@ def fix_hint_of(finding: Finding) -> str:
     """An application link to where the finding is fixed — a route, never code."""
     if finding.rule is RuleCode.INCONSISTENT_RELATIONSHIP:
         return f"/analyse/voisinage?element={finding.element_id}"
+    if finding.rule is RuleCode.OUTSIDE_VIEWPOINT and finding.related_id is not None:
+        return f"/diagrammes?diagram={finding.related_id}"
     return f"/elements?element={finding.element_id}"
 
 
@@ -2728,6 +2780,7 @@ InstantiateBindings = Annotated[list[InstantiateBinding], Field(max_length=MAX_S
 class InstantiateRequest(_Input):
     name: Name
     bindings: InstantiateBindings
+    viewpoint: ViewpointId | None = Field(default=None, description=_VIEWPOINT)
     # Off unless asked for: a template's links are what its author drew, not facts nobody decided.
     create_relationships: bool = False
 

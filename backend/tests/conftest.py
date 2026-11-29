@@ -149,6 +149,7 @@ from ea.domain.ports import (
     Transaction,
 )
 from ea.domain.profiles import MAX_PROFILES, Profile, Stereotype
+from ea.domain.quality import ViewpointPlacement
 from ea.domain.requirements import REQUIREMENT_TYPES
 from ea.domain.saved_queries import SavedQuery, SavedQuerySummary
 from ea.domain.search import (
@@ -467,6 +468,8 @@ class InMemoryRepository:
         self.reads: list[str] = []
         #: Set by `InMemoryPackages`: the tree, for a filter on a package's subtree.
         self.package_tree: InMemoryPackages | None = None
+        #: The boxes on drawn diagrams that declare a viewpoint, as a test lays them out.
+        self.placements: list[ViewpointPlacement] = []
 
     async def add_element(self, element: Element, *, audit: AuditOf[Element]) -> Element:
         events = events_for(audit, element)
@@ -799,6 +802,13 @@ class InMemoryRepository:
             for link in self.relationships.values()
             if link.source_id in ids or link.target_id in ids
         )
+        return found[:limit] if limit else found
+
+    async def boxes_under_viewpoint(
+        self, element_ids: Sequence[UUID], *, limit: int | None = None
+    ) -> tuple[ViewpointPlacement, ...]:
+        ids = set(element_ids)
+        found = tuple(p for p in self.placements if p.element_id in ids)
         return found[:limit] if limit else found
 
     async def grouped(

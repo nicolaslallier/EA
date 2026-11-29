@@ -23,6 +23,7 @@ from ea.db.models.diagram import (
     DiagramRecord,
 )
 from ea.db.unit_of_work import reading, work
+from ea.domain.archimate import ViewpointId
 from ea.domain.audit import events_for
 from ea.domain.diagram_objects import DiagramEdge, DiagramObject, DiagramScene, ObjectKind, Point
 from ea.domain.diagrams import MAX_DIAGRAMS, Diagram, DiagramNode
@@ -87,6 +88,7 @@ def _to_diagram(row: DiagramRecord, node_count: int) -> Diagram:
         revision=row.revision,
         generation=Generation(row.generation) if row.generation else None,
         source=_source_of(row),
+        viewpoint=ViewpointId(row.viewpoint) if row.viewpoint else None,
     )
 
 
@@ -161,6 +163,7 @@ class PostgresDiagramRepository:
                     created_at=diagram.created_at,
                     updated_at=diagram.updated_at,
                     package_id=diagram.package_id,
+                    viewpoint=diagram.viewpoint.value if diagram.viewpoint else None,
                     generation=diagram.generation.value if diagram.generation else None,
                     source_query_id=(
                         diagram.source.query_id if isinstance(diagram.source, QuerySource) else None
@@ -195,6 +198,7 @@ class PostgresDiagramRepository:
             row.name = diagram.name
             row.description = diagram.description
             row.package_id = diagram.package_id
+            row.viewpoint = diagram.viewpoint.value if diagram.viewpoint else None
             row.updated_at = diagram.updated_at
             try:
                 await session.flush()

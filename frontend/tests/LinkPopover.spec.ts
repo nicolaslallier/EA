@@ -93,4 +93,21 @@ describe('LinkPopover', () => {
 
     expect(await screen.findByText(/aucune relation n'est permise/i)).toBeInTheDocument()
   })
+
+  it("passes the diagram's viewpoint to /metamodel/relationships", async () => {
+    const calls = stubApi([{ path: '/metamodel/relationships', body: ['serving'] }])
+    render(LinkPopover, {
+      props: { source: SOURCE, target: TARGET, connect: vi.fn(), viewpoint: 'application_cooperation' },
+    })
+
+    await screen.findByRole('option', { name: 'sert' })
+    expect(calls[0].url.searchParams.get('viewpoint')).toBe('application_cooperation')
+  })
+
+  it('asks without a viewpoint when the diagram declares none', async () => {
+    const { calls } = open(['serving'])
+
+    await screen.findByRole('option', { name: 'sert' })
+    expect(calls[0].url.searchParams.has('viewpoint')).toBe(false)
+  })
 })

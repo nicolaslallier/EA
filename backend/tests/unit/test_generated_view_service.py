@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from ea.domain.archimate import ElementType, RelationshipType
+from ea.domain.archimate import ElementType, RelationshipType, ViewpointId
 from ea.domain.diagram_objects import DiagramEdge, DiagramObject, ObjectKind, Point
 from ea.domain.diagrams import DiagramNode
 from ea.domain.errors import (
@@ -19,6 +19,7 @@ from ea.domain.errors import (
     NotAuthorisedError,
 )
 from ea.domain.generated_views import Generation, PackageSource, QuerySource
+from ea.domain.model import Element
 from ea.services.architecture import ArchitectureService
 from ea.services.caller import acting_as
 from ea.services.diagrams import DiagramService
@@ -357,4 +358,82 @@ class TestThawing:
         with pytest.raises(DiagramLiveError):
             await diagram_service.unfreeze(
                 opened.diagram.id, revision=(await diagram_service.get(opened.diagram.id)).revision
+            )
+
+
+@pytest.mark.asyncio
+class TestUnderAViewpoint:
+    """A generated view declaring a viewpoint shows only what it admits (docs/adr/0081)."""
+
+    async def _mixed(
+        self, service: ArchitectureService, view_sources: InMemoryViewSources
+    ) -> tuple[QuerySource, Element, Element]:
+        app = await element(service, "Appli")
+        actor = await service.create_element(element_type=ElementType.BUSINESS_ACTOR, name="Client")
+        source = QuerySource(uuid4())
+        view_sources.answers[source] = [app.id, actor.id]
+        return source, app, actor
+
+    async def test_a_live_view_shows_only_members_the_viewpoint_admits(
+        self,
+        diagram_service: DiagramService,
+        service: ArchitectureService,
+        view_sources: InMemoryViewSources,
+    ) -> None:
+        source, app, _ = await self._mixed(service, view_sources)
+
+        opened = await diagram_service.generate(
+            name="Coop", source=source, viewpoint=ViewpointId.APPLICATION_COOPERATION
+        )
+
+        assert opened.diagram.viewpoint is ViewpointId.APPLICATION_COOPERATION
+        assert {e.id for e in opened.graph.elements} == {app.id}
+        assert opened.outside_viewpoint == frozenset()
+
+    async def test_freezing_refuses_a_box_the_viewpoint_filters_out(
+        self,
+        diagram_service: DiagramService,
+        service: ArchitectureService,
+        view_sources: InMemoryViewSources,
+    ) -> None:
+        source, app, actor = await self._mixed(service, view_sources)
+        opened = await diagram_service.generate(
+            name="Coop", source=source, viewpoint=ViewpointId.APPLICATION_COOPERATION
+        )
+
+        with pytest.raises(ValueError, match="not in the source"):
+            await diagram_service.freeze(
+                opened.diagram.id,
+                revision=0,
+                nodes=[DiagramNode(app.id, 0, 0), DiagramNode(actor.id, 9, 9)],
+            )
+
+    async def test_the_source_diff_proposes_nothing_outside_the_viewpoint(
+        self,
+        diagram_service: DiagramService,
+        service: ArchitectureService,
+        view_sources: InMemoryViewSources,
+    ) -> None:
+        source = QuerySource(uuid4())
+        view_sources.answers[source] = []
+        opened = await diagram_service.generate(
+            name="Coop", source=source, viewpoint=ViewpointId.APPLICATION_COOPERATION
+        )
+        await diagram_service.freeze(opened.diagram.id, revision=0, nodes=[])
+        _, app, actor = await self._mixed(service, view_sources)
+        view_sources.answers[source] = [app.id, actor.id]
+
+        diff = await diagram_service.source_diff(opened.diagram.id)
+
+        assert [e.id for e in diff.added] == [app.id]
+
+    async def test_the_member_ceiling_is_still_judged_on_the_whole_source(
+        self, diagram_service: DiagramService, view_sources: InMemoryViewSources
+    ) -> None:
+        source = PackageSource(uuid4(), recursive=True)
+        view_sources.answers[source] = [uuid4() for _ in range(501)]
+
+        with pytest.raises(GeneratedViewTooLargeError, match="501"):
+            await diagram_service.generate(
+                name="Trop", source=source, viewpoint=ViewpointId.MIGRATION
             )
