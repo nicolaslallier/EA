@@ -6533,6 +6533,105 @@
         "title": "TemplateSlotSchema",
         "type": "object"
       },
+      "TogafPackageRead": {
+        "properties": {
+          "created": {
+            "description": "False: the package was already there and left as it was.",
+            "title": "Created",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "description": "Names from the root down, as the tree shows them.",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "created"
+        ],
+        "title": "TogafPackageRead",
+        "type": "object"
+      },
+      "TogafProfileRead": {
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "stereotypes_added": {
+            "description": "The stereotypes this call added; one already there is never changed.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Stereotypes Added",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "created",
+          "stereotypes_added"
+        ],
+        "title": "TogafProfileRead",
+        "type": "object"
+      },
+      "TogafRepositoryCreate": {
+        "additionalProperties": false,
+        "description": "Lay out the TOGAF Architecture Repository under a package at the top of the tree.",
+        "properties": {
+          "root_name": {
+            "default": "Architecture Repository",
+            "description": "The package the skeleton goes under; matched by name if it exists.",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[^/]+$",
+            "title": "Root Name",
+            "type": "string"
+          }
+        },
+        "title": "TogafRepositoryCreate",
+        "type": "object"
+      },
+      "TogafRepositoryRead": {
+        "description": "What the call created and what it found: running it again creates nothing.",
+        "properties": {
+          "packages": {
+            "description": "The skeleton, parents first.",
+            "items": {
+              "$ref": "#/components/schemas/TogafPackageRead"
+            },
+            "title": "Packages",
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/TogafProfileRead"
+          },
+          "root_id": {
+            "format": "uuid",
+            "title": "Root Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root_id",
+          "packages",
+          "profile"
+        ],
+        "title": "TogafRepositoryRead",
+        "type": "object"
+      },
       "TraceElementRead": {
         "description": "An element on the other end of a realization of a requirement.",
         "properties": {
@@ -17500,6 +17599,83 @@
         "summary": "Replace Stereotype",
         "tags": [
           "profiles"
+        ]
+      }
+    },
+    "/togaf/repository": {
+      "post": {
+        "description": "Create what is missing of the TOGAF repository's packages and of the profile \"TOGAF\".\n\nIdempotent: what exists under the same parent with the same name is kept as it is, never\nrenamed or described again, and only what is missing is created, all in one transaction.\nA published root is a 409 `package_frozen`; a tree with no room is a 422.",
+        "operationId": "create_togaf_repository_togaf_repository_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TogafRepositoryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TogafRepositoryRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Togaf Repository",
+        "tags": [
+          "togaf"
         ]
       }
     }

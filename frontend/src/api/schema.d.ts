@@ -1892,6 +1892,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/togaf/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Togaf Repository
+         * @description Create what is missing of the TOGAF repository's packages and of the profile "TOGAF".
+         *
+         *     Idempotent: what exists under the same parent with the same name is kept as it is, never
+         *     renamed or described again, and only what is missing is created, all in one transaction.
+         *     A published root is a 409 `package_frozen`; a tree with no room is a 422.
+         */
+        post: operations["create_togaf_repository_togaf_repository_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4710,6 +4734,68 @@ export interface components {
             x: number;
             /** Y */
             y: number;
+        };
+        /** TogafPackageRead */
+        TogafPackageRead: {
+            /**
+             * Created
+             * @description False: the package was already there and left as it was.
+             */
+            created: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Path
+             * @description Names from the root down, as the tree shows them.
+             */
+            path: string;
+        };
+        /** TogafProfileRead */
+        TogafProfileRead: {
+            /** Created */
+            created: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Stereotypes Added
+             * @description The stereotypes this call added; one already there is never changed.
+             */
+            stereotypes_added: string[];
+        };
+        /**
+         * TogafRepositoryCreate
+         * @description Lay out the TOGAF Architecture Repository under a package at the top of the tree.
+         */
+        TogafRepositoryCreate: {
+            /**
+             * Root Name
+             * @description The package the skeleton goes under; matched by name if it exists.
+             * @default Architecture Repository
+             */
+            root_name?: string;
+        };
+        /**
+         * TogafRepositoryRead
+         * @description What the call created and what it found: running it again creates nothing.
+         */
+        TogafRepositoryRead: {
+            /**
+             * Packages
+             * @description The skeleton, parents first.
+             */
+            packages: components["schemas"]["TogafPackageRead"][];
+            profile: components["schemas"]["TogafProfileRead"];
+            /**
+             * Root Id
+             * Format: uuid
+             */
+            root_id: string;
         };
         /**
          * TraceElementRead
@@ -12118,6 +12204,66 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    create_togaf_repository_togaf_repository_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TogafRepositoryCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TogafRepositoryRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

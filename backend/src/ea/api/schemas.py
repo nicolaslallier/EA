@@ -159,6 +159,7 @@ from ea.domain.saved_queries import (
 )
 from ea.domain.search import Passage
 from ea.domain.timeline import PlateauComparison, PlateauSummary, Roadmap
+from ea.domain.togaf import DEFAULT_ROOT_NAME, TogafRepository
 from ea.repositories.architecture_store import MAX_TRAVERSAL_DEPTH
 from ea.services.baselines import RestoreOutcome
 from ea.services.caller import current_caller
@@ -1414,6 +1415,51 @@ class PackageRead(BaseModel):
             allowed_actions=cast("list[Literal['publish', 'reopen']]", list(summary.actions)),
             created_at=package.created_at,
             updated_at=package.updated_at,
+        )
+
+
+class TogafRepositoryCreate(_Input):
+    """Lay out the TOGAF Architecture Repository under a package at the top of the tree."""
+
+    root_name: PackageName = Field(
+        default=DEFAULT_ROOT_NAME,
+        description="The package the skeleton goes under; matched by name if it exists.",
+    )
+
+
+class TogafPackageRead(BaseModel):
+    id: UUID
+    path: str = Field(description="Names from the root down, as the tree shows them.")
+    created: bool = Field(description="False: the package was already there and left as it was.")
+
+
+class TogafProfileRead(BaseModel):
+    id: UUID
+    created: bool
+    stereotypes_added: list[str] = Field(
+        description="The stereotypes this call added; one already there is never changed."
+    )
+
+
+class TogafRepositoryRead(BaseModel):
+    """What the call created and what it found: running it again creates nothing."""
+
+    root_id: UUID
+    packages: list[TogafPackageRead] = Field(description="The skeleton, parents first.")
+    profile: TogafProfileRead
+
+    @classmethod
+    def of(cls, outcome: TogafRepository) -> TogafRepositoryRead:
+        return cls(
+            root_id=outcome.root_id,
+            packages=[
+                TogafPackageRead(id=p.id, path=p.path, created=p.created) for p in outcome.packages
+            ],
+            profile=TogafProfileRead(
+                id=outcome.profile.id,
+                created=outcome.profile.created,
+                stereotypes_added=list(outcome.profile.stereotypes_added),
+            ),
         )
 
 

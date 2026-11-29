@@ -29,6 +29,7 @@ from ea.services.requirements import RequirementService
 from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService
 from ea.services.timeline import TimelineService
+from ea.services.togaf import TogafService
 
 
 def architecture_service_of(app: FastAPI) -> ArchitectureService:
@@ -144,6 +145,22 @@ def get_package_service(request: Request) -> PackageService:
 
 
 Packages = Annotated[PackageService, Depends(get_package_service)]
+
+
+def togaf_service_of(app: FastAPI) -> TogafService:
+    """The TOGAF repository use case, or a clear failure: it needs the tree and the profiles."""
+    service: TogafService | None = getattr(app.state, "togaf_service", None)
+    if service is None:
+        msg = "no TOGAF service on the application - is postgres_enabled on?"
+        raise RuntimeError(msg)
+    return service
+
+
+def get_togaf_service(request: Request) -> TogafService:
+    return togaf_service_of(request.app)
+
+
+Togaf = Annotated[TogafService, Depends(get_togaf_service)]
 
 
 def ipam_service_of(app: FastAPI) -> IpamService:

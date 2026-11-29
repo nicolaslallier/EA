@@ -125,6 +125,23 @@ class TestRequiredProperties:
 
         assert check_required_properties([filled, other], self.REQUIRED) == []
 
+    def test_required_statement_and_rationale_report_a_bare_principle(self) -> None:
+        # The setting docs/adr/0082 recommends for the TOGAF principles: no rule of its own.
+        params = QualityParams.from_settings(0.9, {"principle": ["statement", "rationale"]})
+        bare = an_element(E.PRINCIPLE, "Réutiliser avant d'acheter")
+        stated = an_element(
+            E.PRINCIPLE, "Données partagées", properties={"statement": "s", "rationale": "r"}
+        )
+
+        findings = check_required_properties([bare, stated], params.required_properties)
+
+        assert [(f.rule, f.element_id) for f in findings] == [
+            (RuleCode.MISSING_PROPERTY, bare.id),
+            (RuleCode.MISSING_PROPERTY, bare.id),
+        ]
+        assert "rationale" in findings[0].message
+        assert "statement" in findings[1].message
+
 
 class TestTheParameters:
     def test_they_are_read_from_settings_shaped_values(self) -> None:

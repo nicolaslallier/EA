@@ -34,6 +34,7 @@ from ea.services.requirements import RequirementService
 from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService
 from ea.services.timeline import TimelineService
+from ea.services.togaf import TogafService
 from tests.conftest import InMemoryAuditLog, InMemoryExchange, InMemoryRepository
 from tests.exchange_files import DATA
 from tests.unit.test_exchange_admission import Parser, Wire, run, settle
@@ -81,6 +82,7 @@ def mcp_over(
         lambda: template_service,
         lambda: RequirementService(InMemoryRepository()),
         lambda: app.state.report_service,
+        lambda: TogafService(package_service, profile_service, service),
     )
 
 

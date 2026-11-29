@@ -116,6 +116,7 @@ from ea.api.schemas import (
     Search,
     SubnetDetailRead,
     SubnetRead,
+    TogafRepositoryRead,
     ViewpointRead,
     package_target,
 )
@@ -176,6 +177,7 @@ from ea.domain.query import (
 )
 from ea.domain.reports import ReportFormat, ReportRequest, ReportSubject, SubjectKind
 from ea.domain.search import DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT
+from ea.domain.togaf import DEFAULT_ROOT_NAME
 from ea.mcp.errors import speaking_plainly
 from ea.services.analysis import AnalysisService
 from ea.services.architecture import ArchitectureService
@@ -195,6 +197,7 @@ from ea.services.requirements import RequirementService
 from ea.services.saved_queries import SavedQueryService
 from ea.services.templates import TemplateService
 from ea.services.timeline import TimelineService
+from ea.services.togaf import TogafService
 
 #: Where the transport is served. The SPA's base URL and this share a host, so
 #: it is a path and not a port — see `docs/adr/0014`.
@@ -279,6 +282,14 @@ version and the counts, and only then call it again with `dry_run=false`;
 `reopen_package` needs a reason and the person's confirmation. Both need the
 `ea-approver` role. An element or diagram that carries `frozen_by` cannot be
 written: ask for the package to be reopened rather than retrying.
+
+To set up a TOGAF 10 Architecture Repository, call `create_togaf_repository`
+once: it files the eight components of the repository as packages under one
+root, and adds the profile "TOGAF" whose stereotypes label a `principle`
+(statement, rationale, implications) and a `stakeholder` (concerns, power,
+interest). Calling it again creates only what is missing and changes nothing
+that exists. Write a principle's statement and rationale as its properties,
+each at most 500 characters; longer text goes in its documentation.
 
 To find elements, prefer `search_elements` to paging through `list_elements`:
 it combines types, layers, a name fragment, a package (with or without its
@@ -438,6 +449,7 @@ ProfileProvider = Callable[[], ProfileService]
 TemplateProvider = Callable[[], TemplateService]
 RequirementProvider = Callable[[], RequirementService]
 ReportProvider = Callable[[], ReportService]
+TogafProvider = Callable[[], TogafService]
 
 # --- Argument constraints --------------------------------------------------
 # Every bound an HTTP endpoint also enforces — a name, a page, a depth, a
@@ -856,16 +868,18 @@ def build_mcp_server(
     get_templates: TemplateProvider,
     get_requirements: RequirementProvider,
     get_reports: ReportProvider,
+    get_togaf: TogafProvider,
     *,
     version: str = "1.0.0",
     token_verifier: TokenVerifier | None = None,
     auth: AuthSettings | None = None,
 ) -> MCPServer[Any]:
-    """Assemble the tool set over the seventeen services.
+    """Assemble the tool set over the eighteen services.
 
     They are the graph, the documents, the IP addressing, the files, the packages, the saved
     queries, the audit trail, the baselines, the exchanges, the analyses, the time, the
-    diagrams, the profiles, the diagram templates, the requirements and the reports.
+    diagrams, the profiles, the diagram templates, the requirements, the reports and the TOGAF
+    repository.
 
     Taking providers rather than the services keeps this callable before the
     application has opened its databases, and lets a test hand over the same
@@ -879,7 +893,7 @@ def build_mcp_server(
     `get_packages`, `get_queries`, `get_audit`, `get_baselines`, `get_exchanges` and
     `get_analysis`, `get_timeline` and `get_external` are required for the same reason.
     `get_analysis`, `get_timeline`, `get_diagrams`, `get_profiles`, `get_templates` and
-    `get_requirements` are required for the same reason.
+    `get_requirements` are required for the same reason, and so is `get_togaf`.
 
     `token_verifier` and `auth` make the transport a resource server of the
     realm `ea` (`ea.mcp.auth`); left out, it authenticates nobody.
@@ -1915,6 +1929,30 @@ def build_mcp_server(
         return PackageRead.of(
             await get_packages().create(name=name, description=description, parent_id=parent_id)
         )
+
+    @server.tool(annotations=EDITS)
+    @speaking_plainly
+    async def create_togaf_repository(
+        root_name: Annotated[
+            PackageName,
+            Field(description="The package at the top of the tree the skeleton goes under."),
+        ] = DEFAULT_ROOT_NAME,
+    ) -> TogafRepositoryRead:
+        """Lay out the TOGAF 10 Architecture Repository: packages, and the profile "TOGAF".
+
+        Creates, under `root_name` at the top of the tree, one package per component of the
+        Architecture Repository (Architecture Metamodel, Architecture Capability, Architecture
+        Landscape with its Strategic, Segment and Capability Architectures, Standards Library,
+        Reference Library, Governance Repository, Architecture Requirements Repository,
+        Solutions Landscape), and the profile "TOGAF" with the stereotypes "Principe TOGAF"
+        (for a `principle`: statement, rationale, implications) and "Partie prenante TOGAF"
+        (for a `stakeholder`: concerns, power, interest).
+
+        Safe to call again: what already exists is kept exactly as it is and only what is
+        missing is created, in one transaction; the answer says which. It deletes and renames
+        nothing. Use it rather than a dozen `create_package` calls.
+        """
+        return TogafRepositoryRead.of(await get_togaf().bootstrap(root_name=root_name))
 
     @server.tool(annotations=EDITS)
     @speaking_plainly

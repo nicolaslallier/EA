@@ -39,9 +39,12 @@ attendra l'ADR qui posera la correspondance (voir *À écrire*).
 
 | Sortie TOGAF 10 | Équivalent EA actuel | Références |
 |---|---|---|
-| Architecture Vision | Le graphe d'architecture Neo4j (ensemble des éléments et liens) | [adr/0004](../adr/0004-neo4j-pour-le-graphe-d-architecture.md) |
+| Architecture Vision | Le graphe d'architecture dans PostgreSQL (ensemble des éléments et liens) | [adr/0033](../adr/0033-postgresql-seul-pour-le-graphe.md) |
 | Architecture de cible | L'ensemble des `Element` typés ArchiMate 3.2 | [adr/0005](../adr/0005-archimate-3-2-comme-metamodele.md) |
 | Analyse d'impact | Route `GET /elements/{id}/impact` | [`../README.md`](../README.md), section *L'API* |
+| Architecture Repository | Un arbre de paquets créé par `POST /togaf/repository` (ou l'outil MCP `create_togaf_repository`), et le profil « TOGAF » | [adr/0082](../adr/0082-referentiel-togaf-et-profil-de-principes.md) |
+| Principes et parties prenantes | Les stéréotypes « Principe TOGAF » (`principle`) et « Partie prenante TOGAF » (`stakeholder`) | [adr/0082](../adr/0082-referentiel-togaf-et-profil-de-principes.md) |
+| Points de vue | Les 25 points de vue d'ArchiMate 3.2 (annexe C) | [adr/0081](../adr/0081-points-de-vue-archimate.md) |
 | Registre de décisions | `docs/adr/` | — |
 | Plan de transition | **Non couvert** — à écrire | Voir *À écrire* |
 
@@ -57,5 +60,5 @@ attendra l'ADR qui posera la correspondance (voir *À écrire*).
   réellement pilotée, pour figer le mapping artefact ↔ ArchiMate.
 
 En attendant, la seule décision stable est celle-ci : **TOGAF 10 décrit le
-process, ArchiMate 3.2 décrit le contenu, Neo4j le stocke ; les trois sont
+process, ArchiMate 3.2 décrit le contenu, PostgreSQL le stocke ; les trois sont
 orthogonaux et ne se recopient pas.**
