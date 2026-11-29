@@ -2,7 +2,7 @@
 titre: Les livrables TOGAF sont des gabarits de rapport sur un paquet — de nouvelles sections, aucun nouveau bloc
 date: 2026-11-29
 statut: Proposition
-affects: backend/src/ea/domain/reports.py, backend/src/ea/domain/togaf_reports.py, backend/src/ea/domain/report_templates.py, backend/src/ea/services/reports.py, backend/src/ea/main.py, backend/src/ea/api/schemas.py, backend/src/ea/mcp/server.py, frontend/src/features/reports/
+affects: backend/src/ea/domain/reports.py, backend/src/ea/domain/timeline.py, backend/src/ea/services/timeline.py, backend/src/ea/domain/togaf_reports.py, backend/src/ea/domain/report_templates.py, backend/src/ea/services/reports.py, backend/src/ea/main.py, backend/src/ea/api/schemas.py, backend/src/ea/mcp/server.py, frontend/src/features/reports/
 ---
 
 # 88. Les livrables TOGAF sont des gabarits de rapport sur un paquet — de nouvelles sections, aucun nouveau bloc
@@ -67,7 +67,11 @@ vieillissait dès la modification suivante.
    avant la première comparaison ; au-delà, `report_too_large` (« report on a sub-package »). Ils
    sont rangés comme `sort_plateaus` les range et comparés deux à deux, dans l'ordre, par
    `TimelineService.plateau_gap` (qui prend lui aussi une place des analyses, le temps d'une
-   comparaison). Le plan de migration donne les lots de travail et livrables en tableau : la
+   comparaison). Un plateau supprimé pendant la construction est toléré comme un document : la
+   paire qui le nomme n'est pas comparée. Les éléments `gap` dessinés entre deux plateaux sont
+   lus un au-delà de `MAX_GAPS_LISTED` (100) : au-delà, les 100 premiers par nom sont listés et le
+   chapitre le dit (`gaps_truncated`, aussi rendu par `GET /plateaus/gap` et `gap_between`) — une liste d'écarts
+   tronquée n'empêche pas de lire le plan, la refuser priverait le livrable de tout le reste. Le plan de migration donne les lots de travail et livrables en tableau : la
    feuille de route reste dessinée par la SPA (`lib/roadmapLayout.ts`), pas une seconde fois côté
    serveur.
 7. **Chaque lecture ajoutée est vérifiée contre le délai** de 30 s (`_within_time` après la
@@ -79,10 +83,22 @@ vieillissait dès la modification suivante.
    qui les dépasse est refusé (`report_too_large`) et le message dit « report on a sub-package » ;
    pas de rapport asynchrone. C'est pourquoi le Document de définition porte des matrices et des
    catalogues, et non la liste complète des relations de l'inventaire.
-9. **Le DOCX n'a pas de figure** (P5-3, ADR 0062 point 9) : l'introduction de chaque gabarit TOGAF
+   **Un gabarit qui ne dessine pas** (`needs_diagrams` faux : la Spécification des exigences, le
+   Plan de migration) ne compte ni n'ouvre les diagrammes du paquet : 21 diagrammes n'y sont pas un
+   refus.
+   **La couverture a ses propres plafonds, sur le modèle entier** (ADR 0067) : 5 000 exigences et
+   20 000 réalisations. Au-delà, un gabarit qui imprime la couverture (Vision, Spécification des
+   exigences) est refusé (`report_too_large`) **même pour un petit paquet**, et le message le dit
+   sans conseiller un sous-paquet, qui n'y changerait rien : il faut un gabarit sans couverture.
+9. **Ce que le Document de définition ne montre pas** : la couche motivation hors des principes
+   (parties prenantes, pilotes, buts, exigences : la Vision et la Spécification), la couche
+   implémentation et migration hors des plateaux (lots de travail, livrables, événements
+   d'implémentation : le Plan de migration), et les éléments `location` et `grouping`, d'aucune
+   couche. Ils restent dans ses diagrammes et ses documents.
+10. **Le DOCX n'a pas de figure** (P5-3, ADR 0062 point 9) : l'introduction de chaque gabarit TOGAF
    le dit (« La version Word ne porte pas les dessins des diagrammes »), et chaque figure y devient
    la note qui renvoie au HTML ou au PDF.
-10. **Le sujet `query` reste non servi** (P5-6), et le sujet `engagement`, le dépôt d'un rapport
+11. **Le sujet `query` reste non servi** (P5-6), et le sujet `engagement`, le dépôt d'un rapport
     comme livrable d'une phase et le gabarit `togaf-compliance-assessment` sont le lot 5b, qui
     attend les tables de l'engagement.
 

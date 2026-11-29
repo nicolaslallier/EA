@@ -585,6 +585,16 @@ class TestAPlateausSection:
             ("écart dessiné", "Écart Actuel → Cible", "Gap"),
         )
 
+    def test_a_cut_list_of_gaps_says_so(self) -> None:
+        a, b = a_plateau("A"), a_plateau("B")
+        gap = typed(ElementType.GAP, "Écart")
+        comparison = PlateauComparison(a, b, diff_plateaus((), ()), (gap,), gaps_truncated=True)
+        timeline = ScopedTimeline((a, b), (comparison,))
+
+        blocks = one_section(PlateausSection("É", view="gaps"), package_scope(timeline=timeline))
+
+        assert any("écarts dessinés" in text and "100" in text for text in paragraphs(blocks))
+
     def test_a_scope_with_one_plateau_prints_no_gap(self) -> None:
         timeline = ScopedTimeline((a_plateau("Seul"),))
 

@@ -5234,6 +5234,11 @@ export interface components {
              */
             gaps: components["schemas"]["ElementRead"][];
             /**
+             * Gaps Truncated
+             * @description More gaps are drawn than listed: `gaps` holds the first 100 by name.
+             */
+            gaps_truncated: boolean;
+            /**
              * Only In A
              * @description What leaves: in `a`, not in `b`.
              */

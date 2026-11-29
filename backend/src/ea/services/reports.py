@@ -18,6 +18,7 @@ analysis does (docs/adr/0057).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import logging
 import time
@@ -37,6 +38,7 @@ from ea.domain.errors import (
     ReportBusyError,
     ReportFormatUnavailableError,
     ReportTooLargeError,
+    ScopeTooLargeError,
     UnsupportedReportSubjectError,
 )
 from ea.domain.files import FileDetails
@@ -280,7 +282,7 @@ class ReportService:
         self._can_read_what(template)
         started = self._monotonic()
         async with self._place(subject_sub) as lease:
-            scope = await self._scope(request.subject)
+            scope = await self._scope(request.subject, diagrams=template.needs_diagrams)
             if scope_text_bytes(scope) > MAX_REPORT_TEXT_BYTES:
                 raise _too_much_text()
             self._within_time(started)
@@ -327,7 +329,15 @@ class ReportService:
         already read, before the first comparison; each read is checked against the deadline.
         """
         if template.needs_coverage and self._requirements is not None:
-            coverage = await self._requirements.coverage()
+            try:
+                coverage = await self._requirements.coverage()
+            except ScopeTooLargeError as refused:
+                msg = (
+                    "this template prints the requirements coverage, read on the whole model, "
+                    f"and the model is too large for one ({refused}); a smaller package would not "
+                    "help - choose a template without a coverage"
+                )
+                raise ReportTooLargeError(msg) from None
             self._within_time(started)
             scope = replace(
                 scope, coverage=coverage_within(coverage, {e.id for e in scope.elements})
@@ -344,16 +354,18 @@ class ReportService:
                 raise ReportTooLargeError(msg)
             comparisons = []
             for a, b in itertools.pairwise(plateaus):
-                comparisons.append(await self._timeline.plateau_gap(a.id, b.id))
+                # A plateau deleted while the report was being built: that pair is not compared.
+                with contextlib.suppress(ElementNotFoundError):
+                    comparisons.append(await self._timeline.plateau_gap(a.id, b.id))
                 self._within_time(started)
             scope = replace(scope, timeline=ScopedTimeline(plateaus, tuple(comparisons)))
         return scope
 
-    async def _scope(self, subject: ReportSubject) -> ReportScope:
+    async def _scope(self, subject: ReportSubject, *, diagrams: bool = True) -> ReportScope:
         if subject.kind == "diagram":
             return await self._diagram_scope(subject.id)
         if subject.kind == "package":
-            return await self._package_scope(subject.id)
+            return await self._package_scope(subject.id, diagrams=diagrams)
         msg = f"reports on a {subject.kind!r} are not available on this deployment"
         raise UnsupportedReportSubjectError(msg)
 
@@ -385,7 +397,9 @@ class ReportService:
             relationships=detail.graph.relationships,
         )
 
-    async def _package_scope(self, package_id: UUID) -> ReportScope:
+    async def _package_scope(self, package_id: UUID, *, diagrams: bool = True) -> ReportScope:
+        """The package, its sub-packages, and - only for a template that draws them - its
+        diagrams: a template without a `DiagramSection` neither counts nor opens one."""
         if self._packages is None:
             msg = "reports on a package are not available on this deployment"
             raise UnsupportedReportSubjectError(msg)
@@ -403,13 +417,13 @@ class ReportService:
                 f"has {element_count}; report on a sub-package"
             )
             raise ReportTooLargeError(msg)
-        if diagram_count > MAX_REPORT_DIAGRAMS:
+        if diagrams and diagram_count > MAX_REPORT_DIAGRAMS:
             msg = (
                 f"a report draws at most {MAX_REPORT_DIAGRAMS} diagrams and this package "
                 f"has {diagram_count}; report on a sub-package"
             )
             raise ReportTooLargeError(msg)
-        headers = await self._diagrams.list_diagrams(package_id=package_id)
+        headers = await self._diagrams.list_diagrams(package_id=package_id) if diagrams else ()
         if sum(h.node_count for h in headers) > MAX_REPORT_BOXES:
             msg = (
                 f"the diagrams of this package hold more than {MAX_REPORT_BOXES} boxes in all; "

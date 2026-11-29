@@ -18,6 +18,7 @@ from ea.domain.errors import (
     ScopeTooLargeError,
 )
 from ea.domain.model import Element
+from ea.domain.timeline import MAX_GAPS_LISTED
 from ea.services.architecture import ArchitectureService
 from ea.services.caller import acting_as
 from ea.services.timeline import TimelineService
@@ -96,6 +97,29 @@ class TestGap:
         assert [e.name for e in comparison.diff.only_in_b] == ["New"]
         assert [e.name for e in comparison.diff.common] == ["Kept"]
         assert comparison.gaps == ()
+
+    async def test_more_gaps_than_listed_says_the_list_is_cut(
+        self, service: ArchitectureService, timeline: TimelineService
+    ) -> None:
+        as_is, to_be = await plateau(service, "As-Is"), await plateau(service, "To-Be")
+        for i in range(MAX_GAPS_LISTED + 1):
+            gap = await service.create_element(element_type=E.GAP, name=f"Écart {i:03}")
+            for end in (as_is, to_be):
+                await service.connect(
+                    relationship_type=R.ASSOCIATION, source_id=gap.id, target_id=end.id
+                )
+
+        comparison = await timeline.plateau_gap(as_is.id, to_be.id)
+
+        assert len(comparison.gaps) == MAX_GAPS_LISTED
+        assert comparison.gaps_truncated is True
+
+    async def test_a_full_list_of_gaps_is_not_said_cut(
+        self, service: ArchitectureService, timeline: TimelineService
+    ) -> None:
+        as_is, to_be = await plateau(service, "As-Is"), await plateau(service, "To-Be")
+
+        assert (await timeline.plateau_gap(as_is.id, to_be.id)).gaps_truncated is False
 
     async def test_a_plateau_cannot_be_compared_with_itself(
         self, service: ArchitectureService, timeline: TimelineService

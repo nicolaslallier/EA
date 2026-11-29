@@ -34,9 +34,12 @@ from ea.domain.reports import (
     MAX_REPORT_NODES,
     MAX_REPORT_PLATEAUS,
     REPORT_TIMEOUT_SECONDS,
+    CoverageSection,
+    PlateausSection,
     ReportModel,
     ReportRequest,
     ReportSubject,
+    ReportTemplate,
 )
 from ea.domain.requirements import Coverage
 from ea.domain.timeline import PlateauComparison
@@ -927,6 +930,7 @@ class TestTheTogafDeliverables:
     async def test_a_template_needing_coverage_without_a_requirement_service_is_unsupported(
         self,
         togaf: Togaf,
+        monkeypatch: pytest.MonkeyPatch,
         service: ArchitectureService,
         diagram_service: DiagramService,
         file_service: FileService,
@@ -934,13 +938,18 @@ class TestTheTogafDeliverables:
         reports = ReportService(
             diagram_service, service, None, file_service, packages=togaf.packages
         )
+        package = await togaf.package()
+        read = _spy_on(monkeypatch, togaf.packages, "list_packages")
 
         with pytest.raises(UnsupportedReportSubjectError, match="coverage"):
-            await reports.build(_togaf("togaf-architecture-vision", await togaf.package()))
+            await reports.build(_togaf("togaf-architecture-vision", package))
+
+        assert read == []  # refused before the scope was read
 
     async def test_a_template_needing_plateaus_without_a_timeline_is_unsupported(
         self,
         togaf: Togaf,
+        monkeypatch: pytest.MonkeyPatch,
         service: ArchitectureService,
         diagram_service: DiagramService,
         file_service: FileService,
@@ -948,9 +957,13 @@ class TestTheTogafDeliverables:
         reports = ReportService(
             diagram_service, service, None, file_service, packages=togaf.packages
         )
+        package = await togaf.package()
+        read = _spy_on(monkeypatch, togaf.packages, "list_packages")
 
         with pytest.raises(UnsupportedReportSubjectError, match="plateaus"):
-            await reports.build(_togaf("togaf-migration-plan", await togaf.package()))
+            await reports.build(_togaf("togaf-migration-plan", package))
+
+        assert read == []  # refused before the scope was read
 
     async def test_consecutive_plateaus_are_compared_in_order(
         self, togaf: Togaf, monkeypatch: pytest.MonkeyPatch
@@ -1019,11 +1032,24 @@ class TestTheTogafDeliverables:
             return await original(**kwargs)
 
         monkeypatch.setattr(togaf.requirements, "coverage", slow)
+        for i in range(2):
+            await togaf.inside(ElementType.PLATEAU, f"P{i}", valid_from=f"202{i}-01-01")
+        compared = _spy_on(monkeypatch, togaf.timeline, "plateau_gap")
+        # A template that reads the coverage, then the plateaus: the deadline passed during the
+        # first read must stop the second before it starts.
+        both = ReportTemplate(
+            id="couverture-et-plateaux",
+            version=1,
+            title="T",
+            subjects=frozenset({"package"}),
+            sections=(CoverageSection("C"), PlateausSection("P")),
+        )
+        monkeypatch.setattr("ea.services.reports.template_by_id", lambda _id: both)
 
         with pytest.raises(ReportTooLargeError, match="30 seconds"):
-            await togaf.reports.build(
-                _togaf("togaf-requirements-specification", await togaf.package())
-            )
+            await togaf.reports.build(_togaf("couverture-et-plateaux", await togaf.package()))
+
+        assert compared == []
 
     async def test_each_comparison_is_checked_against_the_deadline(
         self, togaf: Togaf, monkeypatch: pytest.MonkeyPatch
@@ -1088,3 +1114,101 @@ class TestTheTogafDeliverables:
         built = await reports.build(_togaf("togaf-architecture-vision", package))
 
         assert built.content
+
+
+def _spy_on(monkeypatch: pytest.MonkeyPatch, target: object, name: str) -> list[object]:
+    """Record every call of `target.name`, then let it run."""
+    calls: list[object] = []
+    original = getattr(target, name)
+
+    async def spying(*args: object, **kwargs: object) -> object:
+        calls.append(args)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, spying)
+    return calls
+
+
+class TestWhatATogafDeliverableDoesNotRead:
+    async def test_a_template_without_diagrams_neither_counts_nor_opens_them(
+        self,
+        togaf: Togaf,
+        diagram_service: DiagramService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        package = await togaf.package()
+        for i in range(MAX_REPORT_DIAGRAMS + 1):
+            await diagram_service.create(name=f"D{i}", package_id=package)
+        opened = _spy_on(monkeypatch, diagram_service, "open")
+        listed = _spy_on(monkeypatch, diagram_service, "list_diagrams")
+
+        built = await togaf.reports.build(_togaf("togaf-requirements-specification", package))
+
+        assert built.content
+        assert (opened, listed) == ([], [])
+
+    async def test_a_template_with_diagrams_still_refuses_too_many(
+        self, togaf: Togaf, diagram_service: DiagramService
+    ) -> None:
+        package = await togaf.package()
+        for i in range(MAX_REPORT_DIAGRAMS + 1):
+            await diagram_service.create(name=f"D{i}", package_id=package)
+
+        with pytest.raises(ReportTooLargeError, match="20 diagrams"):
+            await togaf.reports.build(_togaf("togaf-architecture-vision", package))
+
+
+class TestAModelTooLargeForACoverage:
+    async def test_it_is_refused_without_advising_a_sub_package(
+        self,
+        togaf: Togaf,
+        service: ArchitectureService,
+        diagram_service: DiagramService,
+        file_service: FileService,
+        repository: InMemoryRepository,
+    ) -> None:
+        for name in ("R1", "R2"):
+            await service.create_element(element_type=ElementType.REQUIREMENT, name=name)
+        reports = ReportService(
+            diagram_service,
+            service,
+            None,
+            file_service,
+            packages=togaf.packages,
+            requirements=RequirementService(repository, max_requirements=1),
+            timeline=togaf.timeline,
+        )
+
+        with pytest.raises(ReportTooLargeError) as caught:
+            await reports.build(_togaf("togaf-requirements-specification", await togaf.package()))
+
+        message = str(caught.value)
+        assert "whole model" in message
+        assert "sub-package" not in message
+
+
+class TestAPlateauDeletedWhileTheReportIsBuilt:
+    async def test_its_comparison_is_skipped_and_the_report_is_made(
+        self, togaf: Togaf, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = await togaf.inside(ElementType.PLATEAU, "Actuel", valid_from="2026-01-01")
+        gone = await togaf.inside(ElementType.PLATEAU, "Transition", valid_from="2027-01-01")
+        await togaf.inside(ElementType.PLATEAU, "Cible", valid_from="2028-01-01")
+        original = togaf.timeline.plateau_gap
+        deleted: list[UUID] = []
+
+        async def deleting_first(a: UUID, b: UUID) -> PlateauComparison:
+            if not deleted:
+                await togaf.service.delete_element(gone.id)
+                deleted.append(gone.id)
+            return await original(a, b)
+
+        monkeypatch.setattr(togaf.timeline, "plateau_gap", deleting_first)
+
+        html = (
+            await togaf.reports.build(_togaf("togaf-migration-plan", await togaf.package()))
+        ).content.decode()
+
+        assert first.name in html
+        assert "Transition → Cible" not in html
+        assert "Actuel → Transition" not in html

@@ -33,6 +33,7 @@ from ea.domain.requirements import (
     Verification,
 )
 from ea.domain.timeline import (
+    MAX_GAPS_LISTED,
     Lifespan,
     PlateauComparison,
     PlateauSummary,
@@ -239,6 +240,10 @@ class ReportTemplate:
     @property
     def needs_documents(self) -> bool:
         return any(isinstance(section, DocumentsSection) for section in self.sections)
+
+    @property
+    def needs_diagrams(self) -> bool:
+        return any(isinstance(section, DiagramSection) for section in self.sections)
 
     @property
     def needs_coverage(self) -> bool:
@@ -630,6 +635,13 @@ def _plateaus(section: PlateausSection, timeline: ScopedTimeline | None) -> list
             blocks.append(Paragraph("Aucun élément dans ces deux plateaux."))
         else:
             blocks.append(Table(("Mouvement", "Élément", "Type"), tuple(moved)))
+        if comparison.gaps_truncated:
+            blocks.append(
+                Paragraph(
+                    f"Plus de {MAX_GAPS_LISTED} écarts dessinés entre ces deux plateaux : "
+                    "seuls les premiers, par nom, sont listés."
+                )
+            )
     return blocks
 
 

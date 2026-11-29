@@ -6537,6 +6537,11 @@
             "title": "Gaps",
             "type": "array"
           },
+          "gaps_truncated": {
+            "description": "More gaps are drawn than listed: `gaps` holds the first 100 by name.",
+            "title": "Gaps Truncated",
+            "type": "boolean"
+          },
           "only_in_a": {
             "description": "What leaves: in `a`, not in `b`.",
             "items": {
@@ -6560,7 +6565,8 @@
           "only_in_a",
           "only_in_b",
           "common",
-          "gaps"
+          "gaps",
+          "gaps_truncated"
         ],
         "title": "PlateauGapRead",
         "type": "object"

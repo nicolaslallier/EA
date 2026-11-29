@@ -64,7 +64,8 @@ Un livrable qui ne s'applique pas se **dispense avec un motif**, qui reste.
 | Livrables (vision, ADD, ARS, feuille de route, contrat…) | Des éléments `deliverable` / `contract`, leur revue faisant foi | [adr/0084](../adr/0084-un-livrable-togaf-est-un-element.md) |
 | Plan de transition | Plateaux, écarts et feuille de route | [adr/0061](../adr/0061-plateaux-ecart-et-feuille-de-route.md) |
 | Documents des livrables (Vision, ADD, ARS, plan de migration) | Quatre gabarits de rapport `togaf-*` sur un paquet, en HTML, PDF ou DOCX, téléchargés ou déposés sous `reports/` | [adr/0088](../adr/0088-gabarits-de-livrables-togaf.md) |
-| Registre de conformité, demandes de changement | **Non couvert** — lot suivant | — |
+| Revues de conformité, dérogations, contrats | Revues aux six niveaux, registre des dérogations datées, contrats lus sur les éléments `contract` | [adr/0086](../adr/0086-revues-de-conformite-et-derogations.md) |
+| Demandes de changement (phase H) | Classées, décidées, conseillent sans agir | [adr/0087](../adr/0087-demandes-de-changement-phase-h.md) |
 
 ## À écrire ici au fil de l'eau
 

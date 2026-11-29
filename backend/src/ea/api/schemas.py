@@ -2448,6 +2448,9 @@ class PlateauGapRead(BaseModel):
     only_in_b: list[ElementRead] = Field(description="What arrives: in `b`, not in `a`.")
     common: list[ElementRead]
     gaps: list[ElementRead] = Field(description="The gap elements already associated to both.")
+    gaps_truncated: bool = Field(
+        description="More gaps are drawn than listed: `gaps` holds the first 100 by name."
+    )
 
     @classmethod
     def of(cls, comparison: PlateauComparison, *, freezes: Freezes) -> PlateauGapRead:
@@ -2461,6 +2464,7 @@ class PlateauGapRead(BaseModel):
             only_in_b=[read(e) for e in comparison.diff.only_in_b],
             common=[read(e) for e in comparison.diff.common],
             gaps=[read(e) for e in comparison.gaps],
+            gaps_truncated=comparison.gaps_truncated,
         )
 
 
