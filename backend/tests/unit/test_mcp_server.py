@@ -17,23 +17,28 @@ from uuid import UUID, uuid4
 import pytest
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import BaseModel
 
 from ea.api.schemas import (
     AddressAssign,
     ApprovalRequest,
     AxisSelect,
     BaselineCreate,
+    DeliverableLink,
     DiagramGenerate,
     ElementCreate,
     ElementQuerySchema,
     ElementUpdate,
+    EngagementCreate,
     ExternalIssueOpen,
     ExternalReferenceCreate,
     FileDetailsWrite,
     InstantiateRequest,
+    Limit,
     MoveElements,
     PackageCreate,
     PackageUpdate,
+    PhaseTransitionRequest,
     PublishPackage,
     RelationshipCreate,
     RelationshipUpdate,
@@ -44,6 +49,7 @@ from ea.api.schemas import (
     TogafRepositoryCreate,
 )
 from ea.core.config import Settings
+from ea.domain.adm import EngagementAction
 from ea.domain.archimate import ElementType, ViewpointId
 from ea.domain.diagrams import DiagramNode
 from ea.domain.external import ExternalSnapshot, ExternalStatus
@@ -60,6 +66,7 @@ from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
+from ea.services.engagements import EngagementService
 from ea.services.exchanges import ExchangeService
 from ea.services.external import ExternalReferenceService
 from ea.services.files import FileService
@@ -88,6 +95,12 @@ from tests.exchange_files import DATA
 from tests.unit.test_template_service import BODY
 
 
+class EngagementListBounds(BaseModel):
+    """`GET /engagements?limit=` as a model, for the bounds comparison."""
+
+    limit: Limit = 50
+
+
 @pytest.fixture
 def server(
     service: ArchitectureService,
@@ -108,6 +121,7 @@ def server(
     requirements: RequirementService,
     report_service: ReportService,
     togaf_service: TogafService,
+    engagement_service: EngagementService,
 ) -> MCPServer[Any]:
     """The adapter over the in-memory stores — no database, no transport."""
     return build_mcp_server(
@@ -129,6 +143,7 @@ def server(
         lambda: requirements,
         lambda: report_service,
         lambda: togaf_service,
+        lambda: engagement_service,
     )
 
 
@@ -157,6 +172,7 @@ def server_without_an_index(
     requirements: RequirementService,
     report_service: ReportService,
     togaf_service: TogafService,
+    engagement_service: EngagementService,
 ) -> MCPServer[Any]:
     """The same adapter on a deployment with `EA_EMBEDDINGS_ENABLED` off."""
     return build_mcp_server(
@@ -178,6 +194,7 @@ def server_without_an_index(
         lambda: requirements,
         lambda: report_service,
         lambda: togaf_service,
+        lambda: engagement_service,
     )
 
 
@@ -476,9 +493,16 @@ class TestTheToolset:
         names = {tool.name for tool in await server.list_tools()}
 
         # seventy-six, plus the three of the package versions (docs/adr/0074), plus the
-        # viewpoints (docs/adr/0081), plus the TOGAF repository (docs/adr/0082)
-        assert len(names) == 81
+        # viewpoints (docs/adr/0081), plus the TOGAF repository (docs/adr/0082), plus the
+        # six of the ADM engagements (docs/adr/0083)
+        assert len(names) == 87
         assert names == {
+            "list_engagements",
+            "get_engagement",
+            "describe_adm",
+            "create_engagement",
+            "advance_engagement_phase",
+            "link_engagement_deliverable",
             "create_togaf_repository",
             "list_viewpoints",
             "list_package_versions",
@@ -2307,6 +2331,23 @@ class TestTheSameBoundsAsTheHttpAdapter:
             ("instantiate_diagram_template", "name", InstantiateRequest, "name"),
             ("instantiate_diagram_template", "bindings", InstantiateRequest, "bindings"),
             ("create_togaf_repository", "root_name", TogafRepositoryCreate, "root_name"),
+            ("create_engagement", "name", EngagementCreate, "name"),
+            ("create_engagement", "description", EngagementCreate, "description"),
+            ("advance_engagement_phase", "note", PhaseTransitionRequest, "note"),
+            (
+                "advance_engagement_phase",
+                "expected_revision",
+                PhaseTransitionRequest,
+                "expected_revision",
+            ),
+            ("link_engagement_deliverable", "waived_reason", DeliverableLink, "waived_reason"),
+            (
+                "link_engagement_deliverable",
+                "expected_revision",
+                DeliverableLink,
+                "expected_revision",
+            ),
+            ("list_engagements", "limit", EngagementListBounds, "limit"),
         ],
     )
     async def test_a_body_field_and_its_tool_argument_agree(
@@ -3246,3 +3287,104 @@ class TestTheTogafRepository:
 
     async def test_the_instructions_name_the_togaf_tool(self) -> None:
         assert "create_togaf_repository" in INSTRUCTIONS
+
+
+@pytest.mark.asyncio
+class TestTheEngagementTools:
+    """An ADM engagement driven by an agent (docs/adr/0083)."""
+
+    async def _active(self, server: MCPServer[Any]) -> dict[str, Any]:
+        scope = await call(server, "create_package", name="Facturation")
+        made = await call(server, "create_engagement", name="Refonte", scope_package_id=scope["id"])
+        assert made["status"] == "draft"
+        return made
+
+    async def test_an_agent_reads_the_method_before_using_it(self, server: MCPServer[Any]) -> None:
+        catalogue = await call(server, "describe_adm")
+
+        assert [p["phase"] for p in catalogue["phases"]][:2] == ["preliminary", "a"]
+        assert {"phase": "a", "kind": "architecture_vision", "minimum": "accepted"} in (
+            catalogue["expectations"]
+        )
+
+    async def test_a_completion_refused_names_what_is_missing(
+        self, server: MCPServer[Any], engagement_service: EngagementService
+    ) -> None:
+        made = await self._active(server)
+
+        board = await engagement_service.transition(
+            UUID(made["id"]), EngagementAction.ACTIVATE, expected_revision=made["revision"]
+        )
+        started = await call(
+            server,
+            "advance_engagement_phase",
+            engagement_id=made["id"],
+            phase="a",
+            action="start",
+            expected_revision=board.state.engagement.revision,
+        )
+
+        with pytest.raises(ToolError, match="architecture_vision"):
+            await call(
+                server,
+                "advance_engagement_phase",
+                engagement_id=made["id"],
+                phase="a",
+                action="complete",
+                expected_revision=started["revision"],
+            )
+
+    async def test_a_waiver_needs_its_reason_and_lands_on_the_board(
+        self, server: MCPServer[Any], engagement_service: EngagementService
+    ) -> None:
+        made = await self._active(server)
+
+        board = await call(
+            server,
+            "link_engagement_deliverable",
+            engagement_id=made["id"],
+            kind="architecture_vision",
+            waived_reason="vision du programme",
+            expected_revision=made["revision"],
+        )
+
+        assert {k["kind"]: k["state"] for k in board["kinds"]}["architecture_vision"] == "waived"
+        listed = await call(server, "list_engagements")
+        assert listed["total"] == 1
+
+    async def test_a_reader_lists_engagements_but_does_not_advance(
+        self, server: MCPServer[Any]
+    ) -> None:
+        made = await self._active(server)
+
+        with acting_as(a_reader()):
+            assert (await call(server, "get_engagement", engagement_id=made["id"]))["id"] == (
+                made["id"]
+            )
+            with pytest.raises(ToolError, match="ea-editor"):
+                await call(
+                    server,
+                    "advance_engagement_phase",
+                    engagement_id=made["id"],
+                    phase="a",
+                    action="start",
+                    expected_revision=made["revision"],
+                )
+
+    async def test_the_write_tools_say_they_write(self, server: MCPServer[Any]) -> None:
+        tools = {t.name: t.annotations for t in await server.list_tools()}
+
+        for name in ("list_engagements", "get_engagement", "describe_adm"):
+            assert tools[name] is not None and tools[name].read_only_hint is True
+        for name in (
+            "create_engagement",
+            "advance_engagement_phase",
+            "link_engagement_deliverable",
+        ):
+            assert tools[name] is not None
+            assert tools[name].read_only_hint is False
+            assert tools[name].destructive_hint is False
+
+    async def test_the_instructions_teach_reading_before_advancing(self) -> None:
+        for phrase in ("get_engagement", "advance_engagement_phase", "waive"):
+            assert phrase in INSTRUCTIONS, phrase

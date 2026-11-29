@@ -26,6 +26,12 @@ from ea.db.models.diagram import (
 )
 from ea.db.models.diagram_template import DiagramTemplateRecord
 from ea.db.models.document import ElementDocument
+from ea.db.models.engagement import (
+    DeliverableRecord,
+    EngagementMemberRecord,
+    EngagementRecord,
+    PhaseRunRecord,
+)
 from ea.db.models.external import ExternalReferenceRecord
 from ea.db.models.file import FileMetadataRecord
 from ea.db.models.package import PackageRecord
@@ -45,6 +51,7 @@ __all__ = [
     "BaselineElementRecord",
     "BaselineRecord",
     "BaselineRelationshipRecord",
+    "DeliverableRecord",
     "DiagramEdgeRecord",
     "DiagramNodeRecord",
     "DiagramObjectRecord",
@@ -54,10 +61,13 @@ __all__ = [
     "ElementDocument",
     "ElementRecord",
     "ElementStereotypeRecord",
+    "EngagementMemberRecord",
+    "EngagementRecord",
     "ExternalReferenceRecord",
     "FileMetadataRecord",
     "PackageRecord",
     "PackageVersionRecord",
+    "PhaseRunRecord",
     "ProfileRecord",
     "PropertyRecord",
     "RelationshipRecord",

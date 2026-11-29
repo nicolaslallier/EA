@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import ARRAY, Text, Uuid, and_, any_, delete, func, literal, select, text
+from sqlalchemy import ARRAY, Text, Uuid, and_, any_, delete, func, literal, select, text, union
 from sqlalchemy import cast as sql_cast
 from sqlalchemy import update as sql_update
 from sqlalchemy.dialects.postgresql import insert as upsert
@@ -34,6 +34,7 @@ from ea.db.models.baseline import (
 )
 from ea.db.models.diagram import DiagramNodeRecord, DiagramRecord
 from ea.db.models.document import ElementDocument
+from ea.db.models.engagement import DeliverableRecord, EngagementMemberRecord, EngagementRecord
 from ea.db.models.package import PackageRecord
 from ea.db.unit_of_work import reading, work
 from ea.domain.archimate import AccessType, ElementType, RelationshipType
@@ -322,6 +323,36 @@ async def _documents_held(
     ):
         listed.setdefault(element_id, []).append(document_id)
     return {element: (int(n), tuple(listed.get(element, ()))) for element, n in counts}
+
+
+async def _engagements_held(
+    session: AsyncSession, element_ids: Sequence[UUID]
+) -> dict[UUID, tuple[int, tuple[UUID, ...]]]:
+    """`{element: (engagements it is attached to, the first AUDIT_LISTED_IDS)}` (docs/adr/0083).
+
+    Few rows per element — an engagement names an element once or twice — so the pairs are
+    read in one query and counted here.
+    """
+    if not element_ids:
+        return {}
+    wanted = sql_cast(literal(list(element_ids), ARRAY(Uuid())), ARRAY(Uuid()))
+    pairs = union(
+        select(DeliverableRecord.element_id, DeliverableRecord.engagement_id).where(
+            DeliverableRecord.element_id == any_(wanted)
+        ),
+        select(EngagementMemberRecord.element_id, EngagementMemberRecord.engagement_id).where(
+            EngagementMemberRecord.element_id == any_(wanted)
+        ),
+        select(EngagementRecord.work_package_id, EngagementRecord.id).where(
+            EngagementRecord.work_package_id == any_(wanted)
+        ),
+    ).subquery()
+    held: dict[UUID, list[UUID]] = {}
+    for element_id, engagement_id in await session.execute(
+        select(pairs.c[0], pairs.c[1]).order_by(pairs.c[0], pairs.c[1])
+    ):
+        held.setdefault(element_id, []).append(engagement_id)
+    return {element: (len(ids), tuple(ids[:AUDIT_LISTED_IDS])) for element, ids in held.items()}
 
 
 async def _counts(session: AsyncSession, baseline_id: UUID) -> tuple[int, int, int]:
@@ -727,7 +758,9 @@ class PostgresBaselineRepository:
                     diagram_ids={b.diagram_id for b in plan.boxes_to_restore},
                 ),
             )
-        held = await _documents_held(session, [e.id for e in plan.elements_to_delete])
+        doomed = [e.id for e in plan.elements_to_delete]
+        held = await _documents_held(session, doomed)
+        governed = await _engagements_held(session, doomed)
         return replace(
             plan,
             documents_lost=sum(count for count, _ in held.values()),
@@ -736,6 +769,8 @@ class PostgresBaselineRepository:
                     cascade,
                     document_count=held.get(cascade.element_id, (0, ()))[0],
                     document_ids=held.get(cascade.element_id, (0, ()))[1],
+                    engagement_count=governed.get(cascade.element_id, (0, ()))[0],
+                    engagement_ids=governed.get(cascade.element_id, (0, ()))[1],
                 )
                 for cascade in plan.cascades
             ),

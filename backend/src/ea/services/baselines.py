@@ -328,6 +328,8 @@ class BaselineService:
             document_ids=cascade.document_ids,
             diagram_count=cascade.box_count,
             diagram_ids=cascade.diagram_ids,
+            engagement_count=cascade.engagement_count,
+            engagement_ids=cascade.engagement_ids,
         )
 
     @staticmethod

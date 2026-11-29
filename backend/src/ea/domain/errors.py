@@ -582,3 +582,35 @@ class ExternalLinkFailedError(DomainError):
 
 class TooManyExternalReferencesError(DomainError):
     """An element cites as many objects as it may (a 422): remove one before adding another."""
+
+
+class EngagementNotFoundError(DomainError):
+    """An ADM engagement (or one of its deliverables) referenced by id is absent."""
+
+
+class DuplicateEngagementError(DomainError):
+    """An engagement name is taken, or an element already evidences that deliverable."""
+
+
+class EngagementStaleError(DomainError):
+    """A write named a revision of the engagement someone has since moved on from."""
+
+
+class InvalidEngagementError(DomainError):
+    """An engagement value the rules refuse: a member of the wrong type, a deliverable the
+    element cannot evidence, a ceiling reached. The message never echoes a note or a reason."""
+
+
+class PhaseIncompleteError(DomainError):
+    """A phase cannot be completed: an expected deliverable is neither there nor waived.
+
+    `missing` lists the deliverable kinds, by their stable code (docs/adr/0083).
+    """
+
+    def __init__(self, message: str, missing: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.missing = missing
+
+
+class PackageInEngagementError(DomainError):
+    """A package is the scope of an ADM engagement: it cannot be deleted."""

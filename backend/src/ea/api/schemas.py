@@ -17,6 +17,33 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, Strict, model_validator
 
+from ea.domain.adm import (
+    EVIDENCE_TYPES,
+    EXPECTATIONS,
+    MAX_ENGAGEMENT_DESCRIPTION,
+    MAX_ENGAGEMENT_MEMBERS,
+    MAX_ENGAGEMENT_NAME,
+    MAX_PHASE_NOTE,
+    MAX_WAIVER_REASON,
+    MEMBER_TYPES,
+    PHASE_ORDER,
+    Deliverable,
+    DeliverableKind,
+    DeliverableSource,
+    DeliverableState,
+    EngagementAction,
+    EngagementStatus,
+    EngagementSummary,
+    MemberRole,
+    Minimum,
+    Phase,
+    PhaseAction,
+    PhaseRow,
+    PhaseRun,
+    PhaseState,
+    RunState,
+    deliverable_state,
+)
 from ea.domain.analytics import DIMENSION_PATTERN, MAX_BUCKETS, Aggregate, Metric
 from ea.domain.approval import ApprovalState, Transition, allowed_transitions
 from ea.domain.archimate import (
@@ -163,6 +190,7 @@ from ea.domain.togaf import DEFAULT_ROOT_NAME, TogafRepository
 from ea.repositories.architecture_store import MAX_TRAVERSAL_DEPTH
 from ea.services.baselines import RestoreOutcome
 from ea.services.caller import current_caller
+from ea.services.engagements import EngagementView
 
 #: Shared constraints, so every endpoint bounds a payload the same way — and so
 #: does every MCP tool, which imports these rather than restating them. The two
@@ -845,6 +873,10 @@ class ErrorResponse(BaseModel):
 
     error: str = Field(description="Stable machine-readable code.")
     detail: str = Field(description="Human-readable message, safe to display.")
+    missing: list[str] | None = Field(
+        default=None,
+        description="With `phase_incomplete` only: the deliverable kinds a phase still awaits.",
+    )
 
 
 class MeRead(BaseModel):
@@ -2989,4 +3021,329 @@ class CoverageRead(BaseModel):
             by_status=coverage.by_status,
             by_priority=coverage.by_priority,
             requirements=[RequirementTraceRead.of(trace) for trace in coverage.traces],
+        )
+
+
+# --- ADM engagements (docs/adr/0083, 0084) --------------------------------------------------
+# The bounds are the domain's, imported, so the schema, the MCP tools and `domain/adm.py`
+# refuse the same values. The board is computed by the server: the SPA draws one button per
+# entry of `actions` and decides nothing.
+
+EngagementName = Annotated[str, Field(min_length=1, max_length=MAX_ENGAGEMENT_NAME)]
+EngagementDescription = Annotated[str, Field(max_length=MAX_ENGAGEMENT_DESCRIPTION)]
+PhaseNote = Annotated[
+    str,
+    Field(max_length=MAX_PHASE_NOTE, description="Why, in a sentence; kept, never logged."),
+]
+WaiverReason = Annotated[
+    str,
+    Field(
+        min_length=1,
+        max_length=MAX_WAIVER_REASON,
+        description="Why this deliverable is not needed: required, kept, never logged.",
+    ),
+]
+EngagementRevision = Annotated[
+    int,
+    Field(
+        ge=1,
+        le=2**62,
+        description="The `revision` of the engagement as you read it: a newer one is a 409.",
+    ),
+]
+MemberIds = Annotated[list[UUID], Field(max_length=MAX_ENGAGEMENT_MEMBERS)]
+
+
+class EngagementCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: EngagementName
+    description: EngagementDescription = ""
+    scope_package_id: UUID = Field(description="The package whose subtree is the scope.")
+    work_package_id: UUID | None = Field(
+        default=None, description="A `work_package` element that puts it on the roadmap."
+    )
+
+
+class EngagementUpdate(BaseModel):
+    """An omitted field is kept; `clear_work_package` detaches the work package."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: EngagementRevision
+    name: EngagementName | None = None
+    description: EngagementDescription | None = None
+    scope_package_id: UUID | None = None
+    work_package_id: UUID | None = None
+    clear_work_package: bool = False
+
+
+class EngagementTransitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: EngagementAction
+    expected_revision: EngagementRevision
+
+
+class PhaseTransitionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: PhaseAction
+    expected_revision: EngagementRevision
+    note: PhaseNote = ""
+
+
+class MembersReplace(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    element_ids: MemberIds
+    expected_revision: EngagementRevision
+
+
+class DeliverableLink(BaseModel):
+    """An element that evidences the deliverable, or the reason it is waived — one of the two."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: DeliverableKind
+    element_id: UUID | None = None
+    waived_reason: WaiverReason | None = None
+    expected_revision: EngagementRevision
+
+    @model_validator(mode="after")
+    def _one_of(self) -> Self:
+        if (self.element_id is None) == (self.waived_reason is None):
+            msg = "give either element_id or waived_reason, not both and not neither"
+            raise ValueError(msg)
+        return self
+
+
+class PhaseOfferRead(BaseModel):
+    action: PhaseAction
+    needs_approver: bool = Field(description="Whether the gesture is `ea-approver`'s.")
+
+
+class EngagementOfferRead(BaseModel):
+    action: EngagementAction
+    needs_approver: bool = Field(description="Whether the gesture is `ea-approver`'s.")
+
+
+class PhaseRunRead(BaseModel):
+    id: UUID
+    iteration: int
+    state: RunState
+    started_at: datetime
+    ended_at: datetime | None
+    note: str
+    by_sub: str
+
+    @classmethod
+    def of(cls, run: PhaseRun) -> PhaseRunRead:
+        return cls(
+            id=run.id,
+            iteration=run.iteration,
+            state=run.state,
+            started_at=run.started_at,
+            ended_at=run.ended_at,
+            note=run.note,
+            by_sub=run.by_sub,
+        )
+
+
+class PhaseRead(BaseModel):
+    phase: Phase
+    state: PhaseState
+    iteration: int = Field(description="The current iteration; 0 when never started.")
+    runs: list[PhaseRunRead]
+    actions: list[PhaseOfferRead]
+    missing: list[DeliverableKind] = Field(
+        description="What completing it still waits for: linked, approved or waived."
+    )
+    out_of_order: bool = Field(description="Started before an earlier phase: advice, not a lock.")
+
+    @classmethod
+    def of(cls, row: PhaseRow) -> PhaseRead:
+        return cls(
+            phase=row.phase,
+            state=row.state,
+            iteration=row.iteration,
+            runs=[PhaseRunRead.of(run) for run in row.runs],
+            actions=[PhaseOfferRead(action=a, needs_approver=b) for a, b in row.actions],
+            missing=list(row.missing),
+            out_of_order=row.out_of_order,
+        )
+
+
+class DeliverableRead(BaseModel):
+    id: UUID
+    kind: DeliverableKind
+    element_id: UUID | None
+    element_name: str | None
+    element_type: ElementType | None
+    state: DeliverableState
+    waived_reason: str | None
+    created_at: datetime
+
+    @classmethod
+    def of(cls, deliverable: Deliverable) -> DeliverableRead:
+        return cls(
+            id=deliverable.id,
+            kind=deliverable.kind,
+            element_id=deliverable.element_id,
+            element_name=deliverable.element_name,
+            element_type=deliverable.element_type,
+            state=deliverable_state(deliverable),
+            waived_reason=deliverable.waived_reason,
+            created_at=deliverable.created_at,
+        )
+
+
+class KindStateRead(BaseModel):
+    kind: DeliverableKind
+    state: DeliverableState
+
+
+class MemberRead(BaseModel):
+    element_id: UUID
+    name: str
+
+
+class EngagementSummaryRead(BaseModel):
+    id: UUID
+    name: str
+    status: EngagementStatus
+    scope_package_id: UUID
+    updated_at: datetime
+    in_progress: list[Phase]
+
+    @classmethod
+    def of(cls, summary: EngagementSummary) -> EngagementSummaryRead:
+        return cls(
+            id=summary.id,
+            name=summary.name,
+            status=summary.status,
+            scope_package_id=summary.scope_package_id,
+            updated_at=summary.updated_at,
+            in_progress=list(summary.in_progress),
+        )
+
+
+class EngagementPage(BaseModel):
+    items: list[EngagementSummaryRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class EngagementRead(BaseModel):
+    """The board of one engagement: every phase, every deliverable, who and which principles."""
+
+    id: UUID
+    name: str
+    description: str
+    status: EngagementStatus
+    scope_package_id: UUID
+    scope_path: str
+    scope_frozen_by: FrozenByRead | None = Field(
+        description="The publication that freezes the scope, if any: the engagement still moves."
+    )
+    work_package_id: UUID | None
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+    created_by_sub: str
+    closed_at: datetime | None
+    actions: list[EngagementOfferRead]
+    phases: list[PhaseRead]
+    kinds: list[KindStateRead]
+    deliverables: list[DeliverableRead]
+    stakeholders: list[MemberRead]
+    principles: list[MemberRead]
+
+    @classmethod
+    def of(cls, view: EngagementView) -> EngagementRead:
+        state = view.state
+        engagement = state.engagement
+
+        def members(role: MemberRole) -> list[MemberRead]:
+            return [
+                MemberRead(element_id=m.element_id, name=m.name)
+                for m in state.members
+                if m.role is role
+            ]
+
+        return cls(
+            id=engagement.id,
+            name=engagement.name,
+            description=engagement.description,
+            status=engagement.status,
+            scope_package_id=engagement.scope_package_id,
+            scope_path=view.scope_path,
+            scope_frozen_by=FrozenByRead.of(view.scope_frozen_by) if view.scope_frozen_by else None,
+            work_package_id=engagement.work_package_id,
+            revision=engagement.revision,
+            created_at=engagement.created_at,
+            updated_at=engagement.updated_at,
+            created_by_sub=engagement.created_by_sub,
+            closed_at=engagement.closed_at,
+            actions=[
+                EngagementOfferRead(action=a, needs_approver=b) for a, b in view.board.actions
+            ],
+            phases=[PhaseRead.of(row) for row in view.phases],
+            kinds=[KindStateRead(kind=row.kind, state=row.state) for row in view.kinds],
+            deliverables=[DeliverableRead.of(d) for d in state.deliverables],
+            stakeholders=members(MemberRole.STAKEHOLDER),
+            principles=members(MemberRole.PRINCIPLE),
+        )
+
+
+class AdmPhaseRead(BaseModel):
+    phase: Phase
+    on_cycle: bool = Field(description="False for Requirements Management, at the centre.")
+
+
+class AdmDeliverableRead(BaseModel):
+    kind: DeliverableKind
+    source: DeliverableSource
+    evidence_types: list[ElementType]
+
+
+class AdmExpectationRead(BaseModel):
+    phase: Phase
+    kind: DeliverableKind
+    minimum: Minimum
+
+
+class AdmMemberTypeRead(BaseModel):
+    role: MemberRole
+    element_type: ElementType
+
+
+class AdmCatalogueRead(BaseModel):
+    """The method itself, as `domain/adm.py` holds it: the SPA keeps no copy."""
+
+    phases: list[AdmPhaseRead]
+    deliverables: list[AdmDeliverableRead]
+    expectations: list[AdmExpectationRead]
+    member_types: list[AdmMemberTypeRead]
+
+    @classmethod
+    def read(cls) -> AdmCatalogueRead:
+        return cls(
+            phases=[AdmPhaseRead(phase=p, on_cycle=p in PHASE_ORDER) for p in Phase],
+            deliverables=[
+                AdmDeliverableRead(
+                    kind=k,
+                    source=k.source,
+                    evidence_types=sorted(EVIDENCE_TYPES[k], key=lambda t: t.value),
+                )
+                for k in DeliverableKind
+            ],
+            expectations=[
+                AdmExpectationRead(phase=e.phase, kind=e.kind, minimum=e.minimum)
+                for e in EXPECTATIONS
+            ],
+            member_types=[
+                AdmMemberTypeRead(role=role, element_type=t) for role, t in MEMBER_TYPES.items()
+            ],
         )

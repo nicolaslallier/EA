@@ -130,6 +130,125 @@
         "title": "AddressRead",
         "type": "object"
       },
+      "AdmCatalogueRead": {
+        "description": "The method itself, as `domain/adm.py` holds it: the SPA keeps no copy.",
+        "properties": {
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/AdmDeliverableRead"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "expectations": {
+            "items": {
+              "$ref": "#/components/schemas/AdmExpectationRead"
+            },
+            "title": "Expectations",
+            "type": "array"
+          },
+          "member_types": {
+            "items": {
+              "$ref": "#/components/schemas/AdmMemberTypeRead"
+            },
+            "title": "Member Types",
+            "type": "array"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/AdmPhaseRead"
+            },
+            "title": "Phases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "phases",
+          "deliverables",
+          "expectations",
+          "member_types"
+        ],
+        "title": "AdmCatalogueRead",
+        "type": "object"
+      },
+      "AdmDeliverableRead": {
+        "properties": {
+          "evidence_types": {
+            "items": {
+              "$ref": "#/components/schemas/ElementType"
+            },
+            "title": "Evidence Types",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DeliverableKind"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DeliverableSource"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "evidence_types"
+        ],
+        "title": "AdmDeliverableRead",
+        "type": "object"
+      },
+      "AdmExpectationRead": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DeliverableKind"
+          },
+          "minimum": {
+            "$ref": "#/components/schemas/Minimum"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          }
+        },
+        "required": [
+          "phase",
+          "kind",
+          "minimum"
+        ],
+        "title": "AdmExpectationRead",
+        "type": "object"
+      },
+      "AdmMemberTypeRead": {
+        "properties": {
+          "element_type": {
+            "$ref": "#/components/schemas/ElementType"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          }
+        },
+        "required": [
+          "role",
+          "element_type"
+        ],
+        "title": "AdmMemberTypeRead",
+        "type": "object"
+      },
+      "AdmPhaseRead": {
+        "properties": {
+          "on_cycle": {
+            "description": "False for Requirements Management, at the centre.",
+            "title": "On Cycle",
+            "type": "boolean"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          }
+        },
+        "required": [
+          "phase",
+          "on_cycle"
+        ],
+        "title": "AdmPhaseRead",
+        "type": "object"
+      },
       "AggregateRead": {
         "properties": {
           "buckets": {
@@ -303,7 +422,21 @@
           "baseline.restored",
           "external_reference.linked",
           "external_reference.unlinked",
-          "external_reference.refreshed"
+          "external_reference.refreshed",
+          "engagement.created",
+          "engagement.updated",
+          "engagement.deleted",
+          "engagement.activated",
+          "engagement.closed",
+          "engagement.reopened",
+          "engagement.cancelled",
+          "engagement.phase_started",
+          "engagement.phase_completed",
+          "engagement.phase_skipped",
+          "engagement.members_changed",
+          "engagement.deliverable_linked",
+          "engagement.deliverable_unlinked",
+          "engagement.deliverable_waived"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -1088,6 +1221,164 @@
         ],
         "title": "CreateElementSchema",
         "type": "object"
+      },
+      "DeliverableKind": {
+        "enum": [
+          "architecture_vision",
+          "statement_of_architecture_work",
+          "architecture_definition_document",
+          "architecture_requirements_specification",
+          "architecture_roadmap",
+          "implementation_migration_plan",
+          "architecture_contract",
+          "compliance_assessment",
+          "change_request"
+        ],
+        "title": "DeliverableKind",
+        "type": "string"
+      },
+      "DeliverableLink": {
+        "additionalProperties": false,
+        "description": "An element that evidences the deliverable, or the reason it is waived \u2014 one of the two.",
+        "properties": {
+          "element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Element Id"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DeliverableKind"
+          },
+          "waived_reason": {
+            "anyOf": [
+              {
+                "description": "Why this deliverable is not needed: required, kept, never logged.",
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waived Reason"
+          }
+        },
+        "required": [
+          "kind",
+          "expected_revision"
+        ],
+        "title": "DeliverableLink",
+        "type": "object"
+      },
+      "DeliverableRead": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Element Id"
+          },
+          "element_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Element Name"
+          },
+          "element_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ElementType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DeliverableKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeliverableState"
+          },
+          "waived_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waived Reason"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "element_id",
+          "element_name",
+          "element_type",
+          "state",
+          "waived_reason",
+          "created_at"
+        ],
+        "title": "DeliverableRead",
+        "type": "object"
+      },
+      "DeliverableSource": {
+        "enum": [
+          "element",
+          "register"
+        ],
+        "title": "DeliverableSource",
+        "type": "string"
+      },
+      "DeliverableState": {
+        "enum": [
+          "expected",
+          "draft",
+          "in_review",
+          "accepted",
+          "waived"
+        ],
+        "title": "DeliverableState",
+        "type": "string"
       },
       "DiagramCreate": {
         "additionalProperties": false,
@@ -2559,6 +2850,401 @@
         "title": "ElementUpdate",
         "type": "object"
       },
+      "EngagementAction": {
+        "enum": [
+          "activate",
+          "close",
+          "reopen",
+          "cancel"
+        ],
+        "title": "EngagementAction",
+        "type": "string"
+      },
+      "EngagementCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "scope_package_id": {
+            "description": "The package whose subtree is the scope.",
+            "format": "uuid",
+            "title": "Scope Package Id",
+            "type": "string"
+          },
+          "work_package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `work_package` element that puts it on the roadmap.",
+            "title": "Work Package Id"
+          }
+        },
+        "required": [
+          "name",
+          "scope_package_id"
+        ],
+        "title": "EngagementCreate",
+        "type": "object"
+      },
+      "EngagementOfferRead": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/EngagementAction"
+          },
+          "needs_approver": {
+            "description": "Whether the gesture is `ea-approver`'s.",
+            "title": "Needs Approver",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "needs_approver"
+        ],
+        "title": "EngagementOfferRead",
+        "type": "object"
+      },
+      "EngagementPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EngagementSummaryRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "EngagementPage",
+        "type": "object"
+      },
+      "EngagementRead": {
+        "description": "The board of one engagement: every phase, every deliverable, who and which principles.",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/EngagementOfferRead"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_sub": {
+            "title": "Created By Sub",
+            "type": "string"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/DeliverableRead"
+            },
+            "title": "Deliverables",
+            "type": "array"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindStateRead"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseRead"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "principles": {
+            "items": {
+              "$ref": "#/components/schemas/MemberRead"
+            },
+            "title": "Principles",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scope_frozen_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FrozenByRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The publication that freezes the scope, if any: the engagement still moves."
+          },
+          "scope_package_id": {
+            "format": "uuid",
+            "title": "Scope Package Id",
+            "type": "string"
+          },
+          "scope_path": {
+            "title": "Scope Path",
+            "type": "string"
+          },
+          "stakeholders": {
+            "items": {
+              "$ref": "#/components/schemas/MemberRead"
+            },
+            "title": "Stakeholders",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EngagementStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "work_package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Package Id"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "status",
+          "scope_package_id",
+          "scope_path",
+          "scope_frozen_by",
+          "work_package_id",
+          "revision",
+          "created_at",
+          "updated_at",
+          "created_by_sub",
+          "closed_at",
+          "actions",
+          "phases",
+          "kinds",
+          "deliverables",
+          "stakeholders",
+          "principles"
+        ],
+        "title": "EngagementRead",
+        "type": "object"
+      },
+      "EngagementStatus": {
+        "enum": [
+          "draft",
+          "active",
+          "closed",
+          "cancelled"
+        ],
+        "title": "EngagementStatus",
+        "type": "string"
+      },
+      "EngagementSummaryRead": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_progress": {
+            "items": {
+              "$ref": "#/components/schemas/Phase"
+            },
+            "title": "In Progress",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "scope_package_id": {
+            "format": "uuid",
+            "title": "Scope Package Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EngagementStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "scope_package_id",
+          "updated_at",
+          "in_progress"
+        ],
+        "title": "EngagementSummaryRead",
+        "type": "object"
+      },
+      "EngagementTransitionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/EngagementAction"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "expected_revision"
+        ],
+        "title": "EngagementTransitionRequest",
+        "type": "object"
+      },
+      "EngagementUpdate": {
+        "additionalProperties": false,
+        "description": "An omitted field is kept; `clear_work_package` detaches the work package.",
+        "properties": {
+          "clear_work_package": {
+            "default": false,
+            "title": "Clear Work Package",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "scope_package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Package Id"
+          },
+          "work_package_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Package Id"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "EngagementUpdate",
+        "type": "object"
+      },
       "EntityKind": {
         "enum": [
           "element",
@@ -2570,7 +3256,8 @@
           "baseline",
           "external_reference",
           "profile",
-          "template"
+          "template",
+          "engagement"
         ],
         "title": "EntityKind",
         "type": "string"
@@ -2616,6 +3303,21 @@
             "description": "Stable machine-readable code.",
             "title": "Error",
             "type": "string"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `phase_incomplete` only: the deliverable kinds a phase still awaits.",
+            "title": "Missing"
           }
         },
         "required": [
@@ -3647,6 +4349,22 @@
         "title": "IssueRead",
         "type": "object"
       },
+      "KindStateRead": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DeliverableKind"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeliverableState"
+          }
+        },
+        "required": [
+          "kind",
+          "state"
+        ],
+        "title": "KindStateRead",
+        "type": "object"
+      },
       "Layer": {
         "description": "The layers of ArchiMate 3.2, plus the cross-layer `OTHER` grouping.",
         "enum": [
@@ -3826,6 +4544,60 @@
         "title": "MeRead",
         "type": "object"
       },
+      "MemberRead": {
+        "properties": {
+          "element_id": {
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element_id",
+          "name"
+        ],
+        "title": "MemberRead",
+        "type": "object"
+      },
+      "MemberRole": {
+        "enum": [
+          "stakeholder",
+          "principle"
+        ],
+        "title": "MemberRole",
+        "type": "string"
+      },
+      "MembersReplace": {
+        "additionalProperties": false,
+        "properties": {
+          "element_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Element Ids",
+            "type": "array"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "element_ids",
+          "expected_revision"
+        ],
+        "title": "MembersReplace",
+        "type": "object"
+      },
       "MetamodelRead": {
         "description": "Everything a client needs to render and validate the ArchiMate palette.",
         "properties": {
@@ -3868,6 +4640,14 @@
           "max"
         ],
         "title": "Metric",
+        "type": "string"
+      },
+      "Minimum": {
+        "enum": [
+          "present",
+          "accepted"
+        ],
+        "title": "Minimum",
         "type": "string"
       },
       "ModifiedRead": {
@@ -4281,6 +5061,192 @@
           "reopen_audit_event_id"
         ],
         "title": "PackageVersionRead",
+        "type": "object"
+      },
+      "Phase": {
+        "enum": [
+          "preliminary",
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "requirements_management"
+        ],
+        "title": "Phase",
+        "type": "string"
+      },
+      "PhaseAction": {
+        "enum": [
+          "start",
+          "complete",
+          "skip"
+        ],
+        "title": "PhaseAction",
+        "type": "string"
+      },
+      "PhaseOfferRead": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/PhaseAction"
+          },
+          "needs_approver": {
+            "description": "Whether the gesture is `ea-approver`'s.",
+            "title": "Needs Approver",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "needs_approver"
+        ],
+        "title": "PhaseOfferRead",
+        "type": "object"
+      },
+      "PhaseRead": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseOfferRead"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "iteration": {
+            "description": "The current iteration; 0 when never started.",
+            "title": "Iteration",
+            "type": "integer"
+          },
+          "missing": {
+            "description": "What completing it still waits for: linked, approved or waived.",
+            "items": {
+              "$ref": "#/components/schemas/DeliverableKind"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "out_of_order": {
+            "description": "Started before an earlier phase: advice, not a lock.",
+            "title": "Out Of Order",
+            "type": "boolean"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseRunRead"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PhaseState"
+          }
+        },
+        "required": [
+          "phase",
+          "state",
+          "iteration",
+          "runs",
+          "actions",
+          "missing",
+          "out_of_order"
+        ],
+        "title": "PhaseRead",
+        "type": "object"
+      },
+      "PhaseRunRead": {
+        "properties": {
+          "by_sub": {
+            "title": "By Sub",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "iteration": {
+            "title": "Iteration",
+            "type": "integer"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        },
+        "required": [
+          "id",
+          "iteration",
+          "state",
+          "started_at",
+          "ended_at",
+          "note",
+          "by_sub"
+        ],
+        "title": "PhaseRunRead",
+        "type": "object"
+      },
+      "PhaseState": {
+        "enum": [
+          "not_started",
+          "in_progress",
+          "completed",
+          "skipped"
+        ],
+        "title": "PhaseState",
+        "type": "string"
+      },
+      "PhaseTransitionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/PhaseAction"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "description": "Why, in a sentence; kept, never logged.",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "expected_revision"
+        ],
+        "title": "PhaseTransitionRequest",
         "type": "object"
       },
       "PlateauGapRead": {
@@ -5678,6 +6644,16 @@
         "title": "RuleCountRead",
         "type": "object"
       },
+      "RunState": {
+        "description": "What a stored run of a phase can be. \"Not started\" is the absence of a run.",
+        "enum": [
+          "in_progress",
+          "completed",
+          "skipped"
+        ],
+        "title": "RunState",
+        "type": "string"
+      },
       "SavedQueryCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6887,6 +7863,53 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/adm/catalogue": {
+      "get": {
+        "description": "The phases, the deliverables, what each phase expects, which element types evidence what.",
+        "operationId": "read_adm_catalogue_adm_catalogue_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdmCatalogueRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Adm Catalogue",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
     "/analytics/aggregate": {
       "get": {
         "description": "Elements grouped by one dimension, each bucket with a count, a metric and a level.\n\n`sum`, `avg`, `min` and `max` read `property` as a number (`.` or `,`\ndecimal, spaces as thousands separators); a value that does not read is\ncounted in `unreadable`, never silently ignored. `level` (0 to 4) is the\nserver's colour decision.",
@@ -11793,6 +12816,1058 @@
         "summary": "Set Element Stereotypes",
         "tags": [
           "profiles"
+        ]
+      }
+    },
+    "/engagements": {
+      "get": {
+        "description": "Most recently changed first, with the phases each has in progress.",
+        "operationId": "list_engagements_engagements_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EngagementStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Engagements",
+        "tags": [
+          "engagements"
+        ]
+      },
+      "post": {
+        "description": "A draft engagement on a package's subtree. 404 if the package does not exist.",
+        "operationId": "create_engagement_engagements_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EngagementCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Engagement",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
+    "/engagements/{engagement_id}": {
+      "delete": {
+        "description": "Only a draft or a cancelled engagement: never its package, never an element.",
+        "operationId": "delete_engagement_engagements__engagement_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Engagement",
+        "tags": [
+          "engagements"
+        ]
+      },
+      "get": {
+        "operationId": "read_engagement_engagements__engagement_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Engagement",
+        "tags": [
+          "engagements"
+        ]
+      },
+      "patch": {
+        "operationId": "update_engagement_engagements__engagement_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EngagementUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Engagement",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
+    "/engagements/{engagement_id}/deliverables": {
+      "post": {
+        "description": "Link an element as a deliverable (its review is its state), or waive the kind.",
+        "operationId": "link_deliverable_engagements__engagement_id__deliverables_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliverableLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Link Deliverable",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
+    "/engagements/{engagement_id}/deliverables/{deliverable_id}": {
+      "delete": {
+        "description": "Take a deliverable or a waiver off the engagement. The element itself stays.",
+        "operationId": "unlink_deliverable_engagements__engagement_id__deliverables__deliverable_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deliverable_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Deliverable Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+            "in": "query",
+            "name": "expected_revision",
+            "required": true,
+            "schema": {
+              "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+              "maximum": 4611686018427387904,
+              "minimum": 1,
+              "title": "Expected Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unlink Deliverable",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
+    "/engagements/{engagement_id}/phases/{phase}/transitions": {
+      "post": {
+        "description": "`start`, `complete` or `skip`. A completion waiting for a deliverable is a 422\n`phase_incomplete` whose `missing` lists the kinds; completing G needs `ea-approver`.",
+        "operationId": "transition_phase_engagements__engagement_id__phases__phase__transitions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Phase"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhaseTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Transition Phase",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
+    "/engagements/{engagement_id}/principles": {
+      "put": {
+        "description": "Replace the `principle` elements the engagement names.",
+        "operationId": "replace_principles_engagements__engagement_id__principles_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MembersReplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Principles",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
+    "/engagements/{engagement_id}/stakeholders": {
+      "put": {
+        "description": "Replace the `stakeholder` elements the engagement names.",
+        "operationId": "replace_stakeholders_engagements__engagement_id__stakeholders_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MembersReplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Stakeholders",
+        "tags": [
+          "engagements"
+        ]
+      }
+    },
+    "/engagements/{engagement_id}/transitions": {
+      "post": {
+        "description": "`activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.",
+        "operationId": "transition_engagement_engagements__engagement_id__transitions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "engagement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Engagement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EngagementTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngagementRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Transition Engagement",
+        "tags": [
+          "engagements"
         ]
       }
     },

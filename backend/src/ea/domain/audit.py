@@ -56,6 +56,7 @@ class EntityKind(StrEnum):
     EXTERNAL_REFERENCE = "external_reference"
     PROFILE = "profile"
     TEMPLATE = "template"
+    ENGAGEMENT = "engagement"
 
 
 class AuditChannel(StrEnum):
@@ -114,6 +115,20 @@ class AuditAction(StrEnum):
     EXTERNAL_REFERENCE_LINKED = "external_reference.linked"
     EXTERNAL_REFERENCE_UNLINKED = "external_reference.unlinked"
     EXTERNAL_REFERENCE_REFRESHED = "external_reference.refreshed"
+    ENGAGEMENT_CREATED = "engagement.created"
+    ENGAGEMENT_UPDATED = "engagement.updated"
+    ENGAGEMENT_DELETED = "engagement.deleted"
+    ENGAGEMENT_ACTIVATED = "engagement.activated"
+    ENGAGEMENT_CLOSED = "engagement.closed"
+    ENGAGEMENT_REOPENED = "engagement.reopened"
+    ENGAGEMENT_CANCELLED = "engagement.cancelled"
+    ENGAGEMENT_PHASE_STARTED = "engagement.phase_started"
+    ENGAGEMENT_PHASE_COMPLETED = "engagement.phase_completed"
+    ENGAGEMENT_PHASE_SKIPPED = "engagement.phase_skipped"
+    ENGAGEMENT_MEMBERS_CHANGED = "engagement.members_changed"
+    ENGAGEMENT_DELIVERABLE_LINKED = "engagement.deliverable_linked"
+    ENGAGEMENT_DELIVERABLE_UNLINKED = "engagement.deliverable_unlinked"
+    ENGAGEMENT_DELIVERABLE_WAIVED = "engagement.deliverable_waived"
 
     @property
     def kind(self) -> EntityKind:
@@ -374,10 +389,13 @@ def cascaded_view(
     document_ids: Sequence[UUID],
     diagram_count: int,
     diagram_ids: Sequence[UUID],
+    engagement_count: int = 0,
+    engagement_ids: Sequence[UUID] = (),
 ) -> dict[str, Any]:
     """What deleting an element took with it — one shape for every way an element is deleted.
 
-    Exact counts, and the first `AUDIT_LISTED_IDS` of each kind.
+    Exact counts, and the first `AUDIT_LISTED_IDS` of each kind. `engagements` are the ADM
+    engagements that lose a deliverable, a member or their work package (docs/adr/0083).
     """
     return {
         "relationships": {
@@ -388,6 +406,7 @@ def cascaded_view(
         },
         "documents": {"count": document_count, "ids": [str(i) for i in document_ids]},
         "diagrams": {"count": diagram_count, "ids": [str(i) for i in diagram_ids]},
+        "engagements": {"count": engagement_count, "ids": [str(i) for i in engagement_ids]},
     }
 
 
