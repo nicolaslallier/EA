@@ -960,9 +960,12 @@ A note and a waiver's reason reach the audit as a length and a digest only.
 
 `compliance_reviews`, `compliance_assessments`, `dispensations`, `change_requests` and
 `change_request_elements` (migration `0025`, `docs/adr/0086`, `0087`) are governance about the model,
-not part of it: **no freeze trigger** (exempted, with reasons), and their keys to `elements` are
-`SET NULL` with the name copied (`subject_name`, `criterion_name`), so the register outlives what it
-judges — a deletion or a baseline restore leaves it in place. The rules are `domain/compliance.py` and
+not part of it: **no freeze trigger** (exempted, with reasons), and their keys to `elements` and to
+`adm_engagements` are `SET NULL` with the name copied (`subject_name`, `criterion_name`, and
+`engagement_name`, which the store copies in the transaction that inserts the review), so the register
+outlives what it judges — a deletion or a baseline restore leaves it in place; a review whose element or
+engagement is gone can no longer be cited by a request, and a dispensation whose subject or criterion is
+gone can only be refused. A superseded dispensation's event keeps what it was in `before`. The rules are `domain/compliance.py` and
 `domain/change_requests.py`, pure, judged under the row lock with `expected_revision`
 (`409 governance_stale`). A criterion is a `principle`, `requirement`, `constraint` or a standard
 (`STANDARD_TYPES`, or any element with `standard_status`). **A review's outcome is computed on every
@@ -978,7 +981,10 @@ refusing and revoking are `ea-approver`'s — `decide_review`, `decide_dispensat
 reader injected into `AnalysisService`; an engagement's `compliance_assessment` and `change_request`
 deliverables read the register through a reader injected into `EngagementService`
 (`main.build_register_reader`). Texts are bounded plain text, rendered as text, never logged, and
-audited as a length and a digest.
+audited as a length and a digest; their bounds are served by `GET /compliance/levels` (`text_limits`) and
+read by the SPA, which also says « N sur total » when a list holds more than its page. Separation of
+duties compares the approver with who *submitted* or *requested*, not who wrote last — weaker than
+`docs/adr/0048`, a known limit recorded in `docs/adr/0086`.
 
 ## An element is reviewed before it is trusted, under a role of its own
 
