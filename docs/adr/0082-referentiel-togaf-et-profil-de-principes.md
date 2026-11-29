@@ -126,6 +126,14 @@ documenté dans `backend/.env.example`.
   le « tout ou rien » est prouvé par `tests/integration/test_togaf_bootstrap.py`, contre PostgreSQL.
 - **Source non intégralement vérifiée** : seule l'*Introduction and Core Concepts* (C220) a été lue ;
   les descriptions des paquets sont à relire sur le volume *Architecture Content* quand il sera accessible.
+- **Amendement — le réglage passe par la pile** : `deploy/ea.stack.yml` transmet à l'API
+  `EA_QUALITY_REQUIRED` (défaut `{}`, rien d'exigé — une chaîne vide, `Settings` la refuse) et
+  `EA_APPROVAL_SEPARATION` (défaut `true`), jamais en `:?`, pour qu'un coffre qui ne les porte pas
+  encore déploie quand même. `scripts/vault-render-env.sh` les rend depuis OpenBao (`infra/env`, mêmes
+  clés) quand ils y sont, une valeur objet écrite en JSON sur une ligne. Valeur recommandée :
+  `{"principle":["statement","rationale"]}` ; `EA_APPROVAL_SEPARATION=false` pour un seul
+  approbateur, chaque approbation étant alors journalisée `separation_disabled`. L'activation reste
+  une écriture dans le coffre, hors de ce dépôt.
 
 ## Références
 

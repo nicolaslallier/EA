@@ -22,6 +22,7 @@ when broken:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -29,6 +30,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
+from ea.core.config import Settings
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = REPO_ROOT / "docker-compose.yml"
@@ -267,6 +270,31 @@ def test_the_deployed_api_embeds_with_the_ollama_of_the_cluster() -> None:
     assert (
         env["EA_EMBEDDINGS_BASE_URL"] == "${EA_EMBEDDINGS_BASE_URL:-http://192.168.2.10:11434/v1}"
     )
+
+
+def test_the_deployed_api_receives_the_review_and_quality_settings() -> None:
+    """docs/adr/0082: both are read by the API, so the stack must hand them over - with a
+    default, never `:?`, so a vault that does not hold them yet still deploys."""
+    env = api_environment()
+
+    assert env["EA_QUALITY_REQUIRED"] == "${EA_QUALITY_REQUIRED:-{}}"
+    assert env["EA_APPROVAL_SEPARATION"] == "${EA_APPROVAL_SEPARATION:-true}"
+
+
+@pytest.mark.parametrize(
+    ("value", "required"),
+    [
+        ("{}", {}),
+        ('{"principle":["statement","rationale"]}', {"principle": ["statement", "rationale"]}),
+    ],
+)
+def test_the_stack_default_for_quality_required_is_one_the_settings_accept(
+    monkeypatch: pytest.MonkeyPatch, value: str, required: dict[str, list[str]]
+) -> None:
+    """An empty string is refused by `Settings`: the stack's default is `{}`, nothing required."""
+    monkeypatch.setenv("EA_QUALITY_REQUIRED", value)
+
+    assert Settings(debug=True, postgres_enabled=False).quality_required == required
 
 
 @pytest.mark.skipif(
@@ -699,8 +727,11 @@ VAULT_SCRIPT = REPO_ROOT / "scripts" / "vault-render-env.sh"
 THE_BAO_TOKEN = "s.BAO_SECRET_0123"
 
 
+THE_VAULT = {"EA_DB_PASSWORD": "pw", "EA_S3_SECRET_KEY": "s3"}
+
+
 def _render_env(
-    tmp_path: Path, *, renew_ok: bool = True
+    tmp_path: Path, *, renew_ok: bool = True, vault: dict[str, object] | None = None
 ) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
     """Run vault-render-env.sh as the Deploy job does: BAO_TOKEN in the environment, a fake curl."""
     bin_dir = tmp_path / "bin"
@@ -710,13 +741,14 @@ def _render_env(
         'case "$*" in\n'
         '*"/v1/auth/token/renew-self"*) [ -n "$RENEW_FAILS" ] && exit 22\n'
         "  echo '{\"auth\":{}}';;\n"
-        '*"/v1/infra/data/env"*)'
-        ' echo \'{"data":{"data":{"EA_DB_PASSWORD":"pw","EA_S3_SECRET_KEY":"s3"}}}\';;\n'
+        '*"/v1/infra/data/env"*) cat "$VAULT";;\n'
         "*) exit 22;;\nesac\n"
     )
     (bin_dir / "curl").chmod(0o755)
     ca = tmp_path / "ca.crt"
     ca.write_text("x")
+    payload = tmp_path / "vault.json"
+    payload.write_text(json.dumps({"data": {"data": THE_VAULT if vault is None else vault}}))
     out = tmp_path / "ea.env"
     out.write_text("EA_S3_ACCESS_KEY=ea\n")
     done = subprocess.run(
@@ -734,6 +766,7 @@ def _render_env(
             "VAULT_CA_CERT": str(ca),
             "EA_STACK_ENV": str(out),
             "RENEW_FAILS": "" if renew_ok else "1",
+            "VAULT": str(payload),
         },
     )
     calls_file = tmp_path / "calls"
@@ -763,3 +796,33 @@ def test_a_token_that_cannot_be_renewed_still_reads_and_says_so(tmp_path: Path) 
     assert done.returncode == 0, done.stderr
     assert "renouvel" in done.stderr
     assert "EA_S3_SECRET_KEY=s3" in rendered
+
+
+@needs_tools
+def test_the_optional_settings_are_rendered_from_the_vault_when_it_holds_them(
+    tmp_path: Path,
+) -> None:
+    """docs/adr/0082: Deploy's ea.env is the vault's; a JSON object is written on one line."""
+    vault = {
+        **THE_VAULT,
+        "EA_QUALITY_REQUIRED": {"principle": ["statement", "rationale"]},
+        "EA_APPROVAL_SEPARATION": "false",
+    }
+
+    done, _, rendered = _render_env(tmp_path, vault=vault)
+
+    assert done.returncode == 0, done.stderr
+    lines = rendered.splitlines()
+    assert 'EA_QUALITY_REQUIRED={"principle":["statement","rationale"]}' in lines
+    assert "EA_APPROVAL_SEPARATION=false" in lines
+
+
+@needs_tools
+def test_a_vault_without_the_optional_settings_still_renders(tmp_path: Path) -> None:
+    """Absent, the stack's defaults apply: nothing required, separation on."""
+    done, _, rendered = _render_env(tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    assert "EA_QUALITY_REQUIRED" not in rendered
+    assert "EA_APPROVAL_SEPARATION" not in rendered
+    assert "EA_POSTGRES_PASSWORD=pw" in rendered

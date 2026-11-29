@@ -101,6 +101,14 @@ services:
       # Un CA de plus pour un fournisseur sur site ; l'API monte déjà celui de l'Infra :
       # /etc/ssl/certs/infra-ca.pem. Vide = le magasin du système seul (toujours vérifié).
       EA_EXTERNAL_CA_CERT: ${EA_EXTERNAL_CA_CERT:-}
+
+      # La revue et la qualité du référentiel TOGAF (docs/adr/0082, 0048, 0057),
+      # rendues depuis le coffre (infra/env) quand il les porte. Défauts sans `:?` :
+      # un coffre qui ne les a pas encore déploie quand même — rien d'exigé, et la
+      # séparation de l'auteur et de l'approbateur en vigueur. `{}` et non une
+      # chaîne vide, que Settings refuse pour un objet JSON.
+      EA_QUALITY_REQUIRED: ${EA_QUALITY_REQUIRED:-{}}
+      EA_APPROVAL_SEPARATION: ${EA_APPROVAL_SEPARATION:-true}
     configs:
       # La CA publique de l'Infra vient de git (deploy/infra-ca.crt), pas d'un chemin de l'hôte.
       - source: infra-ca
