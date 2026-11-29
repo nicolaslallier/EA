@@ -500,7 +500,9 @@ then refuses. See `docs/adr/0012` and `docs/adr/0081`.
 ## A diagram that declares a viewpoint keeps to it
 
 The library of Appendix C is data of the domain (`domain/archimate/viewpoints.py`, taken from
-Archi's `viewpoints.xml`), and **a `ViewpointId` is never renamed nor removed**: it is the value of
+Archi's `viewpoints.xml`, plus the four technology types it omits from `implementation_deployment`;
+the 25 lists are frozen by `EXPECTED_ELEMENT_TYPES` in `tests/unit/archimate/test_viewpoints.py`), and
+**a `ViewpointId` is never renamed nor removed**: it is the value of
 `diagrams.viewpoint` (migration `0023`, no `CHECK`), so changing one is a data migration. `junction`
 and `grouping` are admitted everywhere; the 11 relationships too, in this version. Declaring or
 changing the viewpoint of a populated diagram is accepted (`PATCH`, absent is not `null`) and moves no

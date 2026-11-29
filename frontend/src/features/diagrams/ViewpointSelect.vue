@@ -21,6 +21,16 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const groups = computed(() => groupByCategory(props.viewpoints))
+
+/**
+ * Hand the choice up, then show the value the parent holds again: if it takes the choice
+ * its next render sets it, and if not (a refused PATCH) the select does not lie.
+ */
+function choose(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  emit('update:modelValue', select.value)
+  select.value = props.modelValue
+}
 </script>
 
 <template>
@@ -28,7 +38,7 @@ const groups = computed(() => groupByCategory(props.viewpoints))
     :id="id"
     :value="modelValue"
     :disabled="disabled"
-    @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
+    @change="choose"
   >
     <option value="">Aucun (tous les éléments)</option>
     <optgroup

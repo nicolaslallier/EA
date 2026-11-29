@@ -530,4 +530,26 @@ describe('DiagramsSection — the viewpoint', () => {
       }),
     )
   })
+
+  it('keeps the select on the stored viewpoint when the PATCH is refused', async () => {
+    stubApi([
+      {
+        method: 'PATCH',
+        path: `/diagrams/${DIAGRAM_ID}`,
+        status: 409,
+        body: { error: 'package_frozen', detail: 'Paquet publié.' },
+      },
+      ...ROUTES,
+    ])
+    await open(`?diagram=${DIAGRAM_ID}`)
+    const select = await screen.findByLabelText('Point de vue')
+    await waitFor(() =>
+      expect(within(select).getByRole('option', { name: 'Organisation' })).toBeInTheDocument(),
+    )
+
+    await fireEvent.update(select, 'organization')
+
+    expect(await screen.findByText('Paquet publié.')).toBeInTheDocument()
+    expect(select).toHaveValue('')
+  })
 })

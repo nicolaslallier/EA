@@ -787,13 +787,17 @@ export function useDiagram() {
 
   /**
    * Declare (or with `null`, remove) the diagram's viewpoint, then read it again: which
-   * boxes fall outside is the API's to say. Moves no revision (docs/adr/0081).
+   * boxes fall outside is the API's to say. Moves no revision (docs/adr/0081). A refusal
+   * is thrown, and the diagram on screen keeps its viewpoint.
    */
   async function declareViewpoint(chosen: ViewpointId | null): Promise<void> {
     const current = diagram.value
     if (!current) {
       return
     }
+    // A layout still waiting to be saved was drawn under the viewpoint shown: it goes first,
+    // or it would be judged against the new one (or lost to the re-read).
+    await flush()
     unwrap(
       await api.PATCH('/diagrams/{diagram_id}', {
         params: { path: { diagram_id: current.id } },

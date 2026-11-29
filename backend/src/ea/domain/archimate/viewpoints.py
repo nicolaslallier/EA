@@ -365,11 +365,18 @@ _LIBRARY: Final = (
             "structure of application platforms",
             "how they relate to supporting technology",
         ),
+        # Deliberate departure from Archi's viewpoints.xml (docs/adr/0081): it leaves out
+        # node, device, communication_network and technology_collaboration, which Appendix C
+        # lists for this viewpoint; a deployment view without a node cannot be drawn.
         _of(
             _APPLICATION,
             _E.ARTIFACT,
+            _E.COMMUNICATION_NETWORK,
+            _E.DEVICE,
+            _E.NODE,
             _E.PATH,
             _E.SYSTEM_SOFTWARE,
+            _E.TECHNOLOGY_COLLABORATION,
             _E.TECHNOLOGY_FUNCTION,
             _E.TECHNOLOGY_INTERACTION,
             _E.TECHNOLOGY_INTERFACE,

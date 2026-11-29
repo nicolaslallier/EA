@@ -42,6 +42,16 @@ migration de données.
 **`junction` et `grouping` sont admis partout** (`ALWAYS_PERMITTED`), comme dans Archi ; `location` ne l'est
 que là où le xml d'Archi le liste. `layered` ne liste aucun concept et admet donc les 61 types.
 
+**Un écart volontaire à Archi : `implementation_deployment`.** Le `viewpoints.xml` d'Archi (au commit cité
+comme sur `master`) omet `node`, `device`, `communication_network` et `technology_collaboration` de ce point de
+vue, que l'annexe C liste. Un point de vue de *déploiement* qui refuse un nœud est inutilisable ; ces quatre
+types y sont donc ajoutés, et le code le dit en commentaire. `technology_usage` reste tel qu'Archi le donne.
+
+**Les listes de types sont figées par un test-table.** `tests/unit/archimate/test_viewpoints.py`
+(`EXPECTED_ELEMENT_TYPES`) écrit en littéral les types de chacun des 25 points de vue, ceux d'Archi
+développés, plus l'écart ci-dessus commenté. Changer ce qu'un point de vue admet, c'est changer ce que les
+diagrammes acceptent : cela se fait exprès, avec sa raison, ou pas du tout.
+
 **Les 11 relations restent permises dans chaque point de vue.** L'annexe C restreint les éléments, pas les
 relations ; le champ `relationship_types` existe pour qu'une restriction future ne change pas de forme, et ce
 chemin est testé avec un point de vue fabriqué pour le test.
@@ -92,9 +102,16 @@ une table de traduction, pas une règle.
 
 ## Conséquences
 
-- **Parties prenantes et préoccupations non vérifiées.** Le xml d'Archi ne les porte pas ; elles ont été
-  écrites de mémoire d'après la norme, en anglais, et doivent être relues sur l'annexe C dès que le PDF est
-  accessible. Les listes de types, elles, viennent d'Archi et sont vérifiées.
+- **Parties prenantes et préoccupations écrites sans accès au PDF.** Le xml d'Archi ne les porte pas ;
+  elles ont été rédigées de mémoire d'après la norme, en anglais, et sont **à relire** sur l'annexe C dès que
+  le PDF est accessible. Les listes de types, elles, sont transcrites d'Archi (commit `4e1dbf4e`), figées par
+  le test-table, avec le seul écart de `implementation_deployment` décrit plus haut ; elles n'ont pas non plus
+  été confrontées au PDF.
+- **Précaution de retour arrière.** `ViewpointId(valeur)` lève sur une valeur inconnue (D2), à la lecture
+  d'un diagramme comme dans la règle de qualité. Revenir à une version qui ne connaît pas un identifiant
+  stocké, ou qui ne connaît pas la colonne alors que des diagrammes en portent, casse la lecture de ces
+  diagrammes. Avant un retour arrière sous `0023`, effacer les points de vue (`UPDATE diagrams SET
+  viewpoint = NULL`) ou redescendre la migration ; jamais retirer un identifiant de `ViewpointId`.
 - **Course acceptée (D17)** : une sauvegarde qui croise un `PATCH` du point de vue peut poser une boîte que le
   nouveau point de vue n'admet pas. La règle `outside_viewpoint` est le filet.
 - **Les baselines ne capturent pas le point de vue** d'un diagramme (seulement ses boîtes) : une restauration

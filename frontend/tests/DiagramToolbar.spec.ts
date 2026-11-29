@@ -75,4 +75,17 @@ describe('DiagramToolbar', () => {
 
     expect(rendered.emitted().viewpoint).toEqual([['application_cooperation'], [null]])
   })
+
+  it('shows the diagram\'s real viewpoint again when the change is not taken', async () => {
+    const rendered = draw({ viewpoint: 'organization', viewpoints: VIEWPOINTS })
+    const select = screen.getByLabelText('Point de vue')
+
+    await fireEvent.update(select, 'application_cooperation')
+
+    expect(rendered.emitted().viewpoint).toEqual([['application_cooperation']])
+    expect(select).toHaveValue('organization')
+
+    await rendered.rerender({ viewpoint: 'application_cooperation' })
+    expect(select).toHaveValue('application_cooperation')
+  })
 })

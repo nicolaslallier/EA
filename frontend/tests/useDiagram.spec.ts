@@ -311,6 +311,20 @@ describe('useDiagram', () => {
     expect(editor.outsideIds.value).toEqual([A.id])
   })
 
+  it('saves the pending layout before it declares a viewpoint', async () => {
+    const { calls, editor } = await opened([
+      READ,
+      SAVE,
+      { method: 'PATCH', path: `/diagrams/${DIAGRAM_ID}`, body: {} },
+    ])
+
+    editor.place(B, { x: 0, y: 0 })
+    await editor.declareViewpoint('organization')
+
+    const writes = calls.filter((call) => call.method !== 'GET').map((call) => call.method)
+    expect(writes).toEqual(['PUT', 'PATCH'])
+  })
+
   it('declares a viewpoint by a PATCH, then reads the diagram again', async () => {
     const calls = stubApi([
       { path: `/diagrams/${DIAGRAM_ID}`, body: aDiagram() },
