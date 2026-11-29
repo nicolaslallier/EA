@@ -52,6 +52,7 @@ from ea.api.schemas import (
     AxisSelect,
     BaselineDiffRead,
     BaselineRead,
+    CapabilityMapRead,
     CoverageFilter,
     CoverageRead,
     Cursor,
@@ -102,6 +103,7 @@ from ea.api.schemas import (
     PhaseNote,
     PlateauGapRead,
     PlateauRead,
+    PortfolioRead,
     ProfileRead,
     PropertyKey,
     PropertyTestSchema,
@@ -110,6 +112,7 @@ from ea.api.schemas import (
     PublicationNotes,
     PublishResult,
     QualityReportRead,
+    RadarRead,
     RelationshipMatrixRead,
     RelationshipRead,
     RelationTestSchema,
@@ -400,6 +403,17 @@ catalogue and after an import, and fix what it reports at the element it names.
 `aggregate_model` totals the catalogue by layer, element type or an attribute
 such as `property:lifecycle`, optionally summing a numeric property like `cost`.
 Prefer it to listing elements and adding them up yourself.
+
+Three readings follow the TOGAF Standards Information Base and capability-based
+planning, from properties you write with `update_element` (or by applying a
+stereotype of the profile « TOGAF »): `standard_status` on a technology element
+(`emerging`, `standard`, `contained`, `retired`; `standard_category` optional),
+`maturity_current` / `maturity_target` on a `capability` (0 to 5), and
+`business_fit` / `technical_fit` (1 to 5) with an optional `time_decision`
+(`tolerate`, `invest`, `migrate`, `eliminate`) on an `application_component`.
+Read the synthesis with `get_technology_radar`, `get_capability_map` and
+`get_application_portfolio` — never by listing and recounting: the server
+computes the ring, the gap and the TIME quadrant, and names what it cannot read.
 
 Elements and links may carry a validity in their properties: `valid_from` and
 `valid_until`, each written `YYYY-MM-DD` (the last day counts; a missing one is
@@ -2641,6 +2655,62 @@ def build_mcp_server(
             await get_analysis().aggregate(
                 Dimension.parse(by), metric, property_key, package_id=package_id, query_id=query_id
             )
+        )
+
+    # --- The radar, the capability map, the TIME portfolio (docs/adr/0085) ------------------
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def get_technology_radar(
+        package_id: UUID | None = None, query_id: UUID | None = None
+    ) -> RadarRead:
+        """The technology standards on a radar: one ring per `standard_status`.
+
+        A technology element carrying `standard_status` (`emerging`, `standard`, `contained`,
+        `retired`) is a blip in the ring of its status (`ring`, 0 innermost) and the sector of
+        its element type — or of its `standard_category` when one is written. One without a
+        status is counted in `unclassified`; one whose status does not read is named in
+        `unreadable`. `package_id` or `query_id` (never both) narrows it. More than 300
+        standards is refused: narrow to a package. This reads only.
+        """
+        return RadarRead.of(
+            await get_analysis().technology_radar(package_id=package_id, query_id=query_id)
+        )
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def get_capability_map(
+        package_id: UUID | None = None, query_id: UUID | None = None
+    ) -> CapabilityMapRead:
+        """The capabilities as a tree, with their current and target maturity (0 to 5).
+
+        A capability's children are those it composes or aggregates; the nodes come depth
+        first. `gap` is `maturity_target - maturity_current` — negative when the target is
+        lower, counted in `regressions`. A maturity that does not read is named in the node's
+        `unreadable`. `package_id` or `query_id` (never both) narrows it. More than 500
+        capabilities is refused. This reads only.
+        """
+        return CapabilityMapRead.of(
+            await get_analysis().capability_map(package_id=package_id, query_id=query_id)
+        )
+
+    @server.tool(annotations=READS)
+    @speaking_plainly
+    async def get_application_portfolio(
+        package_id: UUID | None = None, query_id: UUID | None = None
+    ) -> PortfolioRead:
+        """The application components on the TIME grid (Tolerate, Invest, Migrate, Eliminate).
+
+        `business_fit` and `technical_fit` (1 to 5) give the quadrant, computed by the server:
+        a fit of `threshold` (3) or more is good; technical good and business poor is
+        tolerate, both good invest, business good and technical poor migrate, both poor
+        eliminate. `time_decision`, when written, is the decision taken, and `diverges` says
+        when it is not the quadrant. An application missing a fit is in `unscored`.
+        `package_id` or `query_id` (never both) narrows it. More than 500 applications is
+        refused. This reads only.
+        """
+        return PortfolioRead.of(
+            await get_analysis().application_portfolio(package_id=package_id, query_id=query_id)
         )
 
     # --- The audit trail (docs/adr/0046) ----------------------------------

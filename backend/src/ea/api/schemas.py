@@ -146,6 +146,21 @@ from ea.domain.package_versions import (
     PublishOutcome,
 )
 from ea.domain.packages import MAX_MOVE_BATCH, MAX_PACKAGE_NAME_LENGTH, PackageSummary
+from ea.domain.portfolio import (
+    MAX_CAPABILITIES,
+    MAX_PORTFOLIO_APPLICATIONS,
+    MAX_RADAR_BLIPS,
+    Application,
+    Blip,
+    CapabilityMap,
+    CapabilityNode,
+    Portfolio,
+    PortfolioCell,
+    Quadrant,
+    Radar,
+    SectorKind,
+    Unreadable,
+)
 from ea.domain.ports import GraphView
 from ea.domain.profiles import (
     MAX_NAME_LENGTH,
@@ -3353,4 +3368,195 @@ class AdmCatalogueRead(BaseModel):
             member_types=[
                 AdmMemberTypeRead(role=role, element_type=t) for role, t in MEMBER_TYPES.items()
             ],
+        )
+
+
+# --- The radar, the capability map, the TIME portfolio (docs/adr/0085) ---------------------
+
+
+class UnreadableRead(BaseModel):
+    """An element carrying a key of the reading whose value does not read."""
+
+    element_id: UUID
+    name: str
+    keys: list[str] = Field(description="The keys whose value is not in the vocabulary.")
+
+    @classmethod
+    def of(cls, unreadable: Unreadable) -> UnreadableRead:
+        return cls(
+            element_id=unreadable.element_id, name=unreadable.name, keys=list(unreadable.keys)
+        )
+
+
+class RadarSectorRead(BaseModel):
+    key: str = Field(
+        description="Qualified by its kind: `type:<element type>` or `category:<case folded>`."
+    )
+    kind: SectorKind
+    name: str = Field(description="The element type, or the category as first written.")
+
+
+class RadarBlipRead(BaseModel):
+    element_id: UUID
+    name: str
+    element_type: ElementType
+    status: str
+    ring: int = Field(description="The rank of the status in `rings`: 0 is the innermost.")
+    sector: str = Field(description="The `key` of the sector it sits in.")
+    level: int = Field(description="0 to 4, decided by the server.")
+
+    @classmethod
+    def of(cls, blip: Blip) -> RadarBlipRead:
+        return cls(
+            element_id=blip.element_id,
+            name=blip.name,
+            element_type=blip.element_type,
+            status=blip.status,
+            ring=blip.ring,
+            sector=blip.sector,
+            level=blip.level,
+        )
+
+
+class RadarRead(BaseModel):
+    """The technology standards on rings of their `standard_status`, by sector."""
+
+    rings: list[str] = Field(description="The statuses, innermost first.")
+    sectors: list[RadarSectorRead]
+    blips: list[RadarBlipRead] = Field(description=f"At most {MAX_RADAR_BLIPS}; never cut.")
+    total: int = Field(description="Technology elements read, with or without a status.")
+    unclassified: int = Field(description="Technology elements with no status.")
+    unreadable: list[UnreadableRead]
+
+    @classmethod
+    def of(cls, radar: Radar) -> RadarRead:
+        return cls(
+            rings=list(radar.rings),
+            sectors=[RadarSectorRead(key=s.key, kind=s.kind, name=s.name) for s in radar.sectors],
+            blips=[RadarBlipRead.of(blip) for blip in radar.blips],
+            total=radar.total,
+            unclassified=radar.unclassified,
+            unreadable=[UnreadableRead.of(u) for u in radar.unreadable],
+        )
+
+
+class CapabilityNodeRead(BaseModel):
+    element_id: UUID
+    name: str
+    parent_id: UUID | None
+    depth: int
+    current: int | None = Field(description="`maturity_current`, 0 to 5.")
+    target: int | None = Field(description="`maturity_target`, 0 to 5.")
+    gap: int | None = Field(description="target - current; negative when the target is lower.")
+    current_level: int | None
+    target_level: int | None
+    gap_level: int | None
+    unreadable: list[str]
+
+    @classmethod
+    def of(cls, node: CapabilityNode) -> CapabilityNodeRead:
+        return cls(
+            element_id=node.element_id,
+            name=node.name,
+            parent_id=node.parent_id,
+            depth=node.depth,
+            current=node.current,
+            target=node.target,
+            gap=node.gap,
+            current_level=node.current_level,
+            target_level=node.target_level,
+            gap_level=node.gap_level,
+            unreadable=list(node.unreadable),
+        )
+
+
+class CapabilityMapRead(BaseModel):
+    """The capabilities as a tree (depth first), with their maturity and the gap to the target."""
+
+    nodes: list[CapabilityNodeRead] = Field(description=f"At most {MAX_CAPABILITIES}; never cut.")
+    total: int
+    assessed: int
+    targeted: int
+    regressions: int = Field(description="Capabilities whose target is below their maturity.")
+    unreadable: int
+    maturity_max: int = Field(description="The top of the maturity scale; its bottom is 0.")
+
+    @classmethod
+    def of(cls, capability_map: CapabilityMap) -> CapabilityMapRead:
+        return cls(
+            nodes=[CapabilityNodeRead.of(node) for node in capability_map.nodes],
+            total=capability_map.total,
+            assessed=capability_map.assessed,
+            targeted=capability_map.targeted,
+            regressions=capability_map.regressions,
+            unreadable=capability_map.unreadable,
+            maturity_max=capability_map.maturity_max,
+        )
+
+
+class PortfolioApplicationRead(BaseModel):
+    element_id: UUID
+    name: str
+    business_fit: int | None
+    technical_fit: int | None
+    quadrant: Quadrant | None = Field(description="Computed from the two fits.")
+    decision: Quadrant | None = Field(description="The `time_decision` written, if any.")
+    diverges: bool = Field(description="A decision is written and it is not the quadrant.")
+    unreadable: list[str]
+
+    @classmethod
+    def of(cls, application: Application) -> PortfolioApplicationRead:
+        return cls(
+            element_id=application.element_id,
+            name=application.name,
+            business_fit=application.business_fit,
+            technical_fit=application.technical_fit,
+            quadrant=application.quadrant,
+            decision=None if application.decision is None else Quadrant(application.decision),
+            diverges=application.diverges,
+            unreadable=list(application.unreadable),
+        )
+
+
+class PortfolioCellRead(BaseModel):
+    business_fit: int
+    technical_fit: int
+    quadrant: Quadrant
+    application_ids: list[UUID]
+
+    @classmethod
+    def of(cls, cell: PortfolioCell) -> PortfolioCellRead:
+        return cls(
+            business_fit=cell.business_fit,
+            technical_fit=cell.technical_fit,
+            quadrant=cell.quadrant,
+            application_ids=list(cell.application_ids),
+        )
+
+
+class PortfolioRead(BaseModel):
+    """The application components on the TIME grid, with the decisions taken."""
+
+    threshold: int = Field(description="A fit at or above it is good.")
+    applications: list[PortfolioApplicationRead] = Field(
+        description=f"At most {MAX_PORTFOLIO_APPLICATIONS}; never cut."
+    )
+    cells: list[PortfolioCellRead] = Field(description="Every (business, technical) pair.")
+    quadrants: dict[Quadrant, int]
+    total: int
+    unscored: int
+    unreadable: int
+    diverging: int
+
+    @classmethod
+    def of(cls, portfolio: Portfolio) -> PortfolioRead:
+        return cls(
+            threshold=portfolio.threshold,
+            applications=[PortfolioApplicationRead.of(a) for a in portfolio.applications],
+            cells=[PortfolioCellRead.of(cell) for cell in portfolio.cells],
+            quadrants=dict(portfolio.quadrants),
+            total=portfolio.total,
+            unscored=portfolio.unscored,
+            unreadable=portfolio.unreadable,
+            diverging=portfolio.diverging,
         )

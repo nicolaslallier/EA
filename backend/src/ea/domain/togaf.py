@@ -3,8 +3,10 @@
 Reference data, like the taxonomy: the eight components of the Architecture Repository of the
 TOGAF Standard, 10th Edition (C220, *Introduction and Core Concepts*, §3.11, figure 3-5), with the
 three levels of the Architecture Landscape below it, filed as packages; and the profile "TOGAF",
-whose two stereotypes label a `principle` and a `stakeholder` with the properties TOGAF expects
-on them (docs/adr/0082).
+whose stereotypes label a `principle` and a `stakeholder` with the properties TOGAF expects
+on them (docs/adr/0082), and a `capability`, an `application_component` and the technology
+standards with the keys the radar, the capability map and the TIME portfolio read
+(docs/adr/0085).
 
 A package carries no ArchiMate meaning (docs/adr/0042): this tree only files what an architect
 models. The names are TOGAF's own, in English, because they are what is looked for in the
@@ -21,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 from uuid import UUID
 
+from ea.domain.analytics import FIT_SCALE, MATURITY_SCALE, STANDARD_STATUSES, TIME_DECISIONS
 from ea.domain.archimate import ElementType
 from ea.domain.packages import Package, validate_package_name
 from ea.domain.profiles import (
@@ -256,7 +259,104 @@ STAKEHOLDER_STEREOTYPE: Final = StereotypeSpec(
     ),
 )
 
-TOGAF_STEREOTYPES: Final = (PRINCIPLE_STEREOTYPE, STAKEHOLDER_STEREOTYPE)
+# The labels of the radar, the capability map and the TIME portfolio (docs/adr/0085). Their
+# enumerations are the vocabularies the analyses read, imported, never restated: a stereotype
+# refuses a value outside them on every write, which `ANALYTIC_PROPERTIES` alone does not.
+
+ASSESSED_CAPABILITY_STEREOTYPE: Final = StereotypeSpec(
+    name="Capacité évaluée",
+    base_type=ElementType.CAPABILITY,
+    icon_key=IconKey.GEAR,
+    properties=(
+        StereotypeProperty(
+            key="maturity_current",
+            label="Maturité actuelle",
+            required=True,
+            kind=PropertyKind.ENUM,
+            allowed_values=MATURITY_SCALE,
+            help="De 0 (absente) à 5 (optimisée).",
+        ),
+        StereotypeProperty(
+            key="maturity_target",
+            label="Maturité cible",
+            required=True,
+            kind=PropertyKind.ENUM,
+            allowed_values=MATURITY_SCALE,
+            help="La maturité visée, de 0 à 5 ; l'écart se lit sur la carte de capacités.",
+        ),
+    ),
+)
+
+PORTFOLIO_APPLICATION_STEREOTYPE: Final = StereotypeSpec(
+    name="Application du portefeuille",
+    base_type=ElementType.APPLICATION_COMPONENT,
+    icon_key=IconKey.API,
+    properties=(
+        StereotypeProperty(
+            key="business_fit",
+            label="Adéquation métier",
+            required=True,
+            kind=PropertyKind.ENUM,
+            allowed_values=FIT_SCALE,
+            help="De 1 à 5 : 3 ou plus est une bonne adéquation (grille TIME).",
+        ),
+        StereotypeProperty(
+            key="technical_fit",
+            label="Adéquation technique",
+            required=True,
+            kind=PropertyKind.ENUM,
+            allowed_values=FIT_SCALE,
+            help="De 1 à 5 : 3 ou plus est une bonne adéquation (grille TIME).",
+        ),
+        StereotypeProperty(
+            key="time_decision",
+            label="Décision TIME",
+            kind=PropertyKind.ENUM,
+            allowed_values=TIME_DECISIONS,
+            help="La décision prise (tolerate, invest, migrate, eliminate), comparée au quadrant.",
+        ),
+    ),
+)
+
+#: A stereotype has one base type (docs/adr/0070): one per type a standard is modelled as.
+STANDARD_BASE_TYPES: Final = (
+    (ElementType.SYSTEM_SOFTWARE, "logiciel système", IconKey.SERVER),
+    (ElementType.TECHNOLOGY_SERVICE, "service technologique", IconKey.CLOUD),
+    (ElementType.ARTIFACT, "artefact", IconKey.DOCUMENT),
+    (ElementType.TECHNOLOGY_INTERFACE, "interface technologique", IconKey.API),
+)
+
+STANDARD_STEREOTYPES: Final = tuple(
+    StereotypeSpec(
+        name=f"Standard technologique ({label})",
+        base_type=base_type,
+        icon_key=icon,
+        properties=(
+            StereotypeProperty(
+                key="standard_status",
+                label="Statut du standard",
+                required=True,
+                kind=PropertyKind.ENUM,
+                allowed_values=STANDARD_STATUSES,
+                help="emerging, standard, contained ou retired : l'anneau du radar.",
+            ),
+            StereotypeProperty(
+                key="standard_category",
+                label="Catégorie",
+                help="Le secteur du radar ; sans elle, le secteur est le type de l'élément.",
+            ),
+        ),
+    )
+    for base_type, label, icon in STANDARD_BASE_TYPES
+)
+
+TOGAF_STEREOTYPES: Final = (
+    PRINCIPLE_STEREOTYPE,
+    STAKEHOLDER_STEREOTYPE,
+    ASSESSED_CAPABILITY_STEREOTYPE,
+    PORTFOLIO_APPLICATION_STEREOTYPE,
+    *STANDARD_STEREOTYPES,
+)
 
 
 def togaf_profile_document() -> dict[str, Any]:
@@ -264,7 +364,10 @@ def togaf_profile_document() -> dict[str, Any]:
     return {
         "profile_format": PROFILE_FORMAT,
         "name": TOGAF_PROFILE_NAME,
-        "description": "Les stéréotypes de TOGAF 10 : principes et parties prenantes.",
+        "description": (
+            "Les stéréotypes de TOGAF 10 : principes, parties prenantes, capacités évaluées, "
+            "applications du portefeuille et standards technologiques."
+        ),
         "stereotypes": [
             {
                 "name": spec.name,

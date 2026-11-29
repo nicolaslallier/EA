@@ -56,6 +56,7 @@ from ea.domain.external import ExternalSnapshot, ExternalStatus
 from ea.domain.generated_views import QuerySource
 from ea.domain.package_versions import Bump
 from ea.domain.profiles import IconKey
+from ea.domain.togaf import TOGAF_STEREOTYPES
 from ea.main import create_app
 from ea.mcp import build_mcp_server
 from ea.mcp.server import INSTRUCTIONS
@@ -494,8 +495,9 @@ class TestTheToolset:
 
         # seventy-six, plus the three of the package versions (docs/adr/0074), plus the
         # viewpoints (docs/adr/0081), plus the TOGAF repository (docs/adr/0082), plus the
-        # six of the ADM engagements (docs/adr/0083)
-        assert len(names) == 87
+        # six of the ADM engagements (docs/adr/0083), plus the three of the technology
+        # radar, the capability map and the TIME portfolio (docs/adr/0085)
+        assert len(names) == 90
         assert names == {
             "list_engagements",
             "get_engagement",
@@ -503,6 +505,9 @@ class TestTheToolset:
             "create_engagement",
             "advance_engagement_phase",
             "link_engagement_deliverable",
+            "get_technology_radar",
+            "get_capability_map",
+            "get_application_portfolio",
             "create_togaf_repository",
             "list_viewpoints",
             "list_package_versions",
@@ -2908,6 +2913,66 @@ class TestAggregateModel:
 
 
 @pytest.mark.asyncio
+class TestThePortfolioReadings:
+    """The radar, the capability map and the TIME portfolio (docs/adr/0085)."""
+
+    async def test_the_radar_places_a_standard(self, server: MCPServer[Any]) -> None:
+        await call(
+            server,
+            "create_element",
+            element_type="system_software",
+            name="PostgreSQL",
+            properties={"standard_status": "standard"},
+        )
+
+        result = await call(server, "get_technology_radar")
+
+        assert [(b["name"], b["status"]) for b in result["blips"]] == [("PostgreSQL", "standard")]
+
+    async def test_the_capability_map_reads_the_maturity(self, server: MCPServer[Any]) -> None:
+        await call(
+            server,
+            "create_element",
+            element_type="capability",
+            name="Facturer",
+            properties={"maturity_current": "1", "maturity_target": "3"},
+        )
+
+        result = await call(server, "get_capability_map")
+
+        assert [(n["name"], n["gap"]) for n in result["nodes"]] == [("Facturer", 2)]
+
+    async def test_the_portfolio_computes_the_quadrant(self, server: MCPServer[Any]) -> None:
+        await call(
+            server,
+            "create_element",
+            element_type="application_component",
+            name="CRM",
+            properties={"business_fit": "1", "technical_fit": "5"},
+        )
+
+        result = await call(server, "get_application_portfolio")
+
+        assert result["applications"][0]["quadrant"] == "tolerate"
+
+    async def test_they_only_read(self, server: MCPServer[Any]) -> None:
+        names = {"get_technology_radar", "get_capability_map", "get_application_portfolio"}
+        tools = [t for t in await server.list_tools() if t.name in names]
+
+        assert len(tools) == 3
+        assert all(t.annotations is not None and t.annotations.read_only_hint for t in tools)
+
+    async def test_a_package_and_a_query_together_are_refused(self, server: MCPServer[Any]) -> None:
+        with pytest.raises(ToolError):
+            await call(
+                server,
+                "get_capability_map",
+                package_id=str(uuid4()),
+                query_id=str(uuid4()),
+            )
+
+
+@pytest.mark.asyncio
 class TestDiagrams:
     async def test_the_diagrams_are_listed_and_one_is_read_with_its_scene(
         self, server: MCPServer[Any], diagram_service: DiagramService
@@ -3264,7 +3329,7 @@ class TestTheTogafRepository:
 
         assert len(first["packages"]) == 12
         assert all(p["created"] for p in first["packages"])
-        assert first["profile"]["stereotypes_added"] == ["Principe TOGAF", "Partie prenante TOGAF"]
+        assert first["profile"]["stereotypes_added"] == [s.name for s in TOGAF_STEREOTYPES]
         assert again["root_id"] == first["root_id"]
         assert not any(p["created"] for p in again["packages"])
         listed = await call(server, "list_profiles")

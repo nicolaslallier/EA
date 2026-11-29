@@ -1080,6 +1080,176 @@
         "title": "Bump",
         "type": "string"
       },
+      "CapabilityMapRead": {
+        "description": "The capabilities as a tree (depth first), with their maturity and the gap to the target.",
+        "properties": {
+          "assessed": {
+            "title": "Assessed",
+            "type": "integer"
+          },
+          "maturity_max": {
+            "description": "The top of the maturity scale; its bottom is 0.",
+            "title": "Maturity Max",
+            "type": "integer"
+          },
+          "nodes": {
+            "description": "At most 500; never cut.",
+            "items": {
+              "$ref": "#/components/schemas/CapabilityNodeRead"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "regressions": {
+            "description": "Capabilities whose target is below their maturity.",
+            "title": "Regressions",
+            "type": "integer"
+          },
+          "targeted": {
+            "title": "Targeted",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "total",
+          "assessed",
+          "targeted",
+          "regressions",
+          "unreadable",
+          "maturity_max"
+        ],
+        "title": "CapabilityMapRead",
+        "type": "object"
+      },
+      "CapabilityNodeRead": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`maturity_current`, 0 to 5.",
+            "title": "Current"
+          },
+          "current_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Level"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "element_id": {
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "target - current; negative when the target is lower.",
+            "title": "Gap"
+          },
+          "gap_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap Level"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`maturity_target`, 0 to 5.",
+            "title": "Target"
+          },
+          "target_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Level"
+          },
+          "unreadable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "element_id",
+          "name",
+          "parent_id",
+          "depth",
+          "current",
+          "target",
+          "gap",
+          "current_level",
+          "target_level",
+          "gap_level",
+          "unreadable"
+        ],
+        "title": "CapabilityNodeRead",
+        "type": "object"
+      },
       "ConflictPolicy": {
         "enum": [
           "reuse",
@@ -5372,6 +5542,182 @@
         "title": "PlateauRead",
         "type": "object"
       },
+      "PortfolioApplicationRead": {
+        "properties": {
+          "business_fit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Business Fit"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Quadrant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `time_decision` written, if any."
+          },
+          "diverges": {
+            "description": "A decision is written and it is not the quadrant.",
+            "title": "Diverges",
+            "type": "boolean"
+          },
+          "element_id": {
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quadrant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Quadrant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Computed from the two fits."
+          },
+          "technical_fit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technical Fit"
+          },
+          "unreadable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "element_id",
+          "name",
+          "business_fit",
+          "technical_fit",
+          "quadrant",
+          "decision",
+          "diverges",
+          "unreadable"
+        ],
+        "title": "PortfolioApplicationRead",
+        "type": "object"
+      },
+      "PortfolioCellRead": {
+        "properties": {
+          "application_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Application Ids",
+            "type": "array"
+          },
+          "business_fit": {
+            "title": "Business Fit",
+            "type": "integer"
+          },
+          "quadrant": {
+            "$ref": "#/components/schemas/Quadrant"
+          },
+          "technical_fit": {
+            "title": "Technical Fit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "business_fit",
+          "technical_fit",
+          "quadrant",
+          "application_ids"
+        ],
+        "title": "PortfolioCellRead",
+        "type": "object"
+      },
+      "PortfolioRead": {
+        "description": "The application components on the TIME grid, with the decisions taken.",
+        "properties": {
+          "applications": {
+            "description": "At most 500; never cut.",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioApplicationRead"
+            },
+            "title": "Applications",
+            "type": "array"
+          },
+          "cells": {
+            "description": "Every (business, technical) pair.",
+            "items": {
+              "$ref": "#/components/schemas/PortfolioCellRead"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "diverging": {
+            "title": "Diverging",
+            "type": "integer"
+          },
+          "quadrants": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Quadrant"
+            },
+            "title": "Quadrants",
+            "type": "object"
+          },
+          "threshold": {
+            "description": "A fit at or above it is good.",
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          },
+          "unscored": {
+            "title": "Unscored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "threshold",
+          "applications",
+          "cells",
+          "quadrants",
+          "total",
+          "unscored",
+          "unreadable",
+          "diverging"
+        ],
+        "title": "PortfolioRead",
+        "type": "object"
+      },
       "ProfileCreate": {
         "additionalProperties": false,
         "properties": {
@@ -5660,6 +6006,17 @@
         "title": "PublishResult",
         "type": "object"
       },
+      "Quadrant": {
+        "description": "Gartner's TIME, named as the decision a committee writes in `time_decision`.",
+        "enum": [
+          "tolerate",
+          "invest",
+          "migrate",
+          "eliminate"
+        ],
+        "title": "Quadrant",
+        "type": "string"
+      },
       "QualityReportRead": {
         "description": "One page of findings, with the counts of the whole run.",
         "properties": {
@@ -5717,6 +6074,131 @@
         ],
         "title": "QueryOrder",
         "type": "string"
+      },
+      "RadarBlipRead": {
+        "properties": {
+          "element_id": {
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "element_type": {
+            "$ref": "#/components/schemas/ElementType"
+          },
+          "level": {
+            "description": "0 to 4, decided by the server.",
+            "title": "Level",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ring": {
+            "description": "The rank of the status in `rings`: 0 is the innermost.",
+            "title": "Ring",
+            "type": "integer"
+          },
+          "sector": {
+            "description": "The `key` of the sector it sits in.",
+            "title": "Sector",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element_id",
+          "name",
+          "element_type",
+          "status",
+          "ring",
+          "sector",
+          "level"
+        ],
+        "title": "RadarBlipRead",
+        "type": "object"
+      },
+      "RadarRead": {
+        "description": "The technology standards on rings of their `standard_status`, by sector.",
+        "properties": {
+          "blips": {
+            "description": "At most 300; never cut.",
+            "items": {
+              "$ref": "#/components/schemas/RadarBlipRead"
+            },
+            "title": "Blips",
+            "type": "array"
+          },
+          "rings": {
+            "description": "The statuses, innermost first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Rings",
+            "type": "array"
+          },
+          "sectors": {
+            "items": {
+              "$ref": "#/components/schemas/RadarSectorRead"
+            },
+            "title": "Sectors",
+            "type": "array"
+          },
+          "total": {
+            "description": "Technology elements read, with or without a status.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "unclassified": {
+            "description": "Technology elements with no status.",
+            "title": "Unclassified",
+            "type": "integer"
+          },
+          "unreadable": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadableRead"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rings",
+          "sectors",
+          "blips",
+          "total",
+          "unclassified",
+          "unreadable"
+        ],
+        "title": "RadarRead",
+        "type": "object"
+      },
+      "RadarSectorRead": {
+        "properties": {
+          "key": {
+            "description": "Qualified by its kind: `type:<element type>` or `category:<case folded>`.",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SectorKind"
+          },
+          "name": {
+            "description": "The element type, or the category as first written.",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "name"
+        ],
+        "title": "RadarSectorRead",
+        "type": "object"
       },
       "ReconcileRead": {
         "description": "What one pass of the file catch-up changed \u2014 see docs/adr/0039.",
@@ -6827,6 +7309,14 @@
         "title": "SavedQueryUpdate",
         "type": "object"
       },
+      "SectorKind": {
+        "enum": [
+          "element_type",
+          "category"
+        ],
+        "title": "SectorKind",
+        "type": "string"
+      },
       "Severity": {
         "enum": [
           "error",
@@ -7675,6 +8165,35 @@
         "title": "Transition",
         "type": "string"
       },
+      "UnreadableRead": {
+        "description": "An element carrying a key of the reading whose value does not read.",
+        "properties": {
+          "element_id": {
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "keys": {
+            "description": "The keys whose value is not in the vocabulary.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element_id",
+          "name",
+          "keys"
+        ],
+        "title": "UnreadableRead",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -8062,6 +8581,200 @@
         ]
       }
     },
+    "/analytics/application-portfolio": {
+      "get": {
+        "description": "The application components on the TIME grid of `business_fit` x `technical_fit` (1..5).\n\nThe quadrant is computed (a fit of `threshold` or more is good); `time_decision`, when\nwritten, is the decision taken, and `diverges` says when it is not the quadrant. More than\n500 applications is a 422.",
+        "operationId": "read_application_portfolio_analytics_application_portfolio_get",
+        "parameters": [
+          {
+            "description": "A package, sub-packages included.",
+            "in": "query",
+            "name": "package_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A package, sub-packages included.",
+              "title": "Package Id"
+            }
+          },
+          {
+            "description": "A saved query; never with a package.",
+            "in": "query",
+            "name": "query_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A saved query; never with a package.",
+              "title": "Query Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Application Portfolio",
+        "tags": [
+          "analysis"
+        ]
+      }
+    },
+    "/analytics/capability-map": {
+      "get": {
+        "description": "The capabilities as a tree (composition, aggregation), with their maturity 0..5.\n\n`gap` is `maturity_target - maturity_current`; each value carries a `level` 0..4 decided\nby the server. More than 500 capabilities is a 422.",
+        "operationId": "read_capability_map_analytics_capability_map_get",
+        "parameters": [
+          {
+            "description": "A package, sub-packages included.",
+            "in": "query",
+            "name": "package_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A package, sub-packages included.",
+              "title": "Package Id"
+            }
+          },
+          {
+            "description": "A saved query; never with a package.",
+            "in": "query",
+            "name": "query_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A saved query; never with a package.",
+              "title": "Query Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapabilityMapRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Capability Map",
+        "tags": [
+          "analysis"
+        ]
+      }
+    },
     "/analytics/heatmap": {
       "get": {
         "description": "The same, grouped by two dimensions: a grid of cells with a level each.",
@@ -8203,6 +8916,103 @@
           }
         ],
         "summary": "Read Heatmap",
+        "tags": [
+          "analysis"
+        ]
+      }
+    },
+    "/analytics/technology-radar": {
+      "get": {
+        "description": "The technology elements carrying `standard_status`, on rings of their status.\n\nThe sector is the element type, or `standard_category` when written. An element with no\nstatus is counted in `unclassified`, one whose status does not read is named in\n`unreadable`. More than 300 standards is a 422: narrow to a package.",
+        "operationId": "read_technology_radar_analytics_technology_radar_get",
+        "parameters": [
+          {
+            "description": "A package, sub-packages included.",
+            "in": "query",
+            "name": "package_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A package, sub-packages included.",
+              "title": "Package Id"
+            }
+          },
+          {
+            "description": "A saved query; never with a package.",
+            "in": "query",
+            "name": "query_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A saved query; never with a package.",
+              "title": "Query Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RadarRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Technology Radar",
         "tags": [
           "analysis"
         ]

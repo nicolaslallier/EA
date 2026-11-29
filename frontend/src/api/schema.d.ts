@@ -49,6 +49,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/application-portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Application Portfolio
+         * @description The application components on the TIME grid of `business_fit` x `technical_fit` (1..5).
+         *
+         *     The quadrant is computed (a fit of `threshold` or more is good); `time_decision`, when
+         *     written, is the decision taken, and `diverges` says when it is not the quadrant. More than
+         *     500 applications is a 422.
+         */
+        get: operations["read_application_portfolio_analytics_application_portfolio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/capability-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Capability Map
+         * @description The capabilities as a tree (composition, aggregation), with their maturity 0..5.
+         *
+         *     `gap` is `maturity_target - maturity_current`; each value carries a `level` 0..4 decided
+         *     by the server. More than 500 capabilities is a 422.
+         */
+        get: operations["read_capability_map_analytics_capability_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/heatmap": {
         parameters: {
             query?: never;
@@ -61,6 +108,30 @@ export interface paths {
          * @description The same, grouped by two dimensions: a grid of cells with a level each.
          */
         get: operations["read_heatmap_analytics_heatmap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/technology-radar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Technology Radar
+         * @description The technology elements carrying `standard_status`, on rings of their status.
+         *
+         *     The sector is the element type, or `standard_category` when written. An element with no
+         *     status is counted in `unclassified`, one whose status does not read is named in
+         *     `unreadable`. More than 300 standards is a 422: narrow to a package.
+         */
+        get: operations["read_technology_radar_analytics_technology_radar_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2573,6 +2644,72 @@ export interface components {
          */
         Bump: "major" | "minor" | "patch";
         /**
+         * CapabilityMapRead
+         * @description The capabilities as a tree (depth first), with their maturity and the gap to the target.
+         */
+        CapabilityMapRead: {
+            /** Assessed */
+            assessed: number;
+            /**
+             * Maturity Max
+             * @description The top of the maturity scale; its bottom is 0.
+             */
+            maturity_max: number;
+            /**
+             * Nodes
+             * @description At most 500; never cut.
+             */
+            nodes: components["schemas"]["CapabilityNodeRead"][];
+            /**
+             * Regressions
+             * @description Capabilities whose target is below their maturity.
+             */
+            regressions: number;
+            /** Targeted */
+            targeted: number;
+            /** Total */
+            total: number;
+            /** Unreadable */
+            unreadable: number;
+        };
+        /** CapabilityNodeRead */
+        CapabilityNodeRead: {
+            /**
+             * Current
+             * @description `maturity_current`, 0 to 5.
+             */
+            current: number | null;
+            /** Current Level */
+            current_level: number | null;
+            /** Depth */
+            depth: number;
+            /**
+             * Element Id
+             * Format: uuid
+             */
+            element_id: string;
+            /**
+             * Gap
+             * @description target - current; negative when the target is lower.
+             */
+            gap: number | null;
+            /** Gap Level */
+            gap_level: number | null;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /**
+             * Target
+             * @description `maturity_target`, 0 to 5.
+             */
+            target: number | null;
+            /** Target Level */
+            target_level: number | null;
+            /** Unreadable */
+            unreadable: string[];
+        };
+        /**
          * ConflictPolicy
          * @enum {string}
          */
@@ -4413,6 +4550,74 @@ export interface components {
             /** Valid Until */
             valid_until: string | null;
         };
+        /** PortfolioApplicationRead */
+        PortfolioApplicationRead: {
+            /** Business Fit */
+            business_fit: number | null;
+            /** @description The `time_decision` written, if any. */
+            decision: components["schemas"]["Quadrant"] | null;
+            /**
+             * Diverges
+             * @description A decision is written and it is not the quadrant.
+             */
+            diverges: boolean;
+            /**
+             * Element Id
+             * Format: uuid
+             */
+            element_id: string;
+            /** Name */
+            name: string;
+            /** @description Computed from the two fits. */
+            quadrant: components["schemas"]["Quadrant"] | null;
+            /** Technical Fit */
+            technical_fit: number | null;
+            /** Unreadable */
+            unreadable: string[];
+        };
+        /** PortfolioCellRead */
+        PortfolioCellRead: {
+            /** Application Ids */
+            application_ids: string[];
+            /** Business Fit */
+            business_fit: number;
+            quadrant: components["schemas"]["Quadrant"];
+            /** Technical Fit */
+            technical_fit: number;
+        };
+        /**
+         * PortfolioRead
+         * @description The application components on the TIME grid, with the decisions taken.
+         */
+        PortfolioRead: {
+            /**
+             * Applications
+             * @description At most 500; never cut.
+             */
+            applications: components["schemas"]["PortfolioApplicationRead"][];
+            /**
+             * Cells
+             * @description Every (business, technical) pair.
+             */
+            cells: components["schemas"]["PortfolioCellRead"][];
+            /** Diverging */
+            diverging: number;
+            /** Quadrants */
+            quadrants: {
+                [key: string]: number;
+            };
+            /**
+             * Threshold
+             * @description A fit at or above it is good.
+             */
+            threshold: number;
+            /** Total */
+            total: number;
+            /** Unreadable */
+            unreadable: number;
+            /** Unscored */
+            unscored: number;
+        };
         /** ProfileCreate */
         ProfileCreate: {
             /**
@@ -4531,6 +4736,12 @@ export interface components {
             published: components["schemas"]["PackageVersionRead"] | null;
         };
         /**
+         * Quadrant
+         * @description Gartner's TIME, named as the decision a committee writes in `time_decision`.
+         * @enum {string}
+         */
+        Quadrant: "tolerate" | "invest" | "migrate" | "eliminate";
+        /**
          * QualityReportRead
          * @description One page of findings, with the counts of the whole run.
          */
@@ -4557,6 +4768,78 @@ export interface components {
          * @enum {string}
          */
         QueryOrder: "name" | "created_at" | "updated_at";
+        /** RadarBlipRead */
+        RadarBlipRead: {
+            /**
+             * Element Id
+             * Format: uuid
+             */
+            element_id: string;
+            element_type: components["schemas"]["ElementType"];
+            /**
+             * Level
+             * @description 0 to 4, decided by the server.
+             */
+            level: number;
+            /** Name */
+            name: string;
+            /**
+             * Ring
+             * @description The rank of the status in `rings`: 0 is the innermost.
+             */
+            ring: number;
+            /**
+             * Sector
+             * @description The `key` of the sector it sits in.
+             */
+            sector: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * RadarRead
+         * @description The technology standards on rings of their `standard_status`, by sector.
+         */
+        RadarRead: {
+            /**
+             * Blips
+             * @description At most 300; never cut.
+             */
+            blips: components["schemas"]["RadarBlipRead"][];
+            /**
+             * Rings
+             * @description The statuses, innermost first.
+             */
+            rings: string[];
+            /** Sectors */
+            sectors: components["schemas"]["RadarSectorRead"][];
+            /**
+             * Total
+             * @description Technology elements read, with or without a status.
+             */
+            total: number;
+            /**
+             * Unclassified
+             * @description Technology elements with no status.
+             */
+            unclassified: number;
+            /** Unreadable */
+            unreadable: components["schemas"]["UnreadableRead"][];
+        };
+        /** RadarSectorRead */
+        RadarSectorRead: {
+            /**
+             * Key
+             * @description Qualified by its kind: `type:<element type>` or `category:<case folded>`.
+             */
+            key: string;
+            kind: components["schemas"]["SectorKind"];
+            /**
+             * Name
+             * @description The element type, or the category as first written.
+             */
+            name: string;
+        };
         /**
          * ReconcileRead
          * @description What one pass of the file catch-up changed — see docs/adr/0039.
@@ -5073,6 +5356,11 @@ export interface components {
             query?: components["schemas"]["ElementQuerySchema"] | null;
         };
         /**
+         * SectorKind
+         * @enum {string}
+         */
+        SectorKind: "element_type" | "category";
+        /**
          * Severity
          * @enum {string}
          */
@@ -5408,6 +5696,24 @@ export interface components {
          * @enum {string}
          */
         Transition: "submit" | "approve" | "reject" | "reopen" | "lock" | "unlock";
+        /**
+         * UnreadableRead
+         * @description An element carrying a key of the reading whose value does not read.
+         */
+        UnreadableRead: {
+            /**
+             * Element Id
+             * Format: uuid
+             */
+            element_id: string;
+            /**
+             * Keys
+             * @description The keys whose value is not in the vocabulary.
+             */
+            keys: string[];
+            /** Name */
+            name: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -5576,6 +5882,110 @@ export interface operations {
             };
         };
     };
+    read_application_portfolio_analytics_application_portfolio_get: {
+        parameters: {
+            query?: {
+                /** @description A package, sub-packages included. */
+                package_id?: string | null;
+                /** @description A saved query; never with a package. */
+                query_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_capability_map_analytics_capability_map_get: {
+        parameters: {
+            query?: {
+                /** @description A package, sub-packages included. */
+                package_id?: string | null;
+                /** @description A saved query; never with a package. */
+                query_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CapabilityMapRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     read_heatmap_analytics_heatmap_get: {
         parameters: {
             query: {
@@ -5601,6 +6011,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HeatmapRead"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    read_technology_radar_analytics_technology_radar_get: {
+        parameters: {
+            query?: {
+                /** @description A package, sub-packages included. */
+                package_id?: string | null;
+                /** @description A saved query; never with a package. */
+                query_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RadarRead"];
                 };
             };
             /** @description Unauthorized */

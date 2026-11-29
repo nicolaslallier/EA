@@ -382,3 +382,158 @@ async def test_the_report_says_whether_a_rule_was_cut_short(client: httpx.AsyncC
     body = (await client.get("/quality")).json()
 
     assert body["partial"] is False
+
+
+# --- The radar, the capability map, the TIME portfolio (docs/adr/0085) ----------------------
+
+READINGS = (
+    "/analytics/technology-radar",
+    "/analytics/capability-map",
+    "/analytics/application-portfolio",
+)
+
+
+@pytest.mark.asyncio
+class TestThePortfolioReadings:
+    async def test_the_radar_answers_rings_sectors_and_counts(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        pg = await an_element_with(
+            client, "system_software", "PostgreSQL", standard_status="standard"
+        )
+        await an_element_with(client, "system_software", "Redis", standard_status="adopt")
+        await an_element(client, "node", "srv-01")
+
+        response = await client.get("/analytics/technology-radar")
+
+        body = response.json()
+        assert response.status_code == 200
+        assert body["rings"] == ["emerging", "standard", "contained", "retired"]
+        assert body["sectors"] == [
+            {"key": "type:system_software", "kind": "element_type", "name": "system_software"}
+        ]
+        assert [(b["element_id"], b["ring"], b["level"]) for b in body["blips"]] == [
+            (pg["id"], 1, 1)
+        ]
+        assert (body["total"], body["unclassified"]) == (3, 1)
+        assert [u["name"] for u in body["unreadable"]] == ["Redis"]
+
+    async def test_the_capability_map_answers_the_tree(self, client: httpx.AsyncClient) -> None:
+        parent = await an_element_with(
+            client, "capability", "Vendre", maturity_current="1", maturity_target="4"
+        )
+        child = await an_element(client, "capability", "Facturer")
+        linked = await client.post(
+            "/relationships",
+            json={
+                "relationship_type": "composition",
+                "source_id": parent["id"],
+                "target_id": child["id"],
+            },
+        )
+        assert linked.status_code == 201
+
+        body = (await client.get("/analytics/capability-map")).json()
+
+        assert [(n["name"], n["depth"], n["gap"]) for n in body["nodes"]] == [
+            ("Vendre", 0, 3),
+            ("Facturer", 1, None),
+        ]
+        assert body["nodes"][1]["parent_id"] == parent["id"]
+
+    async def test_the_portfolio_answers_the_grid(self, client: httpx.AsyncClient) -> None:
+        await an_element_with(
+            client,
+            "application_component",
+            "CRM",
+            business_fit="4",
+            technical_fit="2",
+            time_decision="invest",
+        )
+
+        body = (await client.get("/analytics/application-portfolio")).json()
+
+        assert body["threshold"] == 3
+        (app,) = body["applications"]
+        assert (app["quadrant"], app["decision"], app["diverges"]) == ("migrate", "invest", True)
+        assert len(body["cells"]) == 25
+        assert body["quadrants"]["migrate"] == 1
+
+    async def test_a_scope_too_large_is_a_422(
+        self, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_PORTFOLIO_APPLICATIONS", 1)
+        for name in ("a", "b"):
+            await an_element(client, "application_component", name)
+
+        response = await client.get("/analytics/application-portfolio")
+
+        assert response.status_code == 422
+        assert response.json()["error"] == "scope_too_large"
+
+    async def test_a_package_and_a_query_together_are_a_422(
+        self, client: httpx.AsyncClient
+    ) -> None:
+        both = {"package_id": str(UUID(int=1)), "query_id": str(UUID(int=2))}
+
+        statuses = [(await client.get(path, params=both)).status_code for path in READINGS]
+
+        assert statuses == [422, 422, 422]
+
+    async def test_a_busy_analysis_is_a_429(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        app = create_app(
+            Settings(debug=True, auth_enabled=False),
+            architecture_service=service,
+            analysis=repository,
+            packages=an_empty_package_tree(),
+        )
+        transport = httpx.ASGITransport(app=app)
+        admission = app.state.analysis_admission
+        async with (
+            admission.lease("a"),
+            admission.lease("b"),
+            admission.lease("c"),
+            admission.lease("d"),
+            httpx.AsyncClient(transport=transport, base_url="http://test") as busy,
+        ):
+            responses = [await busy.get(path) for path in READINGS]
+
+        assert [r.status_code for r in responses] == [429, 429, 429]
+        assert responses[0].json()["error"] == "analysis_busy"
+
+    async def test_without_a_token_is_a_401(
+        self, service: ArchitectureService, repository: InMemoryRepository, nobody_calling: None
+    ) -> None:
+        app = create_app(
+            Settings(debug=True, auth_enabled=True),
+            architecture_service=service,
+            analysis=repository,
+            verifier=StaticVerifier({}),
+            packages=an_empty_package_tree(),
+        )
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as anonymous:
+            statuses = [(await anonymous.get(path)).status_code for path in READINGS]
+
+        assert statuses == [401, 401, 401]
+
+    async def test_a_reader_reads_them(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        app = create_app(
+            Settings(debug=True, auth_enabled=True),
+            architecture_service=service,
+            analysis=repository,
+            verifier=StaticVerifier({"reader": a_reader()}),
+            packages=an_empty_package_tree(),
+        )
+        transport = httpx.ASGITransport(app=app)
+        headers = {"Authorization": "Bearer reader"}
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test", headers=headers
+        ) as reader:
+            statuses = [(await reader.get(path)).status_code for path in READINGS]
+
+        assert statuses == [200, 200, 200]

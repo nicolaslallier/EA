@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from ea.domain.analytics import ANALYTIC_PROPERTIES
 from ea.domain.archimate import ElementType
 from ea.domain.packages import Package, name_key, validate_package_name
 from ea.domain.profiles import RESERVED_KEYS, PropertyKind, profile_from_document
@@ -19,6 +20,7 @@ from ea.domain.togaf import (
     REPOSITORY_TREE,
     STAKEHOLDER_STEREOTYPE,
     TOGAF_PROFILE_NAME,
+    TOGAF_STEREOTYPES,
     PlannedPackage,
     missing_stereotypes,
     plan_repository,
@@ -155,6 +157,12 @@ class TestTheProfile:
         assert [(s.name, s.base_type) for s in profile.stereotypes] == [
             ("Principe TOGAF", ElementType.PRINCIPLE),
             ("Partie prenante TOGAF", ElementType.STAKEHOLDER),
+            ("Capacité évaluée", ElementType.CAPABILITY),
+            ("Application du portefeuille", ElementType.APPLICATION_COMPONENT),
+            ("Standard technologique (logiciel système)", ElementType.SYSTEM_SOFTWARE),
+            ("Standard technologique (service technologique)", ElementType.TECHNOLOGY_SERVICE),
+            ("Standard technologique (artefact)", ElementType.ARTIFACT),
+            ("Standard technologique (interface technologique)", ElementType.TECHNOLOGY_INTERFACE),
         ]
 
     def test_the_principle_stereotype_requires_statement_rationale_and_implications(
@@ -178,9 +186,42 @@ class TestTheProfile:
             assert not props[key].required
 
     def test_no_declared_key_is_reserved(self) -> None:
-        keys = {p.key for s in (PRINCIPLE_STEREOTYPE, STAKEHOLDER_STEREOTYPE) for p in s.properties}
+        keys = {p.key for s in TOGAF_STEREOTYPES for p in s.properties}
 
         assert not keys & RESERVED_KEYS
+
+    def test_the_togaf_profile_declares_the_vocabularies_the_analyses_read(self) -> None:
+        """Every enumeration the profile ships on a key an analysis reads is that reading's."""
+        checked = set()
+        for spec in TOGAF_STEREOTYPES:
+            for prop in spec.properties:
+                reading = ANALYTIC_PROPERTIES.get(prop.key)
+                if reading is None:
+                    continue
+                assert prop.kind is PropertyKind.ENUM, prop.key
+                assert prop.allowed_values == reading.order, prop.key
+                checked.add(prop.key)
+
+        assert checked == {
+            "standard_status",
+            "maturity_current",
+            "maturity_target",
+            "business_fit",
+            "technical_fit",
+            "time_decision",
+        }
+
+    def test_a_standard_stereotype_per_base_type(self) -> None:
+        bases = [
+            s.base_type for s in TOGAF_STEREOTYPES if s.name.startswith("Standard technologique")
+        ]
+
+        assert bases == [
+            ElementType.SYSTEM_SOFTWARE,
+            ElementType.TECHNOLOGY_SERVICE,
+            ElementType.ARTIFACT,
+            ElementType.TECHNOLOGY_INTERFACE,
+        ]
 
     def test_missing_stereotypes_names_only_those_absent_by_name(self) -> None:
         full = profile_from_document(togaf_profile_document(), now=NOW)
@@ -194,12 +235,11 @@ class TestTheProfile:
         empty = replace(full, id=uuid4(), stereotypes=())
 
         assert missing_stereotypes(full) == ()
-        assert [s.name for s in missing_stereotypes(principle_only)] == ["Partie prenante TOGAF"]
-        assert missing_stereotypes(edited) == ()
-        assert [s.name for s in missing_stereotypes(empty)] == [
-            "Principe TOGAF",
-            "Partie prenante TOGAF",
+        assert [s.name for s in missing_stereotypes(principle_only)] == [
+            s.name for s in TOGAF_STEREOTYPES[1:]
         ]
+        assert missing_stereotypes(edited) == ()
+        assert [s.name for s in missing_stereotypes(empty)] == [s.name for s in TOGAF_STEREOTYPES]
 
 
 def path(package: Package, packages: dict[UUID, Package]) -> tuple[str, ...]:
