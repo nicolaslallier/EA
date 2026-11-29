@@ -27,12 +27,14 @@ from ea.domain.requirements import compute_coverage
 from ea.domain.togaf_reports import TOGAF_TEMPLATES
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
-TOGAF_IDS = [
+#: The four that take a package, and the Compliance Assessment, an engagement's only.
+PACKAGE_IDS = [
     "togaf-architecture-vision",
     "togaf-architecture-definition",
     "togaf-requirements-specification",
     "togaf-migration-plan",
 ]
+TOGAF_IDS = [*PACKAGE_IDS, "togaf-compliance-assessment"]
 
 
 def an_empty_package(name: str = "Finance") -> ReportScope:
@@ -67,6 +69,7 @@ class TestTheLibrary:
             DeliverableKind.ARCHITECTURE_DEFINITION_DOCUMENT,
             DeliverableKind.ARCHITECTURE_REQUIREMENTS_SPECIFICATION,
             DeliverableKind.IMPLEMENTATION_MIGRATION_PLAN,
+            DeliverableKind.COMPLIANCE_ASSESSMENT,
         ]
 
     @pytest.mark.parametrize("template_id", TOGAF_IDS)
@@ -74,9 +77,16 @@ class TestTheLibrary:
         assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", template_id)
         assert len(template_id) <= 64
 
-    @pytest.mark.parametrize("template_id", TOGAF_IDS)
-    def test_a_togaf_template_takes_a_package_only(self, template_id: str) -> None:
-        assert template_by_id(template_id).subjects == frozenset({"package"})
+    @pytest.mark.parametrize("template_id", PACKAGE_IDS)
+    def test_a_togaf_template_takes_a_package_or_an_engagement(self, template_id: str) -> None:
+        assert template_by_id(template_id).subjects == frozenset({"package", "engagement"})
+
+    def test_the_compliance_assessment_takes_an_engagement_only(self) -> None:
+        assessment = template_by_id("togaf-compliance-assessment")
+
+        assert assessment.subjects == frozenset({"engagement"})
+        assert assessment.needs_governance
+        assert not any(template_by_id(i).needs_governance for i in PACKAGE_IDS)
 
     def test_what_each_one_reads_beyond_the_scope(self) -> None:
         needs = {
@@ -93,11 +103,12 @@ class TestTheLibrary:
             "togaf-architecture-definition": (False, True, True),
             "togaf-requirements-specification": (True, False, False),
             "togaf-migration-plan": (False, True, False),
+            "togaf-compliance-assessment": (True, False, False),
         }
 
 
 class TestBuilding:
-    @pytest.mark.parametrize("template_id", TOGAF_IDS)
+    @pytest.mark.parametrize("template_id", PACKAGE_IDS)
     def test_every_togaf_template_builds_over_an_empty_package(self, template_id: str) -> None:
         model = build_model(template_by_id(template_id), an_empty_package(), (), now=NOW)
 

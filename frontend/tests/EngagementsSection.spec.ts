@@ -11,6 +11,7 @@ import { stubApi, type Route } from './support/api'
 
 type EngagementRead = components['schemas']['EngagementRead']
 type PhaseRead = components['schemas']['PhaseRead']
+type DeliverableRead = components['schemas']['DeliverableRead']
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -108,8 +109,52 @@ const LIST: Route = {
 }
 const BOARD: Route = { path: `/engagements/${ID}`, body: aBoard() }
 const PACKAGES: Route = { path: '/packages', body: [] }
+const TEMPLATES: Route = {
+  path: '/report-templates',
+  body: [
+    {
+      id: 'inventaire-paquet',
+      version: 1,
+      title: 'Inventaire d’un paquet',
+      subjects: ['package'],
+      formats: ['html'],
+      family: 'general',
+      deliverable_kind: null,
+    },
+    {
+      id: 'togaf-architecture-vision',
+      version: 2,
+      title: 'Vision d’architecture (TOGAF)',
+      subjects: ['engagement', 'package'],
+      formats: ['html', 'pdf'],
+      family: 'togaf',
+      deliverable_kind: 'architecture_vision',
+    },
+  ],
+}
 
-async function open(query = '', routes: Route[] = [LIST, BOARD, PACKAGES]) {
+function linked(id: string, kind: DeliverableRead['kind'], name: string): DeliverableRead {
+  return {
+    id,
+    kind,
+    state: 'draft',
+    element_id: `e-${id}`,
+    element_name: name,
+    element_type: 'deliverable',
+    waived_reason: null,
+    created_at: '2026-11-29T12:00:00Z',
+  }
+}
+
+/** A vision a template writes, and a deliverable of a kind no template writes. */
+const LINKED = aBoard({
+  deliverables: [
+    linked('d1', 'architecture_vision', 'Vision 2027'),
+    linked('d2', 'compliance_assessment', 'Revue du socle'),
+  ],
+})
+
+async function open(query = '', routes: Route[] = [LIST, BOARD, PACKAGES, TEMPLATES]) {
   const calls = stubApi(routes)
   const router = createAppRouter(createMemoryHistory())
   await router.push(`/engagements${query}`)
@@ -288,7 +333,104 @@ describe('EngagementsSection', () => {
     await open(`?engagement=${ID}`)
 
     await screen.findByRole('region', { name: 'Refonte facturation' })
-    expect(screen.queryAllByRole('button')).toEqual([])
+    // A reader may still download a report: that is a read.
+    expect(screen.queryAllByRole('button').map((button) => button.textContent?.trim())).toEqual([
+      'Rapport…',
+    ])
     expect(screen.queryByRole('form', { name: 'Nouvel engagement' })).toBeNull()
+  })
+
+  it('offers a report on the engagement, with the templates that take one', async () => {
+    await open(`?engagement=${ID}`)
+
+    const board = await screen.findByRole('region', { name: 'Refonte facturation' })
+    await fireEvent.click(within(board).getByRole('button', { name: 'Rapport…' }))
+
+    const template = await within(board).findByLabelText('Modèle')
+    const offered = within(template)
+      .getAllByRole('option')
+      .map((option) => option.textContent?.trim())
+    expect(offered).toEqual(['Vision d’architecture (TOGAF)'])
+  })
+
+  it('generates the document of a linked deliverable, then reads the board again', async () => {
+    const { calls } = await open(`?engagement=${ID}`, [
+      LIST,
+      { path: `/engagements/${ID}`, body: LINKED },
+      PACKAGES,
+      TEMPLATES,
+      { method: 'POST', path: '/reports', status: 201, body: { key: 'reports/v.pdf' } },
+    ])
+
+    const vision = await screen.findByRole('listitem', { name: 'Vision d’architecture' })
+    await fireEvent.click(await within(vision).findByRole('button', { name: 'Générer le document' }))
+
+    const sent = await waitFor(() => {
+      const found = calls.find((call) => call.method === 'POST')
+      expect(found).toBeDefined()
+      return found
+    })
+    expect(sent?.body).toEqual({
+      template: 'togaf-architecture-vision',
+      subject: { kind: 'engagement', id: ID },
+      format: 'pdf',
+      deliverable: { element_id: 'e-d1', expected_revision: 3 },
+    })
+    await waitFor(() => {
+      expect(calls.filter((call) => call.url.pathname === `/engagements/${ID}`)).toHaveLength(2)
+    })
+  })
+
+  it('offers no document where no template writes the deliverable', async () => {
+    await open(`?engagement=${ID}`, [LIST, { path: `/engagements/${ID}`, body: LINKED }, PACKAGES, TEMPLATES])
+
+    const vision = await screen.findByRole('listitem', { name: 'Vision d’architecture' })
+    await within(vision).findByRole('button', { name: 'Générer le document' })
+    const compliance = screen.getByRole('listitem', { name: 'Évaluation de conformité' })
+    expect(within(compliance).queryByRole('button', { name: 'Générer le document' })).toBeNull()
+  })
+
+  it('shows a refused document in the board, naming the stored file', async () => {
+    await open(`?engagement=${ID}`, [
+      LIST,
+      { path: `/engagements/${ID}`, body: LINKED },
+      PACKAGES,
+      TEMPLATES,
+      {
+        method: 'POST',
+        path: '/reports',
+        status: 409,
+        body: {
+          error: 'deliverable_link_failed',
+          detail: "the report was stored as 'reports/v.pdf' but could not be attached",
+        },
+      },
+    ])
+
+    const vision = await screen.findByRole('listitem', { name: 'Vision d’architecture' })
+    await fireEvent.click(await within(vision).findByRole('button', { name: 'Générer le document' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('reports/v.pdf')
+  })
+
+  it('offers no document to a reader', async () => {
+    as(false, false)
+    await open(`?engagement=${ID}`, [LIST, { path: `/engagements/${ID}`, body: LINKED }, PACKAGES, TEMPLATES])
+
+    await screen.findByRole('region', { name: 'Refonte facturation' })
+    expect(screen.queryByRole('button', { name: 'Générer le document' })).toBeNull()
+  })
+
+  it('offers no document on a closed engagement', async () => {
+    await open(`?engagement=${ID}`, [
+      LIST,
+      { path: `/engagements/${ID}`, body: { ...LINKED, status: 'closed' } },
+      PACKAGES,
+      TEMPLATES,
+    ])
+
+    await screen.findByRole('region', { name: 'Refonte facturation' })
+    expect(screen.queryByRole('button', { name: 'Générer le document' })).toBeNull()
   })
 })

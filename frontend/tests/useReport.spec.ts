@@ -70,6 +70,23 @@ describe('useReport', () => {
     expect(report.deposited.value).toEqual({ key: 'reports/2026/x.html' })
   })
 
+  it('deposits as the deliverable of an engagement when told which element evidences it', async () => {
+    const calls = stubApi([{ method: 'POST', path: '/reports', status: 201, body: { key: 'reports/v.pdf' } }])
+    const report = useReport()
+
+    await report.deposit('togaf-architecture-vision', 'engagement', 'eeee', 'pdf', {
+      element_id: 'dddd',
+      expected_revision: 3,
+    })
+
+    expect(calls[0]?.body).toEqual({
+      template: 'togaf-architecture-vision',
+      subject: { kind: 'engagement', id: 'eeee' },
+      format: 'pdf',
+      deliverable: { element_id: 'dddd', expected_revision: 3 },
+    })
+  })
+
   it('puts a refusal in its state instead of throwing', async () => {
     stubApi([
       {

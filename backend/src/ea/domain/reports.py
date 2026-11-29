@@ -212,7 +212,8 @@ type PhasesView = Literal["phases", "deliverables"]
 class PhasesSection:
     """The phases of the engagement reported on, or its expected deliverables (docs/adr/0089).
 
-    Printed only on an engagement: on another subject it says it was not read.
+    Printed only on an engagement: on a package the chapter is left out, heading included —
+    a package has no phases, so nothing is missing from the model.
     """
 
     title: str
@@ -842,9 +843,9 @@ def _evidence(deliverable: Deliverable) -> str:
 
 
 def _phases(section: PhasesSection, board: Board | None) -> list[Block]:
-    blocks: list[Block] = [Heading(2, section.title)]
     if board is None:
-        return [*blocks, Paragraph("Non lu : ce chapitre se remplit sur un engagement.")]
+        return []  # a package has no phases: the chapter is the engagement's alone
+    blocks: list[Block] = [Heading(2, section.title)]
     engagement = board.state.engagement
     if section.view == "phases":
         status = _ENGAGEMENT_STATUSES[engagement.status]

@@ -3208,6 +3208,7 @@ class TestReports:
             "togaf-architecture-definition",
             "togaf-requirements-specification",
             "togaf-migration-plan",
+            "togaf-compliance-assessment",
         ]
         assert templates[0]["subjects"] == ["diagram"]
         assert templates[0]["formats"] == ["html"]

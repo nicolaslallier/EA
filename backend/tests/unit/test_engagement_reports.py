@@ -155,9 +155,9 @@ class TestTheEngagementSubject:
             "Dispensé : Hors périmètre",
         ) in kinds.rows
 
-    def test_on_another_subject_the_phases_say_they_were_not_read(self) -> None:
-        texts = paragraphs_of(a_scope(), PhasesSection("Phases"))
-        assert texts == ["Non lu : ce chapitre se remplit sur un engagement."]
+    def test_on_a_package_the_phases_chapter_is_left_out(self) -> None:
+        model = build_model(a_template(PhasesSection("Phases")), a_scope(), (), now=NOW)
+        assert model.blocks == ()
 
     def test_the_subject_fields_name_the_engagement(self) -> None:
         board = a_board()

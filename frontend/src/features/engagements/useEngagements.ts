@@ -181,6 +181,30 @@ export function useEngagements() {
   }
 
   /**
+   * Generate the document of a deliverable and file it (docs/adr/0089): the API
+   * stores the report first, then links the element if it is not linked yet. The
+   * board is read again, since a link moved its revision.
+   */
+  async function document(
+    current: Engagement,
+    template: string,
+    format: 'html' | 'pdf' | 'docx',
+    elementId: string,
+  ): Promise<void> {
+    unwrap(
+      await api.POST('/reports', {
+        body: {
+          template,
+          subject: { kind: 'engagement', id: current.id },
+          format,
+          deliverable: { element_id: elementId, expected_revision: current.revision },
+        },
+      }),
+    )
+    await open(current.id)
+  }
+
+  /**
    * The elements that may evidence a deliverable of this kind, asked for when a
    * link form opens. Which types those are is the catalogue's word, not ours.
    */
@@ -214,6 +238,7 @@ export function useEngagements() {
     link,
     waive,
     unlink,
+    document,
     candidates,
   }
 }

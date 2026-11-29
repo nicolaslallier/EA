@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import date
 from uuid import UUID, uuid4
 
@@ -26,12 +25,8 @@ from ea.domain.ports import ElementFilter
 from ea.domain.reports import (
     MAX_REPORT_ELEMENTS,
     DeliverableTarget,
-    DocumentsSection,
-    PhasesSection,
     ReportRequest,
     ReportSubject,
-    ReportTemplate,
-    TextSection,
 )
 from ea.services import reports as reports_module
 from ea.services.analysis import AnalysisService
@@ -44,49 +39,15 @@ from ea.services.engagements import EngagementService
 from ea.services.files import FileService
 from ea.services.packages import PackageService
 from ea.services.reports import ReportService
+from ea.services.requirements import RequirementService
+from ea.services.timeline import TimelineService
 from tests.conftest import FIXED_NOW, InMemoryObjectStore, InMemoryRepository, a_reader
-from tests.unit.test_engagement_reports import ALL_VIEWS
 
 pytestmark = pytest.mark.asyncio
 
 
-#: A TOGAF template as the lot 5a ships them: an engagement subject and a deliverable kind.
-VISION = ReportTemplate(
-    id="essai-vision",
-    version=1,
-    title="Vision d'essai",
-    subjects=frozenset({"engagement", "package"}),
-    deliverable_kind=DeliverableKind.ARCHITECTURE_VISION,
-    sections=(
-        TextSection("Vision de **{{subject.name}}**.\n\n{{subject.description}}"),
-        PhasesSection("Phases"),
-        PhasesSection("Livrables", view="deliverables"),
-    ),
-)
-ASSESSMENT = ReportTemplate(
-    id="essai-conformite",
-    version=1,
-    title="Conformité d'essai",
-    subjects=frozenset({"engagement"}),
-    deliverable_kind=DeliverableKind.COMPLIANCE_ASSESSMENT,
-    sections=ALL_VIEWS,
-)
-GENERAL = ReportTemplate(
-    id="essai-general",
-    version=1,
-    title="Général",
-    subjects=frozenset({"engagement"}),
-    sections=(DocumentsSection(),),
-)
-_TEMPLATES = {t.id: t for t in (VISION, ASSESSMENT, GENERAL)}
-
-
-@pytest.fixture(autouse=True)
-def _the_test_templates(monkeypatch: pytest.MonkeyPatch) -> None:
-    original: Callable[[str], ReportTemplate] = reports_module.template_by_id
-    monkeypatch.setattr(
-        reports_module, "template_by_id", lambda tid: _TEMPLATES.get(tid) or original(tid)
-    )
+VISION = "togaf-architecture-vision"
+ASSESSMENT = "togaf-compliance-assessment"
 
 
 @pytest.fixture
@@ -116,6 +77,8 @@ def engagement_reports(
         compliance=compliance_service,
         change_requests=change_request_service,
         analysis=AnalysisService(service, repository, scope_ids=scope_ids),
+        requirements=RequirementService(repository),
+        timeline=TimelineService(service, repository),
         clock=lambda: FIXED_NOW,
         new_id=lambda: "ab12cd34",
     )
@@ -144,7 +107,7 @@ async def an_active_engagement(
     return view.state.engagement
 
 
-def on(engagement: Engagement, template: str = "essai-vision") -> ReportRequest:
+def on(engagement: Engagement, template: str = VISION) -> ReportRequest:
     return ReportRequest(template, ReportSubject("engagement", engagement.id), "html")
 
 
@@ -188,7 +151,7 @@ class TestAnEngagementAsSubject:
     async def test_an_unknown_engagement_is_a_404(self, engagement_reports: ReportService) -> None:
         with pytest.raises(EngagementNotFoundError):
             await engagement_reports.build(
-                ReportRequest("essai-vision", ReportSubject("engagement", uuid4()), "html")
+                ReportRequest(VISION, ReportSubject("engagement", uuid4()), "html")
             )
 
     async def test_without_engagements_the_subject_is_unsupported(
@@ -197,14 +160,18 @@ class TestAnEngagementAsSubject:
         service: ArchitectureService,
         file_service: FileService,
         package_service: PackageService,
+        repository: InMemoryRepository,
     ) -> None:
         reports = ReportService(
-            diagram_service, service, None, file_service, packages=package_service
+            diagram_service,
+            service,
+            None,
+            file_service,
+            packages=package_service,
+            requirements=RequirementService(repository),
         )
-        with pytest.raises(UnsupportedReportSubjectError, match="engagement"):
-            await reports.build(
-                ReportRequest("essai-vision", ReportSubject("engagement", uuid4()), "html")
-            )
+        with pytest.raises(UnsupportedReportSubjectError, match="on an engagement"):
+            await reports.build(ReportRequest(VISION, ReportSubject("engagement", uuid4()), "html"))
 
     async def test_a_reader_builds_an_engagement_report(
         self,
@@ -253,7 +220,7 @@ class TestTheGovernanceRead:
         )
         await change_request_service.submit(title="Ajouter un canal", engagement_id=engagement.id)
 
-        html = (await engagement_reports.build(on(engagement, "essai-conformite"))).content.decode()
+        html = (await engagement_reports.build(on(engagement, ASSESSMENT))).content.decode()
 
         assert "Revue du socle" in html
         assert "Revue d&#x27;ailleurs" not in html and "Revue d'ailleurs" not in html
@@ -276,7 +243,7 @@ class TestTheGovernanceRead:
         for title in ("Un", "Deux"):
             await change_request_service.submit(title=title, engagement_id=engagement.id)
         with pytest.raises(ReportTooLargeError, match="at most 1 change requests"):
-            await engagement_reports.build(on(engagement, "essai-conformite"))
+            await engagement_reports.build(on(engagement, ASSESSMENT))
 
     async def test_a_template_reading_governance_without_its_services_is_refused_first(
         self,
@@ -285,6 +252,7 @@ class TestTheGovernanceRead:
         file_service: FileService,
         package_service: PackageService,
         engagement_service: EngagementService,
+        repository: InMemoryRepository,
     ) -> None:
         engagement = await an_active_engagement(package_service, engagement_service, service)
         reports = ReportService(
@@ -294,9 +262,10 @@ class TestTheGovernanceRead:
             file_service,
             packages=package_service,
             engagements=engagement_service,
+            requirements=RequirementService(repository),
         )
         with pytest.raises(UnsupportedReportSubjectError, match="governance"):
-            await reports.build(on(engagement, "essai-conformite"))
+            await reports.build(on(engagement, ASSESSMENT))
 
     async def test_the_governance_read_is_checked_against_the_deadline(
         self,
@@ -312,7 +281,7 @@ class TestTheGovernanceRead:
         ticks = iter([0.0, 1.0, 2.0, 100.0])
         monkeypatch.setattr(engagement_reports, "_monotonic", lambda: next(ticks, 100.0))
         with pytest.raises(ReportTooLargeError, match="seconds"):
-            await engagement_reports.build(on(engagement, "essai-conformite"))
+            await engagement_reports.build(on(engagement, ASSESSMENT))
 
 
 async def an_evidence(service: ArchitectureService, name: str = "Vision 2027") -> UUID:
@@ -427,7 +396,7 @@ class TestDepositingAsADeliverable:
         evidence = await an_evidence(service)
         with pytest.raises(InvalidEngagementError, match="register"):
             await engagement_reports.deposit(
-                on(engagement, "essai-conformite"),
+                on(engagement, ASSESSMENT),
                 deliverable=DeliverableTarget(evidence, expected_revision=2),
             )
         assert files_store.objects == {}
@@ -443,7 +412,7 @@ class TestDepositingAsADeliverable:
         evidence = await an_evidence(service)
         with pytest.raises(InvalidEngagementError, match="no TOGAF deliverable"):
             await engagement_reports.deposit(
-                on(engagement, "essai-general"),
+                on(engagement, "inventaire-paquet"),
                 deliverable=DeliverableTarget(evidence, expected_revision=2),
             )
 
@@ -457,7 +426,7 @@ class TestDepositingAsADeliverable:
         evidence = await an_evidence(service)
         with pytest.raises(UnsupportedReportSubjectError, match="subject is the engagement"):
             await engagement_reports.deposit(
-                ReportRequest("essai-vision", ReportSubject("package", package.package.id), "html"),
+                ReportRequest(VISION, ReportSubject("package", package.package.id), "html"),
                 deliverable=DeliverableTarget(evidence, expected_revision=1),
             )
 
@@ -566,5 +535,5 @@ class TestDepositingAsADeliverable:
         engagement = await an_active_engagement(package_service, engagement_service, service)
         stored = await engagement_reports.deposit(on(engagement))
         assert stored.metadata is not None
-        assert stored.metadata.details.tags == ("rapport", "essai-vision")
+        assert stored.metadata.details.tags == ("rapport", VISION)
         assert (await engagement_service.get(engagement.id)).state.deliverables == ()

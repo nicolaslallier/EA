@@ -7,13 +7,17 @@ import logging
 import zipfile
 from datetime import UTC, datetime
 from typing import NoReturn
+from uuid import uuid4
 
 import pytest
 
 import ea.repositories.report_renderers as renderers
+from ea.domain.adm import Engagement, EngagementState, board_of
 from ea.domain.archimate import ElementType, RelationshipType
+from ea.domain.change_requests import ChangeRequest
 from ea.domain.diagram_render import render_svg
 from ea.domain.model import Element, Relationship
+from ea.domain.quality import QualityReport
 from ea.domain.report_templates import template_by_id
 from ea.domain.reports import (
     Figure,
@@ -22,6 +26,7 @@ from ea.domain.reports import (
     Paragraph,
     ReportModel,
     ReportScope,
+    ScopedGovernance,
     ScopedTimeline,
     Table,
     build_model,
@@ -253,8 +258,19 @@ def a_togaf_model(template_id: str) -> ReportModel:
         Relationship.between(RelationshipType.SERVING, node, app, now=now),
         Relationship.between(RelationshipType.REALIZATION, app, requirement, now=now),
     )
+    board = board_of(
+        EngagementState(
+            Engagement.create(
+                name="Finance", scope_package_id=uuid4(), created_by_sub="alice", now=now
+            ),
+            (),
+            (),
+            (),
+        )
+    )
+    request = ChangeRequest.submit(title="Ajouter un canal", requested_by_sub="bob", now=now)
     scope = ReportScope(
-        "package",
+        "engagement",
         "Finance",
         "Le SI finance",
         (),
@@ -263,6 +279,10 @@ def a_togaf_model(template_id: str) -> ReportModel:
         coverage=compute_coverage(elements, links),
         timeline=ScopedTimeline(
             (a, b), (PlateauComparison(a, b, diff_plateaus((app,), (app, node)), ()),)
+        ),
+        engagement=board,
+        governance=ScopedGovernance(
+            today=now.date(), change_requests=(request,), quality=QualityReport(()).counts
         ),
     )
     return build_model(template_by_id(template_id), scope, (), now=now)
@@ -273,6 +293,7 @@ TOGAF_IDS = (
     "togaf-architecture-definition",
     "togaf-requirements-specification",
     "togaf-migration-plan",
+    "togaf-compliance-assessment",
 )
 
 

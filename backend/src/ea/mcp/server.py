@@ -496,7 +496,8 @@ For a recurring schema (an application, its host and its database),
 elements and creates no relationship unless you ask.
 
 Reports are dated documents built from the catalogue. `list_report_templates`
-names the templates, the kind of subject each takes (a diagram or a package) and
+names the templates, the kind of subject each takes (a diagram, a package or an
+ADM engagement) and
 the formats this server can produce (html is always there; pdf and docx only
 where the server carries the engine). `generate_report` builds one, stores it in
 the bucket under `reports/` and answers with its path and record, never its
@@ -513,7 +514,18 @@ drivers, goals, principles, one catalogue per layer, matrices, the requirements
 coverage, the plateaus and what changes between them); an empty chapter says
 « Aucun … », which tells you what the model lacks — fill the model, never the
 document. A matrix past 30 rows or columns is given as a list, and a package with
-more than 6 plateaus or too large a document is refused: report on a sub-package.\
+more than 6 plateaus or too large a document is refused: report on a sub-package.
+
+On an ADM engagement (`subject_kind` `engagement`), the same four read the
+engagement's scope package and add its phases and deliverables, and a fifth,
+`togaf-compliance-assessment`, takes an engagement only: coverage, gaps, the
+compliance reviews with today's outcome, the dispensations, the contracts, the
+change requests and the quality findings counted by rule. To make the file an
+engagement's deliverable, pass `deliverable_element_id` (the `deliverable`
+element that evidences it) and `expected_revision`, only when the person asked
+for it: the link is judged first, the file stored, then the element linked. If
+the link fails after the file is stored, the error names the file — link the
+element with `link_engagement_deliverable`, never generate again.\
 """
 
 #: The services the tools call, looked up per call. See the module docstring.

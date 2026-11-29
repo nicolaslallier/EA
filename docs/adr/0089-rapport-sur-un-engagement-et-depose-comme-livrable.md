@@ -2,7 +2,7 @@
 titre: Un rapport porte sur un engagement ADM, lit sa gouvernance, et se dépose comme son livrable — le fichier d'abord, le lien ensuite
 date: 2026-11-29
 statut: Proposition
-affects: backend/src/ea/domain/reports.py, backend/src/ea/services/reports.py, backend/src/ea/services/engagements.py, backend/src/ea/services/compliance.py, backend/src/ea/repositories/compliance_store.py, backend/src/ea/api/reports.py, backend/src/ea/api/schemas.py, backend/src/ea/api/errors.py, backend/src/ea/mcp/server.py, backend/src/ea/main.py
+affects: backend/src/ea/domain/reports.py, backend/src/ea/services/reports.py, backend/src/ea/services/engagements.py, backend/src/ea/services/compliance.py, backend/src/ea/repositories/compliance_store.py, backend/src/ea/api/reports.py, backend/src/ea/api/schemas.py, backend/src/ea/api/errors.py, backend/src/ea/mcp/server.py, backend/src/ea/main.py, backend/src/ea/domain/togaf_reports.py, frontend/src/features/engagements/EngagementBoard.vue, frontend/src/features/reports/ReportDialog.vue
 ---
 
 # 89. Un rapport porte sur un engagement ADM, lit sa gouvernance, et se dépose comme son livrable — le fichier d'abord, le lien ensuite
@@ -38,8 +38,9 @@ registre des dérogations ne se filtrait que par élément.
 2. **Deux sections de plus, aucun bloc de plus.** `PhasesSection` (les phases et leur état, ou les
    livrables attendus et ce qui les prouve — l'élément, ou « Dispensé : » et le motif) et
    `ComplianceSection` (`reviews`, `dispensations`, `contracts`, `change_requests`, `quality`).
-   Elles produisent des `Heading`, `Paragraph` et `Table` ; sur un autre sujet, elles disent
-   « Non lu : ce chapitre se remplit sur un engagement ». Les libellés sont ceux du SPA
+   Elles produisent des `Heading`, `Paragraph` et `Table`. Sur un paquet, le chapitre des phases
+   est **omis**, titre compris — un paquet n'a pas de phases, rien ne manque au modèle — et une
+   section de gouvernance dit « Non lu » (aucun gabarit livré ne l'y met). Les libellés sont ceux du SPA
    (`admLabels.ts`, `complianceLabels.ts`, `quality/labels.ts`), recopiés comme tables de
    traduction et non comme règles.
 3. **La gouvernance se lit par les services du lot 4, jamais par un dépôt** : `ComplianceService`
@@ -74,7 +75,22 @@ registre des dérogations ne se filtrait que par élément.
      **nomme la clé du fichier** et dit de lier l'élément à la main, sur le modèle
      d'`external_link_failed` (ADR 0076). Le motif d'un refus du domaine (une révision dépassée)
      est repris ; une panne ne l'est pas, elle va au journal (`report_deliverable_orphaned`).
-6. **Les règles du lot 3 restent les siennes.** Lier un livrable est un geste d'éditeur
+6. **Les gabarits.** Les quatre gabarits de l'ADR 0088 prennent aussi un engagement (version 2) :
+   leur introduction ne dit plus « du paquet », la vision et le plan de migration gagnent les
+   phases de l'engagement (la vision, aussi ses livrables attendus). Un cinquième,
+   **`togaf-compliance-assessment`** (Évaluation de conformité), ne prend qu'un engagement : la
+   synthèse de couverture et ses écarts, puis les revues de conformité avec leur résultat du jour,
+   les dérogations, les contrats, les demandes de changement et les constats qualité par règle.
+   Son `deliverable_kind` est `compliance_assessment`, un genre que le registre alimente : il ne
+   se dépose donc **pas** comme livrable (`check_evidence` le refuse, avant toute construction) —
+   on le télécharge ou on le dépose comme simple fichier ; la pièce reste le registre.
+7. **Le SPA** : un bouton « Rapport… » sur le tableau d'un engagement ouvre le dialogue de
+   rapport sur le sujet `engagement` (téléchargement pour tous, dépôt pour un éditeur) ; un
+   livrable lié dont un gabarit écrit le genre offre « Générer le document », qui dépose ce
+   gabarit (PDF si le serveur le sert) avec la révision lue, puis relit le tableau. Le SPA ne
+   décide rien : quel gabarit écrit quel genre est le `deliverable_kind` que `/report-templates`
+   annonce.
+8. **Les règles du lot 3 restent les siennes.** Lier un livrable est un geste d'éditeur
    (`needs_approver` ne le réserve pas à l'approbateur), et déposer un rapport aussi. Le lien n'est
    pas gelé par un paquet publié (ADR 0083 D12) ; l'élément l'est, et le dépôt ne l'écrit pas.
    L'état du livrable reste la revue de l'élément : déposer un rapport ne l'accepte pas.

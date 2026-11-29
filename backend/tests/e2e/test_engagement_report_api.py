@@ -11,10 +11,7 @@ import pytest
 import pytest_asyncio
 
 from ea.core.config import Settings
-from ea.domain.adm import DeliverableKind
-from ea.domain.reports import PhasesSection, ReportTemplate, TextSection
 from ea.main import create_app
-from ea.services import reports as reports_module
 from ea.services.architecture import ArchitectureService
 from tests.conftest import (
     InMemoryChangeRequests,
@@ -24,28 +21,13 @@ from tests.conftest import (
     InMemoryFileMetadata,
     InMemoryObjectStore,
     InMemoryPackages,
+    InMemoryRepository,
 )
 
 pytestmark = pytest.mark.asyncio
 
-VISION = ReportTemplate(
-    id="essai-vision",
-    version=1,
-    title="Vision d'essai",
-    subjects=frozenset({"engagement"}),
-    deliverable_kind=DeliverableKind.ARCHITECTURE_VISION,
-    sections=(TextSection("Vision de **{{subject.name}}**."), PhasesSection("Phases")),
-)
-
-
-@pytest.fixture(autouse=True)
-def _the_test_template(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = reports_module.template_by_id
-    monkeypatch.setattr(
-        reports_module,
-        "template_by_id",
-        lambda tid: VISION if tid == VISION.id else original(tid),
-    )
+VISION = "togaf-architecture-vision"
+ASSESSMENT = "togaf-compliance-assessment"
 
 
 @pytest_asyncio.fixture
@@ -58,6 +40,7 @@ async def client(
     change_requests: InMemoryChangeRequests,
     files_store: InMemoryObjectStore,
     files_metadata: InMemoryFileMetadata,
+    repository: InMemoryRepository,
 ) -> AsyncIterator[httpx.AsyncClient]:
     app = create_app(
         Settings(debug=True, auth_enabled=False),
@@ -70,6 +53,9 @@ async def client(
         files=files_store,
         file_metadata=files_metadata,
         report_renderers={},
+        requirements=repository,  # type: ignore[arg-type]
+        timeline=repository,  # type: ignore[arg-type]
+        analysis=repository,  # type: ignore[arg-type]
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -102,7 +88,7 @@ async def an_evidence(client: httpx.AsyncClient) -> str:
 
 def a_deposit(engagement: dict[str, Any], **deliverable: object) -> dict[str, Any]:
     body: dict[str, Any] = {
-        "template": VISION.id,
+        "template": VISION,
         "subject": {"kind": "engagement", "id": engagement["id"]},
         "format": "html",
     }
@@ -117,7 +103,7 @@ async def test_a_report_on_an_engagement_is_rendered(client: httpx.AsyncClient) 
     response = await client.get(
         "/reports/render",
         params={
-            "template": VISION.id,
+            "template": VISION,
             "subject_kind": "engagement",
             "subject_id": engagement["id"],
             "format": "html",
@@ -195,3 +181,42 @@ async def test_the_deliverable_body_is_closed(client: httpx.AsyncClient) -> None
         json=a_deposit(engagement, element_id=await an_evidence(client), expected_revision=0),
     )
     assert response.status_code == 422
+
+
+async def test_the_compliance_assessment_of_an_engagement_reads_its_registers(
+    client: httpx.AsyncClient,
+) -> None:
+    engagement = await an_active_engagement(client)
+    review = await client.post(
+        "/compliance/reviews", json={"title": "Revue du socle", "engagement_id": engagement["id"]}
+    )
+    assert review.status_code == 201, review.text
+
+    response = await client.get(
+        "/reports/render",
+        params={
+            "template": ASSESSMENT,
+            "subject_kind": "engagement",
+            "subject_id": engagement["id"],
+            "format": "html",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    for chapter in ("Revues de conformité", "Revue du socle", "Aucune dérogation.", "Orphelin"):
+        assert chapter in response.text
+
+
+async def test_the_compliance_assessment_takes_no_package(client: httpx.AsyncClient) -> None:
+    package = await client.post("/packages", json={"name": "Seul"})
+    response = await client.get(
+        "/reports/render",
+        params={
+            "template": ASSESSMENT,
+            "subject_kind": "package",
+            "subject_id": package.json()["id"],
+            "format": "html",
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["error"] == "unsupported_subject"

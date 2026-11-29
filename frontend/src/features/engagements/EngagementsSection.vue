@@ -11,7 +11,8 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import type { components } from '../../api/schema'
 import { api, messageOf, unwrap } from '../../lib/api'
 import { useMe } from '../../lib/me'
-import { PHASE_SHORT, STATUS_LABELS } from './admLabels'
+import { useReport, type ReportFormat } from '../reports/useReport'
+import { PHASE_SHORT, STATUS_LABELS, type DeliverableKind } from './admLabels'
 import EngagementBoard from './EngagementBoard.vue'
 import { useEngagements, type Engagement } from './useEngagements'
 
@@ -28,6 +29,31 @@ const selected = computed(() => {
 })
 
 void store.load()
+
+// --- Which template writes the document of which deliverable: the server's word
+type Producer = { template: string; format: ReportFormat }
+const reports = useReport()
+void reports.load()
+const producers = computed(() => {
+  const found: Partial<Record<DeliverableKind, Producer>> = {}
+  for (const template of reports.templatesFor('engagement')) {
+    const kind = template.deliverable_kind
+    if (kind && !found[kind]) {
+      found[kind] = {
+        template: template.id,
+        format: template.formats.includes('pdf') ? 'pdf' : 'html',
+      }
+    }
+  }
+  return found
+})
+
+function documentOf(current: Engagement, kind: DeliverableKind, elementId: string) {
+  const producer = producers.value[kind]
+  return producer
+    ? store.document(current, producer.template, producer.format, elementId)
+    : Promise.resolve()
+}
 watch(
   selected,
   (id) => {
@@ -139,6 +165,7 @@ async function settle(done: Done, write: (current: Engagement) => Promise<unknow
     <EngagementBoard
       v-if="store.board.value"
       :board="store.board.value"
+      :producers="producers"
       @move="(action, done) => settle(done, (current) => store.move(current, action))"
       @advance="
         (phase, action, done) => settle(done, (current) => store.advance(current, phase, action))
@@ -146,6 +173,7 @@ async function settle(done: Done, write: (current: Engagement) => Promise<unknow
       @link="(kind, id, done) => settle(done, (current) => store.link(current, kind, id))"
       @waive="(kind, reason, done) => settle(done, (current) => store.waive(current, kind, reason))"
       @unlink="(id, done) => settle(done, (current) => store.unlink(current, id))"
+      @document="(kind, id, done) => settle(done, (current) => documentOf(current, kind, id))"
       @candidates="
         (kind, answer) => store.candidates(kind).then(answer, (caught: unknown) => answer(caught))
       "

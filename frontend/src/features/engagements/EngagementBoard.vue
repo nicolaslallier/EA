@@ -10,6 +10,7 @@ import { RouterLink } from 'vue-router'
 
 import { messageOf } from '../../lib/api'
 import { useMe } from '../../lib/me'
+import ReportDialog from '../reports/ReportDialog.vue'
 import {
   DELIVERABLE_LABELS,
   DELIVERABLE_STATE_LABELS,
@@ -26,13 +27,18 @@ import {
 } from './admLabels'
 import { PhaseIncomplete, type Candidate, type Engagement } from './useEngagements'
 
-const props = defineProps<{ board: Engagement }>()
+const props = defineProps<{
+  board: Engagement
+  /** The deliverables a report template writes (docs/adr/0089), as the server lists them. */
+  producers?: Partial<Record<DeliverableKind, unknown>>
+}>()
 const emit = defineEmits<{
   move: [action: EngagementAction, done: (failure: unknown) => void]
   advance: [phase: Phase, action: PhaseAction, done: (failure: unknown) => void]
   link: [kind: DeliverableKind, elementId: string, done: (failure: unknown) => void]
   waive: [kind: DeliverableKind, reason: string, done: (failure: unknown) => void]
   unlink: [deliverableId: string, done: (failure: unknown) => void]
+  document: [kind: DeliverableKind, elementId: string, done: (failure: unknown) => void]
   candidates: [kind: DeliverableKind, answer: (found: unknown) => void]
 }>()
 
@@ -116,6 +122,17 @@ function unlink(id: string): void {
   emit('unlink', id, settle)
 }
 
+function generate(kind: DeliverableKind, elementId: string): void {
+  begin()
+  emit('document', kind, elementId, settle)
+}
+
+/** A document is offered where a template writes this kind, on an engagement still open. */
+const documented = (kind: DeliverableKind) =>
+  canWrite.value &&
+  props.producers?.[kind] !== undefined &&
+  (props.board.status === 'draft' || props.board.status === 'active')
+
 const deliverablesOf = (kind: DeliverableKind) =>
   props.board.deliverables.filter((deliverable) => deliverable.kind === kind)
 </script>
@@ -131,6 +148,7 @@ const deliverablesOf = (kind: DeliverableKind) =>
       </p>
       <p v-if="board.description">{{ board.description }}</p>
       <div class="actions">
+        <ReportDialog subject-kind="engagement" :subject-id="board.id" label="Rapport…" />
         <template v-for="offer in board.actions" :key="offer.action">
           <button v-if="mine(offer)" type="button" :disabled="busy" @click="move(offer.action)">
             {{ ENGAGEMENT_ACTION_LABELS[offer.action] }}
@@ -189,6 +207,14 @@ const deliverablesOf = (kind: DeliverableKind) =>
           <li v-for="deliverable in deliverablesOf(row.kind)" :key="deliverable.id">
             <span v-if="deliverable.element_name">{{ deliverable.element_name }}</span>
             <span v-else>dispensé : {{ deliverable.waived_reason }}</span>
+            <button
+              v-if="deliverable.element_id && documented(row.kind)"
+              type="button"
+              :disabled="busy"
+              @click="generate(row.kind, deliverable.element_id)"
+            >
+              Générer le document
+            </button>
             <button
               v-if="canWrite && row.actions.length > 0"
               type="button"

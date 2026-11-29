@@ -27,6 +27,8 @@ const props = defineProps<{
   subjectKind: SubjectKind
   subjectId: string
   downloadOnly?: boolean
+  /** The button's words; « Générer un rapport… » unless the screen says shorter. */
+  label?: string
 }>()
 
 const router = useRouter()
@@ -89,7 +91,9 @@ async function deposit(): Promise<void> {
 
 <template>
   <div class="report">
-    <button type="button" class="secondary" @click="show">Générer un rapport…</button>
+    <button type="button" class="secondary" @click="show">
+      {{ label ?? 'Générer un rapport…' }}
+    </button>
 
     <form v-if="open" class="report__form" aria-label="Générer un rapport" @submit.prevent>
       <p v-if="report.catalogueError.value" class="banner banner--error" role="alert">
