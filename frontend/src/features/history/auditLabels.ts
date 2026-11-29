@@ -53,6 +53,20 @@ export const ACTION_LABELS: Record<AuditAction, string> = {
   'package.published': 'Package publié',
   'package.reopened': 'Package rouvert',
   'package.write_refused_frozen': 'Écriture refusée : package gelé',
+  'engagement.created': 'Engagement créé',
+  'engagement.updated': 'Engagement modifié',
+  'engagement.deleted': 'Engagement supprimé',
+  'engagement.activated': 'Engagement activé',
+  'engagement.closed': 'Engagement clos',
+  'engagement.reopened': 'Engagement rouvert',
+  'engagement.cancelled': 'Engagement annulé',
+  'engagement.phase_started': 'Phase démarrée',
+  'engagement.phase_completed': 'Phase terminée',
+  'engagement.phase_skipped': 'Phase passée',
+  'engagement.members_changed': 'Membres d\'un engagement modifiés',
+  'engagement.deliverable_linked': 'Livrable lié',
+  'engagement.deliverable_unlinked': 'Livrable retiré',
+  'engagement.deliverable_waived': 'Livrable dispensé',
 }
 
 export const KIND_LABELS: Record<EntityKind, string> = {
@@ -66,6 +80,7 @@ export const KIND_LABELS: Record<EntityKind, string> = {
   external_reference: 'Référence externe',
   profile: 'Profil',
   template: 'Modèle de diagramme',
+  engagement: 'Engagement ADM',
 }
 
 /** A hand-written URL may name anything: only what the labels know is a filter. */
