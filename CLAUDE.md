@@ -929,11 +929,14 @@ present or accepted — or waived with a stored reason — and closing goes thro
 Requirements Management. That table is **to be reread against TOGAF 10** before the ADR is accepted.
 A deliverable is an element (`deliverable`, or `contract` for the Architecture Contract,
 `EVIDENCE_TYPES`) whose state is its review (`docs/adr/0084`); only a waiver is stored. Closing,
-reopening and completing G need `ea-approver`: `needs_approver` decides, the service has an editor door
+reopening, completing G and cancelling an *active* engagement need `ea-approver` (a draft is the
+editor's to cancel; skipping G and waiving the contract stay the editor's): `needs_approver` decides, the service has an editor door
 (`transition`, `advance_phase`) and an approver door (`govern`, `approve_phase`), and both adapters pick
 by `needs_approver`. Every write presents `expected_revision` (`409 engagement_stale`). The scope is a
 package (`RESTRICT`, `409 package_in_engagement`); deleting an element takes its attachments and
-`element.deleted` says so in `cascaded.engagements`. No freeze trigger, no baseline capture, no export.
+`element.deleted` says so in `cascaded.engagements`. Each deliverable of the board carries its `actions` (`link`, `waive` or none); the
+SPA draws those and decides nothing. A run the unique indexes of `adm_phase_runs` refuse is a
+`409 engagement_stale`, read by constraint name. No freeze trigger, no baseline capture, no export.
 A note and a waiver's reason reach the audit as a length and a digest only.
 
 ## An element is reviewed before it is trusted, under a role of its own

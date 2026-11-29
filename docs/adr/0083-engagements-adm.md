@@ -46,7 +46,7 @@ l'engagement (`SELECT … FOR UPDATE`), dans la transaction qui écrit, avec l'�
 | D11 | Parties prenantes et principes : `adm_engagement_elements(engagement_id, element_id, role)`, le type (`stakeholder`, `principle`) vérifié par le service ; **le stéréotype « Principe TOGAF » n'est pas exigé** (O5) | Un lien d'engagement n'est pas un fait ArchiMate |
 | D12 | **Aucun trigger de gel** sur les quatre tables ; elles sont exemptées, avec leur raison, dans `test_no_table_that_hangs_from_the_model_is_left_unguarded` | Un engagement gouverne le modèle, il n'en fait pas partie : publier le périmètre ([0074](0074-gel-par-package-et-triggers.md)) est une étape du projet, qui doit encore avancer après |
 | D13 | `revision` optimiste : chaque écriture présente `expected_revision`, sinon `409 engagement_stale` | Deux architectes sur le même tableau |
-| D14 | **Clore, rouvrir et terminer G exigent `ea-approver`** (O3) ; le reste, `ea-editor`. Le domaine dit lequel (`needs_approver`) ; le service a deux portes (`transition`/`advance_phase` pour l'éditeur, `govern`/`approve_phase` pour l'approbateur), et les adaptateurs choisissent par `needs_approver` | Le test AST des gardes exige que la première instruction d'une méthode publique dise *un* rôle |
+| D14 | **Clore, rouvrir, terminer G et annuler un engagement actif exigent `ea-approver`** (O3) ; le reste, `ea-editor` — annuler un brouillon compris. Annuler un engagement actif est irréversible et ouvre sa suppression : c'est une approbation. Le domaine dit lequel (`needs_approver`, selon le statut pour `cancel`) ; le service a deux portes (`transition`/`advance_phase` pour l'éditeur, `govern`/`approve_phase` pour l'approbateur) et rejuge le statut sous le verrou ; les adaptateurs choisissent par `needs_approver` (l'API relit le statut avant un `cancel`) | Le test AST des gardes exige que la première instruction d'une méthode publique dise *un* rôle |
 | D15 | Les engagements **ne sont ni capturés par une baseline ni exportés** par les Échanges | Comme les documents et l'arbre des packages ([0047](0047-baselines-en-copie-normalisee.md)) : une restauration réécrirait l'histoire d'un projet |
 
 ### Les attendus par phase (O2) — **à relire contre le texte de TOGAF 10**
@@ -75,8 +75,31 @@ migration.
   de la revue plutôt qu'un code nouveau.
 - `compliance_assessment` et `change_request` (`source = register`) ne se lient ni ne se
   dispensent encore : leur registre est le lot suivant.
-- Rouvrir un engagement clos exige `ea-approver`, comme rouvrir un package publié.
+- Rouvrir un engagement clos exige `ea-approver`, comme rouvrir un package publié ; annuler un
+  engagement actif aussi (relecture de la PR).
 - `ErrorResponse` gagne un champ facultatif `missing`.
+
+### Ce qui est assumé, et reste à l'éditeur
+
+- **Passer la phase G** (`skip`) est un geste d'éditeur, comme passer toute autre phase : seul
+  *terminer* G engage le contrat. Une phase passée est tracée et se redémarre.
+- **Dispenser l'`architecture_contract`** est aussi un geste d'éditeur : une dispense n'est pas
+  une approbation, son motif est stocké et journalisé (longueur et empreinte), et terminer G —
+  le geste qui la consomme — reste à l'approbateur.
+- **Un engagement clos perd, par cascade, le livrable d'un élément qu'on supprime** : la ligne de
+  `adm_deliverables` part avec l'élément, même si l'engagement est clos et ne prend plus aucun
+  rattachement. L'histoire n'est pas réécrite en silence : `element.deleted` le dit dans
+  `cascaded.engagements`. Geler l'élément (publier son package) est ce qui l'empêche.
+
+### Ce que le tableau offre
+
+Chaque livrable du tableau porte ses `actions` (`link`, `waive`, ou rien), calculées par le
+domaine (`allowed_deliverable_actions`) : rien sur un engagement clos ou annulé, rien pour un genre
+du registre (lot 4), pas de seconde dispense. Le SPA ne dessine que ce qui est offert.
+
+Les index uniques de `adm_phase_runs` (`uq_adm_phase_runs_one_in_progress`,
+`uq_adm_phase_runs_engagement_id_phase_iteration`) tiennent contre une écriture passée à côté du
+verrou ; leur refus est lu par le nom de la contrainte et devient `409 engagement_stale`, jamais un 500.
 
 ## Alternatives envisagées et écartées
 
