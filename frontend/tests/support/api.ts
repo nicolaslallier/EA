@@ -746,3 +746,116 @@ export const VIEWPOINTS: ViewpointRead[] = [
     relationship_types: ['serving', 'flow', 'association'],
   },
 ]
+
+type RadarRead = components['schemas']['RadarRead']
+type CapabilityMapRead = components['schemas']['CapabilityMapRead']
+type CapabilityNodeRead = components['schemas']['CapabilityNodeRead']
+type PortfolioRead = components['schemas']['PortfolioRead']
+type PortfolioApplicationRead = components['schemas']['PortfolioApplicationRead']
+type PortfolioCellRead = components['schemas']['PortfolioCellRead']
+type Quadrant = components['schemas']['Quadrant']
+
+/** A radar as `GET /analytics/technology-radar` returns it: one standard, one unclassified. */
+export function aRadar(overrides: Partial<RadarRead> = {}): RadarRead {
+  return {
+    rings: ['emerging', 'standard', 'contained', 'retired'],
+    sectors: [{ key: 'system_software', kind: 'element_type' }],
+    blips: [
+      {
+        element_id: 'bbbbbbbb-0000-4000-8000-000000000001',
+        name: 'PostgreSQL',
+        element_type: 'system_software',
+        status: 'standard',
+        ring: 1,
+        sector: 'system_software',
+        level: 1,
+      },
+    ],
+    total: 2,
+    unclassified: 1,
+    unreadable: [],
+    ...overrides,
+  }
+}
+
+export function aCapabilityNode(overrides: Partial<CapabilityNodeRead> = {}): CapabilityNodeRead {
+  return {
+    element_id: 'cccccccc-0000-4000-8000-000000000001',
+    name: 'Facturer',
+    parent_id: null,
+    depth: 0,
+    current: 2,
+    target: 4,
+    gap: 2,
+    current_level: 2,
+    target_level: 3,
+    gap_level: 2,
+    unreadable: [],
+    ...overrides,
+  }
+}
+
+export function aCapabilityMap(overrides: Partial<CapabilityMapRead> = {}): CapabilityMapRead {
+  return {
+    nodes: [aCapabilityNode()],
+    total: 1,
+    assessed: 1,
+    targeted: 1,
+    regressions: 0,
+    unreadable: 0,
+    ...overrides,
+  }
+}
+
+export function aPortfolioApplication(
+  overrides: Partial<PortfolioApplicationRead> = {},
+): PortfolioApplicationRead {
+  return {
+    element_id: 'dddddddd-0000-4000-8000-000000000001',
+    name: 'CRM',
+    business_fit: 4,
+    technical_fit: 2,
+    quadrant: 'migrate',
+    decision: null,
+    diverges: false,
+    unreadable: [],
+    ...overrides,
+  }
+}
+
+function quadrantOf(business: number, technical: number): Quadrant {
+  if (business >= 3) return technical >= 3 ? 'invest' : 'migrate'
+  return technical >= 3 ? 'tolerate' : 'eliminate'
+}
+
+/** A portfolio with its 25 squares, the given applications placed by their scores. */
+export function aPortfolio(applications: PortfolioApplicationRead[] = [aPortfolioApplication()]): PortfolioRead {
+  const cells: PortfolioCellRead[] = []
+  for (let business = 1; business <= 5; business++) {
+    for (let technical = 1; technical <= 5; technical++) {
+      cells.push({
+        business_fit: business,
+        technical_fit: technical,
+        quadrant: quadrantOf(business, technical),
+        application_ids: applications
+          .filter((a) => a.business_fit === business && a.technical_fit === technical)
+          .map((a) => a.element_id),
+      })
+    }
+  }
+  return {
+    threshold: 3,
+    applications,
+    cells,
+    quadrants: {
+      tolerate: applications.filter((a) => a.quadrant === 'tolerate').length,
+      invest: applications.filter((a) => a.quadrant === 'invest').length,
+      migrate: applications.filter((a) => a.quadrant === 'migrate').length,
+      eliminate: applications.filter((a) => a.quadrant === 'eliminate').length,
+    },
+    total: applications.length,
+    unscored: applications.filter((a) => a.quadrant === null).length,
+    unreadable: 0,
+    diverging: applications.filter((a) => a.diverges).length,
+  }
+}

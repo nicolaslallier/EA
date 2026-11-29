@@ -16,6 +16,7 @@ from fastapi import APIRouter, Query, status
 from ea.api.dependencies import Analysis
 from ea.api.schemas import (
     AggregateRead,
+    CapabilityMapRead,
     Cursor,
     DimensionParam,
     ErrorResponse,
@@ -24,8 +25,10 @@ from ea.api.schemas import (
     MatrixCellDetailRead,
     MatrixQuery,
     MatrixRead,
+    PortfolioRead,
     PropertyKey,
     QualityReportRead,
+    RadarRead,
 )
 from ea.domain.analytics import Dimension, Metric
 from ea.domain.exchange import Severity
@@ -157,3 +160,51 @@ async def read_heatmap(
         query_id=query_id,
     )
     return HeatmapRead.of(result)
+
+
+# --- The radar, the capability map, the TIME portfolio (docs/adr/0085) -----------------------
+
+PackageQuery = Annotated[UUID | None, Query(description="A package, sub-packages included.")]
+SavedQueryQuery = Annotated[UUID | None, Query(description="A saved query; never with a package.")]
+
+
+@router.get("/analytics/technology-radar", response_model=RadarRead, responses=INVALID)
+async def read_technology_radar(
+    service: Analysis, package_id: PackageQuery = None, query_id: SavedQueryQuery = None
+) -> RadarRead:
+    """The technology elements carrying `standard_status`, on rings of their status.
+
+    The sector is the element type, or `standard_category` when written. An element with no
+    status is counted in `unclassified`, one whose status does not read is named in
+    `unreadable`. More than 300 standards is a 422: narrow to a package.
+    """
+    return RadarRead.of(await service.technology_radar(package_id=package_id, query_id=query_id))
+
+
+@router.get("/analytics/capability-map", response_model=CapabilityMapRead, responses=INVALID)
+async def read_capability_map(
+    service: Analysis, package_id: PackageQuery = None, query_id: SavedQueryQuery = None
+) -> CapabilityMapRead:
+    """The capabilities as a tree (composition, aggregation), with their maturity 0..5.
+
+    `gap` is `maturity_target - maturity_current`; each value carries a `level` 0..4 decided
+    by the server. More than 500 capabilities is a 422.
+    """
+    return CapabilityMapRead.of(
+        await service.capability_map(package_id=package_id, query_id=query_id)
+    )
+
+
+@router.get("/analytics/application-portfolio", response_model=PortfolioRead, responses=INVALID)
+async def read_application_portfolio(
+    service: Analysis, package_id: PackageQuery = None, query_id: SavedQueryQuery = None
+) -> PortfolioRead:
+    """The application components on the TIME grid of `business_fit` x `technical_fit` (1..5).
+
+    The quadrant is computed (a fit of `threshold` or more is good); `time_decision`, when
+    written, is the decision taken, and `diverges` says when it is not the quadrant. More than
+    500 applications is a 422.
+    """
+    return PortfolioRead.of(
+        await service.application_portfolio(package_id=package_id, query_id=query_id)
+    )

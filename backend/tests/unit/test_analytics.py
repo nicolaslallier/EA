@@ -82,6 +82,35 @@ class TestReadingARank:
         assert read_rank("cost", "faible") is None
 
 
+class TestTheTogafReadings:
+    """The keys of the radar, the capability map and the TIME portfolio (docs/adr/0085)."""
+
+    def test_standard_status_is_read_in_its_declared_order(self) -> None:
+        statuses = ("emerging", "standard", "contained", "retired")
+        assert [read_rank("standard_status", v) for v in statuses] == [0, 1, 2, 3]
+
+    def test_a_status_is_read_whatever_its_case_and_blanks(self) -> None:
+        assert read_rank("standard_status", "  Contained ") == 2
+
+    def test_a_maturity_is_a_rank_from_zero_to_five(self) -> None:
+        for key in ("maturity_current", "maturity_target"):
+            assert [read_rank(key, str(n)) for n in range(6)] == [0, 1, 2, 3, 4, 5]
+
+    @pytest.mark.parametrize("raw", ["6", "3,5", "3.5", "-1", "trois"])
+    def test_a_maturity_of_six_or_three_and_a_half_is_unreadable(self, raw: str) -> None:
+        assert read_rank("maturity_current", raw) is None
+
+    def test_a_fit_is_a_rank_from_one_to_five(self) -> None:
+        for key in ("business_fit", "technical_fit"):
+            assert [read_rank(key, str(n)) for n in range(1, 6)] == [0, 1, 2, 3, 4]
+            assert read_rank(key, "0") is None
+
+    def test_a_time_decision_is_one_of_four_words(self) -> None:
+        decisions = ("tolerate", "invest", "migrate", "eliminate")
+        assert [read_rank("time_decision", v) for v in decisions] == [0, 1, 2, 3]
+        assert read_rank("time_decision", "keep") is None
+
+
 class TestDimensions:
     def test_they_parse_and_print_back(self) -> None:
         for text in ("element_type", "layer", "property:risk"):

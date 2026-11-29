@@ -9,6 +9,7 @@ import pytest
 import pytest_asyncio
 
 from ea.core.config import Settings
+from ea.domain.togaf import TOGAF_STEREOTYPES
 from ea.main import create_app
 from ea.services.architecture import ArchitectureService
 from tests.conftest import (
@@ -74,7 +75,7 @@ async def test_post_creates_and_answers_200_with_what_was_created(
         "created": True,
     }
     assert body["profile"]["created"] is True
-    assert body["profile"]["stereotypes_added"] == ["Principe TOGAF", "Partie prenante TOGAF"]
+    assert body["profile"]["stereotypes_added"] == [s.name for s in TOGAF_STEREOTYPES]
     tree = (await client.get("/packages")).json()
     assert {p["path"] for p in tree} == {p["path"] for p in body["packages"]}
 

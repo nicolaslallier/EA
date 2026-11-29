@@ -56,6 +56,14 @@ class Reading:
     order: tuple[str, ...] = ()
 
 
+#: The vocabularies of the Standards Information Base, the capability map and the TIME
+#: portfolio (docs/adr/0085). Stored in English, like `req_status`; the SPA translates them.
+#: Declared here, where they are read, and imported by `portfolio.py` and the TOGAF profile.
+STANDARD_STATUSES: Final = ("emerging", "standard", "contained", "retired")
+MATURITY_SCALE: Final = ("0", "1", "2", "3", "4", "5")
+FIT_SCALE: Final = ("1", "2", "3", "4", "5")
+TIME_DECISIONS: Final = ("tolerate", "invest", "migrate", "eliminate")
+
 #: How the keys the dashboards know are read. The values are stored as typed;
 #: comparing them ignores case and surrounding blanks.
 ANALYTIC_PROPERTIES: Final[Mapping[str, Reading]] = MappingProxyType(
@@ -66,6 +74,12 @@ ANALYTIC_PROPERTIES: Final[Mapping[str, Reading]] = MappingProxyType(
         ),
         "risk": Reading(ReadingKind.ORDERED, ("faible", "moyen", "élevé", "critique")),
         "cost": Reading(ReadingKind.NUMBER),
+        "standard_status": Reading(ReadingKind.ORDERED, STANDARD_STATUSES),
+        "maturity_current": Reading(ReadingKind.ORDERED, MATURITY_SCALE),
+        "maturity_target": Reading(ReadingKind.ORDERED, MATURITY_SCALE),
+        "business_fit": Reading(ReadingKind.ORDERED, FIT_SCALE),
+        "technical_fit": Reading(ReadingKind.ORDERED, FIT_SCALE),
+        "time_decision": Reading(ReadingKind.ORDERED, TIME_DECISIONS),
     }
 )
 

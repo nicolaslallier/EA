@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from ea.domain.analytics import Aggregate, Dimension, Metric, summarise, validate_question
+from ea.domain.archimate import ElementType, Layer
 from ea.domain.errors import (
     AnalysisBusyError,
     ElementNotFoundError,
@@ -38,6 +39,20 @@ from ea.domain.matrix import (
     allowed_between,
     build_matrix,
 )
+from ea.domain.portfolio import (
+    MAX_CAPABILITIES,
+    MAX_CAPABILITY_LINKS,
+    MAX_PORTFOLIO_APPLICATIONS,
+    MAX_RADAR_BLIPS,
+    STATUS_PROPERTY,
+    CapabilityMap,
+    Portfolio,
+    Radar,
+    build_capability_map,
+    build_portfolio,
+    build_radar,
+    is_technology,
+)
 from ea.domain.ports import ElementFilter
 from ea.domain.quality import (
     QualityPage,
@@ -47,10 +62,12 @@ from ea.domain.quality import (
     page_of,
     run_checks,
 )
+from ea.domain.query import PropertyOp, PropertyTest
 from ea.services.caller import require_caller
 from ea.services.exchange_admission import Admission, Lease
 
 if TYPE_CHECKING:
+    from ea.domain.model import Element
     from ea.domain.ports import AnalysisRepository
     from ea.services.architecture import ArchitectureService
 
@@ -90,6 +107,13 @@ async def off_the_loop[**P, R](
     if lease is not None:
         lease.hold(work)
     return await asyncio.shield(work)
+
+
+def _refuse_past(what: str, found: int, ceiling: int) -> None:
+    """A reading over its ceiling is refused (422), never cut: a partial radar reads as whole."""
+    if found > ceiling:
+        msg = f"the scope holds more than {ceiling} {what}: narrow it to a package"
+        raise ScopeTooLargeError(msg)
 
 
 class AnalysisService:
@@ -263,6 +287,83 @@ class AnalysisService:
             groups = await self._repository.grouped(dimensions, key, scope=scope)
             # Folding up to RAW_GROUP_CEILING groups is CPU: off the loop, place held to its end.
             return await off_the_loop(lease, summarise, groups, dimensions, metric, key)
+
+    # --- The radar, the capability map, the TIME portfolio (docs/adr/0085) ---------------
+
+    async def technology_radar(
+        self, *, package_id: UUID | None = None, query_id: UUID | None = None
+    ) -> Radar:
+        """The technology standards on rings of their status, by sector."""
+        caller = require_caller()
+        async with self._place(caller.subject) as lease:
+            scope = await self._scope(package_id, query_id)
+            if scope is None:
+                carriers = await self._architecture.list_elements(
+                    ElementFilter(
+                        layers=(Layer.TECHNOLOGY,),
+                        properties=(PropertyTest(STATUS_PROPERTY, PropertyOp.EXISTS),),
+                        limit=MAX_RADAR_BLIPS + 1,
+                    )
+                )
+                _refuse_past("standards", len(carriers), MAX_RADAR_BLIPS)
+                count = await self._architecture.count_elements(
+                    ElementFilter(layers=(Layer.TECHNOLOGY,))
+                )
+                return await off_the_loop(lease, build_radar, carriers, technology_count=count)
+            technology = tuple(e for e in await self._in_scope(scope) if is_technology(e))
+            carrying = sum(1 for e in technology if STATUS_PROPERTY in e.properties)
+            _refuse_past("standards", carrying, MAX_RADAR_BLIPS)
+            return await off_the_loop(lease, build_radar, technology)
+
+    async def capability_map(
+        self, *, package_id: UUID | None = None, query_id: UUID | None = None
+    ) -> CapabilityMap:
+        """The capabilities as a tree, with their current and target maturity."""
+        caller = require_caller()
+        async with self._place(caller.subject) as lease:
+            capabilities = await self._of_type(
+                ElementType.CAPABILITY, MAX_CAPABILITIES, package_id, query_id
+            )
+            ids = [element.id for element in capabilities]
+            links = await self._repository.links_between(ids, ids, limit=MAX_CAPABILITY_LINKS + 1)
+            _refuse_past("links between capabilities", len(links), MAX_CAPABILITY_LINKS)
+            return await off_the_loop(lease, build_capability_map, capabilities, links)
+
+    async def application_portfolio(
+        self, *, package_id: UUID | None = None, query_id: UUID | None = None
+    ) -> Portfolio:
+        """The application components on the TIME grid, with the decisions taken."""
+        caller = require_caller()
+        async with self._place(caller.subject) as lease:
+            applications = await self._of_type(
+                ElementType.APPLICATION_COMPONENT,
+                MAX_PORTFOLIO_APPLICATIONS,
+                package_id,
+                query_id,
+            )
+            return await off_the_loop(lease, build_portfolio, applications)
+
+    async def _of_type(
+        self,
+        element_type: ElementType,
+        ceiling: int,
+        package_id: UUID | None,
+        query_id: UUID | None,
+    ) -> tuple[Element, ...]:
+        """Every element of one type in the scope; past `ceiling`, refused, never cut."""
+        scope = await self._scope(package_id, query_id)
+        if scope is None:
+            found = await self._architecture.list_elements(
+                ElementFilter(element_types=(element_type,), limit=ceiling + 1)
+            )
+        else:
+            found = tuple(e for e in await self._in_scope(scope) if e.element_type is element_type)
+        _refuse_past(f"elements of type {element_type.value}", len(found), ceiling)
+        return found
+
+    async def _in_scope(self, scope: tuple[UUID, ...]) -> tuple[Element, ...]:
+        # `_scope` has already refused a scope past `max_elements`: this read is bounded by it.
+        return await self._repository.elements_by_ids(scope, limit=len(scope))
 
     async def _scope(
         self, package_id: UUID | None, query_id: UUID | None

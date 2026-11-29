@@ -19,6 +19,7 @@ from ea.domain.errors import (
     ScopeTooLargeError,
 )
 from ea.domain.matrix import MAX_MATRIX_AXIS, AxisSelection
+from ea.domain.portfolio import Quadrant
 from ea.domain.quality import (
     QualityParams,
     QualityReport,
@@ -663,3 +664,263 @@ class TestViewpointPlacements:
             await small.check()
 
         assert repository.placement_limits == [2]
+
+
+# --- The radar, the capability map, the TIME portfolio (docs/adr/0085) ----------------------
+
+
+@pytest.mark.asyncio
+class TestThePortfolioReadings:
+    async def test_the_radar_reads_the_technology_standards(
+        self, analysis: AnalysisService, service: ArchitectureService
+    ) -> None:
+        await service.create_element(
+            element_type=E.SYSTEM_SOFTWARE,
+            name="PostgreSQL",
+            properties={"standard_status": "standard"},
+        )
+        await service.create_element(element_type=E.NODE, name="srv-01")
+        await service.create_element(
+            element_type=E.APPLICATION_COMPONENT,
+            name="CRM",
+            properties={"standard_status": "standard"},
+        )
+
+        radar = await analysis.technology_radar()
+
+        assert [b.name for b in radar.blips] == ["PostgreSQL"]
+        assert (radar.total, radar.unclassified) == (2, 1)
+
+    async def test_the_capability_map_follows_composition(
+        self, analysis: AnalysisService, service: ArchitectureService
+    ) -> None:
+        parent = await service.create_element(element_type=E.CAPABILITY, name="Vendre")
+        child = await service.create_element(
+            element_type=E.CAPABILITY, name="Facturer", properties={"maturity_current": "2"}
+        )
+        await service.connect(
+            relationship_type=R.COMPOSITION, source_id=parent.id, target_id=child.id
+        )
+
+        result = await analysis.capability_map()
+
+        assert [(n.name, n.depth, n.current) for n in result.nodes] == [
+            ("Vendre", 0, None),
+            ("Facturer", 1, 2),
+        ]
+
+    async def test_the_portfolio_places_each_application(
+        self, analysis: AnalysisService, service: ArchitectureService
+    ) -> None:
+        await service.create_element(
+            element_type=E.APPLICATION_COMPONENT,
+            name="CRM",
+            properties={"business_fit": "4", "technical_fit": "2"},
+        )
+
+        result = await analysis.application_portfolio()
+
+        assert [a.quadrant for a in result.applications] == [Quadrant.MIGRATE]
+
+    async def test_the_radar_reads_one_past_its_ceiling_and_refuses_beyond(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_RADAR_BLIPS", 2)
+        repository = InMemoryRepository()
+        asked: list[int] = []
+        real = repository.list_elements
+
+        async def spy(criteria):  # type: ignore[no-untyped-def]
+            asked.append(criteria.limit)
+            return await real(criteria)
+
+        repository.list_elements = spy  # type: ignore[method-assign]
+        service = ArchitectureService(repository, clock=lambda: FIXED_NOW)
+        for index in range(3):
+            await service.create_element(
+                element_type=E.SYSTEM_SOFTWARE,
+                name=f"s{index}",
+                properties={"standard_status": "standard"},
+            )
+
+        with pytest.raises(ScopeTooLargeError):
+            await AnalysisService(service, repository).technology_radar()
+
+        assert asked == [3]
+
+    async def test_the_capability_map_is_refused_over_its_ceiling_never_cut(
+        self,
+        analysis: AnalysisService,
+        service: ArchitectureService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_CAPABILITIES", 1)
+        for name in ("a", "b"):
+            await service.create_element(element_type=E.CAPABILITY, name=name)
+
+        with pytest.raises(ScopeTooLargeError):
+            await analysis.capability_map()
+
+    async def test_the_capability_links_are_refused_over_their_ceiling(
+        self,
+        analysis: AnalysisService,
+        service: ArchitectureService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_CAPABILITY_LINKS", 1)
+        a = await service.create_element(element_type=E.CAPABILITY, name="a")
+        b = await service.create_element(element_type=E.CAPABILITY, name="b")
+        for kind in (R.COMPOSITION, R.ASSOCIATION):
+            await service.connect(relationship_type=kind, source_id=a.id, target_id=b.id)
+
+        with pytest.raises(ScopeTooLargeError):
+            await analysis.capability_map()
+
+    async def test_the_portfolio_is_refused_over_its_ceiling(
+        self,
+        analysis: AnalysisService,
+        service: ArchitectureService,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_PORTFOLIO_APPLICATIONS", 1)
+        for name in ("a", "b"):
+            await service.create_element(element_type=E.APPLICATION_COMPONENT, name=name)
+
+        with pytest.raises(ScopeTooLargeError):
+            await analysis.application_portfolio()
+
+    async def test_a_package_scope_narrows_each_of_the_three(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        inside = [
+            await service.create_element(
+                element_type=E.SYSTEM_SOFTWARE,
+                name="in-std",
+                properties={"standard_status": "standard"},
+            ),
+            await service.create_element(element_type=E.CAPABILITY, name="in-cap"),
+            await service.create_element(element_type=E.APPLICATION_COMPONENT, name="in-app"),
+        ]
+        await service.create_element(
+            element_type=E.SYSTEM_SOFTWARE,
+            name="out-std",
+            properties={"standard_status": "standard"},
+        )
+        await service.create_element(element_type=E.CAPABILITY, name="out-cap")
+        await service.create_element(element_type=E.APPLICATION_COMPONENT, name="out-app")
+
+        async def resolver(package_id, query_id):  # type: ignore[no-untyped-def]
+            return tuple(e.id for e in inside)
+
+        scoped = AnalysisService(service, repository, scope_ids=resolver)
+        package = uuid4()
+
+        radar = await scoped.technology_radar(package_id=package)
+        capabilities = await scoped.capability_map(package_id=package)
+        portfolio = await scoped.application_portfolio(query_id=uuid4())
+
+        assert [b.name for b in radar.blips] == ["in-std"]
+        assert radar.total == 1
+        assert [n.name for n in capabilities.nodes] == ["in-cap"]
+        assert [a.name for a in portfolio.applications] == ["in-app"]
+
+    async def test_a_scoped_radar_over_its_ceiling_is_refused(
+        self,
+        service: ArchitectureService,
+        repository: InMemoryRepository,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("ea.services.analysis.MAX_RADAR_BLIPS", 1)
+        ids = [
+            (
+                await service.create_element(
+                    element_type=E.SYSTEM_SOFTWARE,
+                    name=f"s{i}",
+                    properties={"standard_status": "standard"},
+                )
+            ).id
+            for i in range(2)
+        ]
+
+        async def resolver(package_id, query_id):  # type: ignore[no-untyped-def]
+            return tuple(ids)
+
+        with pytest.raises(ScopeTooLargeError):
+            await AnalysisService(service, repository, scope_ids=resolver).technology_radar(
+                package_id=uuid4()
+            )
+
+    async def test_a_package_and_a_query_together_are_refused(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        async def resolver(package_id, query_id):  # type: ignore[no-untyped-def]
+            return ()
+
+        scoped = AnalysisService(service, repository, scope_ids=resolver)
+        both = {"package_id": uuid4(), "query_id": uuid4()}
+
+        for read in (
+            scoped.technology_radar,
+            scoped.capability_map,
+            scoped.application_portfolio,
+        ):
+            with pytest.raises(InvalidAnalysisError):
+                await read(**both)
+
+    async def test_each_of_the_three_takes_a_place(
+        self, service: ArchitectureService, repository: InMemoryRepository
+    ) -> None:
+        busy = analysis_admission(limit=1)
+        guarded = AnalysisService(service, repository, admission=busy)
+
+        async with busy.lease("somebody else"):
+            for read in (
+                guarded.technology_radar,
+                guarded.capability_map,
+                guarded.application_portfolio,
+            ):
+                with pytest.raises(AnalysisBusyError):
+                    await read()
+        await guarded.technology_radar()
+        assert busy.in_flight == 0
+
+    async def test_each_of_the_three_runs_off_the_loop(
+        self, analysis: AnalysisService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        from ea.domain import portfolio
+
+        seen: list[str] = []
+        for name in ("build_radar", "build_capability_map", "build_portfolio"):
+            real = getattr(portfolio, name)
+
+            def spy(*args: object, _real=real, **kwargs: object) -> object:  # type: ignore[no-untyped-def]
+                seen.append(threading.current_thread().name)
+                return _real(*args, **kwargs)
+
+            monkeypatch.setattr(f"ea.services.analysis.{name}", spy)
+
+        await analysis.technology_radar()
+        await analysis.capability_map()
+        await analysis.application_portfolio()
+
+        assert len(seen) == 3
+        assert threading.main_thread().name not in seen
+
+    async def test_a_reader_may_read_them(self, analysis: AnalysisService) -> None:
+        with acting_as(a_reader()):
+            assert (await analysis.technology_radar()).blips == ()
+            assert (await analysis.capability_map()).nodes == ()
+            assert (await analysis.application_portfolio()).applications == ()
+
+    async def test_nobody_calling_is_refused(
+        self, analysis: AnalysisService, nobody_calling: None
+    ) -> None:
+        for read in (
+            analysis.technology_radar,
+            analysis.capability_map,
+            analysis.application_portfolio,
+        ):
+            with pytest.raises(NotAuthenticatedError):
+                await read()

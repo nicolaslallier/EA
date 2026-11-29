@@ -163,6 +163,7 @@ from ea.domain.ports import (
 )
 from ea.domain.profiles import MAX_PROFILES, Profile, Stereotype
 from ea.domain.quality import ViewpointPlacement
+from ea.domain.query import PropertyOp
 from ea.domain.requirements import REQUIREMENT_TYPES
 from ea.domain.saved_queries import SavedQuery, SavedQuerySummary
 from ea.domain.search import (
@@ -521,11 +522,26 @@ class InMemoryRepository:
             here = parent.parent_id if parent is not None else None
         return False
 
+    @staticmethod
+    def _of_kind(element: Element, criteria: ElementFilter) -> bool:
+        """The type, layer and presence tests the SQL compiles; the others are left to it."""
+        if criteria.element_types and element.element_type not in criteria.element_types:
+            return False
+        if criteria.layers and element.element_type.layer not in criteria.layers:
+            return False
+        for test in criteria.properties:
+            if test.op is PropertyOp.EXISTS and test.key not in element.properties:
+                return False
+            if test.op is PropertyOp.ABSENT and test.key in element.properties:
+                return False
+        return True
+
     def _matching(self, criteria: ElementFilter) -> list[Element]:
         return [
             element
             for element in self.elements.values()
             if self._in_package(element, criteria)
+            and self._of_kind(element, criteria)
             and (criteria.as_of is None or Lifespan.read(element.properties).covers(criteria.as_of))
         ]
 

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ea.db.postgres import create_session_factory
 from ea.domain.errors import PackageFrozenError, ProfileLimitError
 from ea.domain.profiles import MAX_PROFILES
-from ea.domain.togaf import DEFAULT_ROOT_NAME
+from ea.domain.togaf import DEFAULT_ROOT_NAME, TOGAF_STEREOTYPES
 from ea.repositories.architecture_store import PostgresArchitectureRepository
 from ea.repositories.package_store import PostgresPackageRepository
 from ea.repositories.profile_store import PostgresProfileRepository
@@ -91,7 +91,7 @@ async def test_replaying_against_the_database_creates_nothing(stores: Stores) ->
     assert not any(p.created for p in second.packages)
     assert not second.profile.created
     assert await stores.count("SELECT count(*) FROM packages") == 12
-    assert await stores.count("SELECT count(*) FROM profile_stereotypes") == 2
+    assert await stores.count("SELECT count(*) FROM profile_stereotypes") == len(TOGAF_STEREOTYPES)
     assert await stores.count("SELECT count(*) FROM audit_events") == events
     assert await stores.count("SELECT count(*) FROM profiles WHERE name = 'TOGAF'") == 1
 

@@ -17,7 +17,12 @@ from ea.domain.archimate import ElementType
 from ea.domain.errors import NotAuthenticatedError, NotAuthorisedError, TooManyPackagesError
 from ea.domain.packages import MAX_PACKAGES, Package, name_key
 from ea.domain.profiles import IconKey, StereotypeProperty
-from ea.domain.togaf import DEFAULT_ROOT_NAME, LANDSCAPE_LEVELS, TOGAF_PROFILE_NAME
+from ea.domain.togaf import (
+    DEFAULT_ROOT_NAME,
+    LANDSCAPE_LEVELS,
+    TOGAF_PROFILE_NAME,
+    TOGAF_STEREOTYPES,
+)
 from ea.services.architecture import ArchitectureService
 from ea.services.caller import acting_as
 from ea.services.packages import PackageService
@@ -51,7 +56,7 @@ async def test_bootstrap_creates_the_tree_and_the_profile(
     assert [p.name for p in profiles] == [TOGAF_PROFILE_NAME]
     assert outcome.profile.id == profiles[0].id
     assert outcome.profile.created
-    assert outcome.profile.stereotypes_added == ("Principe TOGAF", "Partie prenante TOGAF")
+    assert outcome.profile.stereotypes_added == tuple(s.name for s in TOGAF_STEREOTYPES)
 
 
 async def test_a_second_bootstrap_creates_nothing_and_reports_what_exists(
@@ -115,7 +120,7 @@ async def test_an_existing_togaf_profile_gains_only_the_missing_stereotypes(
 
     assert outcome.profile.id == profile.id
     assert not outcome.profile.created
-    assert outcome.profile.stereotypes_added == ("Partie prenante TOGAF",)
+    assert outcome.profile.stereotypes_added == tuple(s.name for s in TOGAF_STEREOTYPES[1:])
     stored = await profile_service.get_profile(profile.id)
     principle = next(s for s in stored.stereotypes if s.name == "Principe TOGAF")
     assert principle.colour == "#123456"
@@ -219,3 +224,35 @@ async def test_an_unrelated_profile_is_left_alone(
 
     kept = await profile_service.get_profile(other.id)
     assert replace(kept, updated_at=other.updated_at) == other
+
+
+async def test_a_profile_of_wave_one_gains_the_portfolio_stereotypes(
+    togaf: TogafService, profile_service: ProfileService
+) -> None:
+    """A profile laid out before docs/adr/0085 holds two stereotypes: a run adds the others."""
+    first = await togaf.bootstrap()
+    stored = await profile_service.get_profile(first.profile.id)
+    for stereotype in stored.stereotypes[2:]:
+        await profile_service.delete_stereotype(stereotype.id)
+
+    second = await togaf.bootstrap()
+
+    assert second.profile.stereotypes_added == tuple(s.name for s in TOGAF_STEREOTYPES[2:])
+
+
+async def test_a_value_outside_the_vocabulary_is_refused_on_a_stereotyped_element(
+    togaf: TogafService, profile_service: ProfileService, service: ArchitectureService
+) -> None:
+    outcome = await togaf.bootstrap()
+    stored = await profile_service.get_profile(outcome.profile.id)
+    assessed = next(s for s in stored.stereotypes if s.name == "Capacité évaluée")
+    element = await service.create_element(element_type=ElementType.CAPABILITY, name="Facturer")
+    await profile_service.apply_stereotype(element.id, assessed.id)
+
+    with pytest.raises(ValueError, match="maturity_current"):
+        await service.update_element(element.id, properties={"maturity_current": "6"})
+    kept = await service.update_element(
+        element.id, properties={"maturity_current": "2", "maturity_target": "4"}
+    )
+
+    assert kept.properties["maturity_current"] == "2"

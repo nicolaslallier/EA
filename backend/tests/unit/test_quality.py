@@ -382,6 +382,22 @@ class TestReadableProperties:
 
         assert len(check_readable_properties([odd])) == 1
 
+    def test_an_unreadable_standard_status_is_reported(self) -> None:
+        odd = an_element(E.SYSTEM_SOFTWARE, "PostgreSQL", properties={"standard_status": "adopt"})
+
+        findings = check_readable_properties([odd])
+
+        assert [f.rule for f in findings] == [RuleCode.UNREADABLE_PROPERTY]
+        assert "standard_status" in findings[0].message
+
+    def test_an_unreadable_maturity_is_reported(self) -> None:
+        odd = an_element(E.CAPABILITY, "Facturer", properties={"maturity_current": "3,5"})
+
+        findings = check_readable_properties([odd])
+
+        assert [f.rule for f in findings] == [RuleCode.UNREADABLE_PROPERTY]
+        assert "maturity_current" in findings[0].message
+
     def test_an_absent_or_blank_value_is_not_unreadable(self) -> None:
         elements = [an_element(E.NODE, "a"), an_element(E.NODE, "b", properties={"cost": "  "})]
 
