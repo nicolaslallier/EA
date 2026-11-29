@@ -56,11 +56,26 @@ describe('the preset questions', () => {
 })
 
 describe('DashboardSection', () => {
+  it('keeps the day the model is read on when a preset is followed', async () => {
+    const { router } = await open([TILES, HEAT], '?asof=2026-06-30&by=layer')
+
+    const presets = within(await screen.findByRole('list', { name: /questions préréglées/i }))
+    await fireEvent.click(presets.getByRole('link', { name: /statut des objectifs/i }))
+
+    await waitFor(() => {
+      expect(router.currentRoute.value.query).toMatchObject({
+        asof: '2026-06-30',
+        by: 'package',
+        cols: 'property:goal_status',
+      })
+    })
+  })
+
   it('offers the preset questions as links that put the question in the URL', async () => {
     const { router } = await open()
 
     const presets = within(await screen.findByRole('list', { name: /questions préréglées/i }))
-    await fireEvent.click(presets.getByRole('link', { name: /progression moyenne/i }))
+    await fireEvent.click(presets.getByRole('link', { name: /moyenne de progress/i }))
 
     await waitFor(() => {
       expect(router.currentRoute.value.query).toMatchObject({

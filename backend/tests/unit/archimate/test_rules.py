@@ -56,6 +56,19 @@ class TestRealization:
         assert not permits(R.REALIZATION, E.REQUIREMENT, E.NODE)
 
 
+class TestTheStrategyRealizesACourseOfAction:
+    """Archi's `relationships.xml` (commit 9826e95b, the ArchiMate 3.2 matrix): a capability,
+    a resource and a value stream each *realize* a course of action — the canonical link
+    of the strategy layer, which the general rules do not derive (docs/adr/0091)."""
+
+    @pytest.mark.parametrize("source", [E.CAPABILITY, E.RESOURCE, E.VALUE_STREAM])
+    def test_it_is_permitted(self, source: E) -> None:
+        assert permits(R.REALIZATION, source, E.COURSE_OF_ACTION)
+
+    def test_the_course_of_action_does_not_realize_a_capability(self) -> None:
+        assert not permits(R.REALIZATION, E.COURSE_OF_ACTION, E.CAPABILITY)
+
+
 class TestServing:
     def test_an_application_service_serves_a_business_process(self) -> None:
         """The canonical cross-layer link of every application landscape map."""

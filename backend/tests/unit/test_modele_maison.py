@@ -5,13 +5,16 @@ suite reads them the way the import does (`parse_csv`, the profile and template
 validators) and holds them to three promises. Every type and every link is one the
 metamodel permits — read from `domain/archimate`, never asserted from memory. The two
 sets fit together: the strategy set only names elements of its own or of the motivation
-set, which is imported first. And **nothing personal is versioned**: no figure in a name,
-a description or a property value, and a `progress` of `0` everywhere — real goals,
-amounts and dates are typed into EA, never into this repository.
+set, which is imported first. And **nothing personal is versioned**: no figure anywhere in
+the sets (identifiers, names, descriptions, property keys and values, links included) but a
+`progress` of `0`, none in the texts of the profile and the template, and every file of the
+folder frozen by its SHA-256 — changing one is a deliberate edit of `FROZEN`, read in review.
+Real goals, amounts and dates are typed into EA, never into this repository.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import Counter
@@ -36,6 +39,18 @@ MODEL = Path(__file__).parents[3] / "docs" / "modeles" / "maison"
 #: In the order they are imported: the strategy set links to the motivation set.
 SETS = ("motivation", "strategie")
 FIGURE = re.compile(r"[0-9]")
+#: The folder, file by file, and the SHA-256 of each: a whitelist of its exact content.
+FROZEN: dict[str, str] = {
+    "LISEZMOI.md": "8881b43384694c58bdc9a00fe7bb9195dcbbad5f0dbfb2f56eacd2dca285ecfd",
+    "modele-de-diagramme.json": "bff3d4cbf1ab0aacc3c90fcf1166283217955674da08abf2f0f9c982c04d250c",
+    "motivation/elements.csv": "fb60cd6f1f299d3e254ecf085493f3784b65ef68cb14accf89ee70a78a6f6c94",
+    "motivation/properties.csv": "d01d9ee548fad28211e82d0a914cd6f161ebc6add94d2f1b1bd1299c135e0a6a",
+    "motivation/relations.csv": "f29beff1f89ddf182675997fc8a2cdfcd7a5fe247fb13799e5488d4d2992a3b9",
+    "profil-maison.json": "3f4ad4eb2655468334c5d3e770e177ed6a9b9ae386459b0bb3dbd42bd4d4e56b",
+    "strategie/elements.csv": "382991184db24241ffa3403d6c6a29e1a1679ed3f88c7494026ab06df4da2563",
+    "strategie/properties.csv": "3bdc77e1307adf9be51216d5348b5b44de675574f92c2156b25400b5e6232764",
+    "strategie/relations.csv": "7d2eb90bb5e9b7672b1380549d947aeaddf79d0557d74692304b09096e2b0129",
+}
 NOW = datetime(2026, 11, 29, tzinfo=UTC)
 
 
@@ -142,15 +157,25 @@ class TestEveryLinkIsOneTheMetamodelPermits:
             (ElementType.DRIVER, RelationshipType.INFLUENCE, ElementType.GOAL),
             (ElementType.OUTCOME, RelationshipType.REALIZATION, ElementType.GOAL),
             (ElementType.COURSE_OF_ACTION, RelationshipType.REALIZATION, ElementType.OUTCOME),
-            (ElementType.COURSE_OF_ACTION, RelationshipType.AGGREGATION, ElementType.CAPABILITY),
+            (ElementType.CAPABILITY, RelationshipType.REALIZATION, ElementType.COURSE_OF_ACTION),
             (ElementType.CAPABILITY, RelationshipType.REALIZATION, ElementType.PRINCIPLE),
         }
 
-    def test_the_link_the_first_plan_wanted_is_refused_hence_the_aggregation(self) -> None:
-        """`capability` realizing a `course_of_action` is not in Appendix B (docs/adr/0091)."""
-        assert RelationshipType.REALIZATION not in permitted_relationships(
-            ElementType.CAPABILITY, ElementType.COURSE_OF_ACTION
-        )
+    def test_a_capability_realizes_a_course_of_action_and_does_not_aggregate_into_one(
+        self,
+    ) -> None:
+        """Archi's 3.2 matrix (docs/adr/0091): realization, never aggregation, either way."""
+        allowed = permitted_relationships(ElementType.CAPABILITY, ElementType.COURSE_OF_ACTION)
+        assert RelationshipType.REALIZATION in allowed
+
+    def test_no_containment_between_strategy_elements_is_used(
+        self, sets: dict[str, ExchangeModel]
+    ) -> None:
+        containment = {RelationshipType.AGGREGATION, RelationshipType.COMPOSITION}
+        contained = [
+            link.identifier for link in every_link(sets) if link.relationship_type in containment
+        ]
+        assert contained == []
 
     def test_no_element_is_left_without_a_link(self, sets: dict[str, ExchangeModel]) -> None:
         linked = {end for link in every_link(sets) for end in (link.source, link.target)}
@@ -160,13 +185,32 @@ class TestEveryLinkIsOneTheMetamodelPermits:
 class TestNothingPersonalIsVersioned:
     """Open question 5 of the programme: `Maison` is readable by every account of the realm."""
 
-    def test_no_figure_in_a_name_a_description_or_a_documentation(
+    def test_the_folder_holds_exactly_the_frozen_files(self) -> None:
+        found = sorted(str(path.relative_to(MODEL)) for path in MODEL.rglob("*") if path.is_file())
+        assert found == sorted(FROZEN)
+
+    @pytest.mark.parametrize("name", sorted(FROZEN))
+    def test_each_file_is_the_one_reviewed(self, name: str) -> None:
+        assert hashlib.sha256((MODEL / name).read_bytes()).hexdigest() == FROZEN[name]
+
+    def test_no_figure_in_an_identifier_a_name_a_description_or_a_documentation(
         self, sets: dict[str, ExchangeModel]
     ) -> None:
         texts = [
-            text for e in every_element(sets) for text in (e.name, e.description, e.documentation)
-        ] + [link.name for link in every_link(sets)]
+            text
+            for e in every_element(sets)
+            for text in (e.identifier, e.name, e.description, e.documentation)
+        ] + [text for link in every_link(sets) for text in (link.identifier, link.name)]
         assert [text for text in texts if FIGURE.search(text)] == []
+
+    def test_no_figure_in_a_property_of_a_link(self, sets: dict[str, ExchangeModel]) -> None:
+        figures = [
+            (link.identifier, key)
+            for link in every_link(sets)
+            for key, value in link.properties.items()
+            if FIGURE.search(key) or FIGURE.search(value)
+        ]
+        assert figures == []
 
     def test_no_figure_in_a_property_but_a_progress_of_zero(
         self, sets: dict[str, ExchangeModel]
@@ -175,7 +219,7 @@ class TestNothingPersonalIsVersioned:
             (e.name, key)
             for e in every_element(sets)
             for key, value in e.properties.items()
-            if FIGURE.search(value) and (key, value) != ("progress", "0")
+            if FIGURE.search(key) or (FIGURE.search(value) and (key, value) != ("progress", "0"))
         ]
         assert figures == []
 
@@ -200,12 +244,15 @@ class TestNothingPersonalIsVersioned:
 
         def walk(node: object, key: str = "") -> None:
             if isinstance(node, dict):
+                texts.extend(node)
+                if node.get("key") == "progress":  # the one list of figures: percentages
+                    node = {k: v for k, v in node.items() if k != "allowed_values"}
                 for k, v in node.items():
                     walk(v, k)
             elif isinstance(node, list):
                 for v in node:
                     walk(v, key)
-            elif isinstance(node, str) and key in {"name", "description", "label", "help", "text"}:
+            elif isinstance(node, str) and key not in {"template", "colour"}:
                 texts.append(node)
 
         walk(load_json(name))

@@ -160,9 +160,9 @@
         "relationship_type": "realization"
       },
       {
-        "source_key": "plan",
-        "target_key": "capacite",
-        "relationship_type": "aggregation"
+        "source_key": "capacite",
+        "target_key": "plan",
+        "relationship_type": "realization"
       },
       {
         "source_key": "capacite",

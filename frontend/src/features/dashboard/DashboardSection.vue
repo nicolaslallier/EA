@@ -8,6 +8,7 @@
 import { computed, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 
+import { parseAsOf } from '../../lib/asof'
 import { usePackages } from '../packages/usePackages'
 import HeatmapChart from './HeatmapChart.vue'
 import { keyLabel, PRESETS } from './presentation'
@@ -51,6 +52,12 @@ function ask(changes: Record<string, string | undefined>): void {
 
 function onChange(name: string, event: Event): void {
   ask({ [name]: (event.target as HTMLSelectElement | HTMLInputElement).value || undefined })
+}
+
+/** A preset replaces the question, never the day the model is read on (`?asof=`). */
+function presetQuery(query: Record<string, string>): Record<string, string> {
+  const asof = parseAsOf(route.query.asof)
+  return asof ? { ...query, asof } : query
 }
 
 const empty = computed(() => dashboard.tiles.value?.total === 0)
@@ -97,7 +104,7 @@ const unreadable = computed(() => dashboard.heatmap.value?.unreadable ?? 0)
 
     <ul class="presets" aria-label="Questions préréglées">
       <li v-for="preset in PRESETS" :key="preset.label">
-        <RouterLink :to="{ query: preset.query }">{{ preset.label }}</RouterLink>
+        <RouterLink :to="{ query: presetQuery(preset.query) }">{{ preset.label }}</RouterLink>
       </li>
     </ul>
 

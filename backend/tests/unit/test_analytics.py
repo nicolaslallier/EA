@@ -8,12 +8,14 @@ from uuid import uuid4
 import pytest
 
 from ea.domain.analytics import (
+    ANALYTIC_PROPERTIES,
     INVALID_KEY,
     MAX_BUCKETS,
     UNSET_KEY,
     Dimension,
     DimensionKind,
     Metric,
+    ReadingKind,
     group_elements,
     rank_level,
     read_number,
@@ -24,6 +26,7 @@ from ea.domain.analytics import (
 )
 from ea.domain.archimate import ElementType as E
 from ea.domain.errors import InvalidAnalysisError
+from ea.domain.quality import RuleCode, check_readable_properties
 from tests.support_analysis import an_element
 
 
@@ -114,9 +117,19 @@ class TestTheTogafReadings:
 class TestTheHouseholdReadings:
     """The two keys of the `Maison` model (docs/adr/0091): a progress and a goal's status."""
 
-    def test_progress_is_a_number(self) -> None:
+    def test_progress_is_read_as_a_number(self) -> None:
+        assert ANALYTIC_PROPERTIES["progress"].kind is ReadingKind.NUMBER
         assert read_number("42") == 42.0
         assert read_rank("progress", "42") is None  # a number, not a rank
+
+    def test_an_unreadable_progress_is_reported_by_the_quality_rule(self) -> None:
+        goal = an_element(E.GOAL, "a", properties={"progress": "20 %"})
+
+        findings = check_readable_properties([goal])
+
+        assert [(f.rule, "progress" in f.message) for f in findings] == [
+            (RuleCode.UNREADABLE_PROPERTY, True)
+        ]
 
     def test_a_goal_status_is_read_in_its_declared_order(self) -> None:
         statuses = ("à démarrer", "en cours", "à risque", "atteint")

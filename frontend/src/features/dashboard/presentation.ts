@@ -66,16 +66,17 @@ export function catalogueQuery(
 
 /**
  * Questions one link away (docs/adr/0091): a label and the query it puts in the URL —
- * nothing the server does not already answer. The goals of the `Maison` model carry
- * `goal_status` and `progress`; their package is a row of `by=package`.
+ * nothing the server does not already answer. The labels promise no filter: every element
+ * is counted, each package a row; the goals of the `Maison` model are the ones carrying
+ * `goal_status` and `progress`.
  */
 export const PRESETS: readonly { label: string; query: Record<string, string> }[] = [
   {
-    label: 'Objectifs de la maison par statut',
+    label: 'Statut des objectifs (goal_status), par paquet',
     query: { by: 'package', cols: 'property:goal_status', metric: 'count' },
   },
   {
-    label: 'Progression moyenne des objectifs',
+    label: 'Moyenne de progress, par paquet et par statut',
     query: { by: 'package', cols: 'property:goal_status', metric: 'avg', property: 'progress' },
   },
 ]

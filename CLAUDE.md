@@ -499,8 +499,11 @@ imported through *Échanges* — `motivation/` into `Maison / Motivation`, then 
 `Maison / Stratégie`, whose links name the first set's ids (found again by `source_id`) — the
 profile « Maison » and a diagram template, instantiated under the `layered` viewpoint (the only one
 admitting its eight types). **No real goal, first name, amount or date is ever written there**:
-`test_modele_maison.py` refuses a figure in any name, description or property of the set except
-`progress=0`, and checks every link against `permitted_relationships`. No `application_component`
+`test_modele_maison.py` refuses any figure in the set (identifiers, names, descriptions,
+property keys and values, links included) except `progress=0`, freezes every file of the folder by
+its SHA-256 (`FROZEN`), and checks every link against `permitted_relationships` — a capability
+*realizes* a course of action, a pair of Archi's 3.2 matrix that `_EXTRA_ALLOWED` now carries with
+a resource's and a value stream's. No `application_component`
 is in it (they come from the repositories; the matrix links them). `goal_status` (ordered, French,
 `GOAL_STATUSES`) and `progress` (a number) are read by `ANALYTIC_PROPERTIES`; the dashboard offers
 them as two preset questions, labels only. Every account of the realm reads `Maison`: there is no

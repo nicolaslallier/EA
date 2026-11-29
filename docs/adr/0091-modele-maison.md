@@ -2,7 +2,7 @@
 titre: La maison est un modèle, et le dépôt n'en garde que la structure
 date: 2026-11-29
 statut: Proposition
-affects: backend/src/ea/domain/analytics.py, docs/modeles/maison/, backend/tests/unit/test_modele_maison.py, backend/tests/integration/test_modele_maison_import.py, frontend/src/features/dashboard/
+affects: backend/src/ea/domain/analytics.py, backend/src/ea/domain/archimate/rules.py, docs/modeles/maison/, backend/tests/unit/test_modele_maison.py, backend/tests/integration/test_modele_maison_import.py, frontend/src/features/dashboard/
 ---
 
 # 91. La maison est un modèle, et le dépôt n'en garde que la structure
@@ -44,10 +44,13 @@ saisissent dans EA, donc dans PostgreSQL, jamais dans un fichier versionné :
 | `modele-de-diagramme.json` | le modèle « Maison — réalisation des objectifs » (`POST /diagram-templates`) |
 | `LISEZMOI.md` | le pas à pas : paquets, import, profil, modèle, matrice, tableau de bord |
 
-**Un test garde la règle** (`test_modele_maison.py`) : aucun chiffre dans un nom, une description,
-une documentation ou une valeur de propriété du jeu, sauf `progress=0` ; aucune date ; aucun
-chiffre dans les textes du profil et du modèle. Les vrais objectifs, prénoms, montants et
-échéances n'ont donc nulle part où s'écrire dans git.
+**Un test garde la règle** (`test_modele_maison.py`) : il refuse **tout chiffre** dans le jeu —
+identifiants, noms, descriptions, documentations, clés et valeurs de propriété, des éléments comme
+des liens — sauf `progress=0` ; aucune date ; aucun chiffre dans les textes, clés et valeurs
+permises du profil et du modèle (hors l'échelle de `progress` et les couleurs). Un chiffre n'est
+qu'une partie du risque — un prénom n'en contient pas — d'où un **gel** : la liste exacte des
+fichiers du dossier et le SHA-256 de chacun sont épinglés dans le test (`FROZEN`). Toute
+modification du dossier passe donc par une mise à jour visible de ce test, relue en revue.
 
 **L'import passe par *Échanges*, en CSV de style Archi, sans flow.** C'est un chargement unique,
 relu par un humain, simulé puis confirmé (ADR 0050) : l'écran existe pour cela, une flow serait
@@ -72,14 +75,40 @@ posent dans la matrice ([`0056`](0056-matrice-de-relations.md)), chacun jugé pa
 | `driver` | `influence` | `goal` |
 | `outcome` | `realization` | `goal` |
 | `course_of_action` | `realization` | `outcome` |
-| `course_of_action` | `aggregation` | `capability` |
+| `capability` | `realization` | `course_of_action` |
 | `capability` | `realization` | `principle` |
 | `application_component` | `realization` | `capability` (matrice, hors jeu) |
 
-Le plan visait `capability` —`realization`→ `course_of_action` : l'Annexe B ne le permet pas (de
-la capacité au plan : agrégation, association, composition, flux, service, déclenchement). Le jeu
-dit donc que le plan d'action **agrège** les capacités qu'il mobilise. Chaque principe est réalisé
-par la capacité qui l'incarne : aucun élément du jeu n'est orphelin (règle `orphan`).
+Chaque principe est réalisé par la capacité qui l'incarne : aucun élément du jeu n'est orphelin
+(règle `orphan`).
+
+### Une capacité réalise un plan d'action : trois paires dans `_EXTRA_ALLOWED`
+
+Les règles générales de `domain/archimate/rules.py` (une approximation par familles de la matrice
+de l'Annexe B) refusaient `capability` —`realization`→ `course_of_action`. La source de référence
+le permet : `com.archimatetool.model/model/relationships.xml` d'Archi (MIT, la source des points de
+vue de l'ADR 0081), lu au commit `9826e95b764aa1072ddb54b0e5b36835ec5a9bef`, lettres de
+`relationships-keys.xml` (`f` flux, `o` association, `r` réalisation, `t` déclenchement, `v`
+service) :
+
+| Source → cible | Archi 3.2 | EA avant ce lot |
+|---|---|---|
+| `Capability` → `CourseOfAction` | `fortv` | agrégation, association, composition, flux, service, déclenchement |
+| `Resource` → `CourseOfAction` | `fortv` | affectation, association, service |
+| `ValueStream` → `CourseOfAction` | `fortv` | agrégation, association, composition, flux, service, déclenchement |
+| `CourseOfAction` → `Capability` | `fotv` | agrégation, association, composition, flux, service, déclenchement |
+
+Les trois réalisations sont ajoutées à `_EXTRA_ALLOWED`, avec leur test
+(`TestTheStrategyRealizesACourseOfAction`). Le jeu utilise donc le lien canonique :
+**une capacité réalise le plan d'action qui la mobilise**. L'agrégation entre plan d'action et
+capacité, que les règles d'EA permettent mais qu'Archi ne connaît pas, n'est plus utilisée, et un
+test refuse toute agrégation ou composition dans le jeu.
+
+**Écarts relevés, non corrigés ici.** À l'inverse, EA permet sur ces paires ce qu'Archi ne permet
+pas : agrégation et composition entre capacité, chaîne de valeur et plan d'action (dans les deux
+sens), affectation d'une ressource à un plan d'action. Les retirer changerait ce que l'API accepte
+pour des liens peut-être déjà enregistrés : c'est une décision à part, qui mérite une comparaison
+complète des 3 721 cellules avec `relationships.xml` plutôt qu'un correctif au cas par cas.
 
 **Deux propriétés d'analyse de plus dans `ANALYTIC_PROPERTIES`**, à côté des six de l'ADR 0085 :
 
@@ -88,8 +117,9 @@ par la capacité qui l'incarne : aucun élément du jeu n'est orphelin (règle `
 | `goal_status` | ordonnée (`GOAL_STATUSES`) | `à démarrer`, `en cours`, `à risque`, `atteint` — en français, comme `lifecycle` |
 | `progress` | nombre | un pourcentage ; la lecture accepte tout nombre |
 
-La casse et les blancs sont ignorés, pas les accents (`a risque` est illisible), comme pour
-`lifecycle`. Une valeur inconnue va dans le seau `__invalid__` ; une `progress` illisible
+Le plan demandait de tolérer les accents ; le comportement retenu est celui de `lifecycle`, que le
+lot ne change pas : la casse et les blancs sont ignorés, les accents comparés (`a risque` est
+illisible, comme le serait `retire` pour `lifecycle`). Une valeur inconnue va dans le seau `__invalid__` ; une `progress` illisible
 (`20 %`) est comptée `unreadable` et signalée par `unreadable_property`, jamais ignorée. SQL et la
 référence pure sont tenus égaux par un test d'intégration. Le schéma OpenAPI n'énumère pas ces
 clés : rien à régénérer.
@@ -107,10 +137,11 @@ la motivation. Un test vérifie que `layered` admet chaque emplacement. Les deux
 utiles pour une vue partielle.
 
 **Le tableau de bord gagne deux questions préréglées**, de simples liens qui écrivent la
-question dans l'URL (ADR 0058) : « Objectifs de la maison par statut »
-(`by=package&cols=property:goal_status`) et « Progression moyenne des objectifs » (même grille,
-`metric=avg&property=progress`). La SPA n'ajoute que des libellés ; le paquet `Maison / Motivation`
-est une ligne de `by=package`, faute de filtre de paquet dans l'écran.
+question dans l'URL (ADR 0058) en gardant le jour de lecture (`?asof=`) : « Statut des objectifs
+(goal_status), par paquet » (`by=package&cols=property:goal_status`) et « Moyenne de progress, par
+paquet et par statut » (même grille, `metric=avg&property=progress`). Les libellés ne promettent
+aucun filtre : tout le catalogue est compté, et `Maison / Motivation` est une ligne de
+`by=package`, faute de filtre de paquet dans l'écran. La SPA n'ajoute que des libellés.
 
 ### Confidentialité (point ouvert 5 du programme)
 
@@ -133,9 +164,9 @@ engagement** de ce lot.
 
 ## Conséquences
 
-- Le dépôt public ne contient aucune donnée du foyer ; le test refuse qu'on en ajoute par
-  mégarde, mais ne protège pas EA lui-même : ce qui est saisi dans `Maison` est lu par tout le
-  realm.
+- Le dépôt public ne contient aucune donnée du foyer ; le test refuse tout chiffre et fige le
+  contenu du dossier : rien n'y entre sans une modification relue du test. Il ne protège pas EA
+  lui-même : ce qui est saisi dans `Maison` est lu par tout le realm.
 - Importer dans le désordre (stratégie avant motivation) se voit à la simulation : huit liens
   `unknown_end`. Le LISEZMOI fixe l'ordre.
 - La SPA ne sait pas importer un modèle de diagramme depuis un fichier : il passe par
