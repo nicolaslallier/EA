@@ -31,6 +31,7 @@ import pytest
 from ea.db.unit_of_work import BATCH_SIZE, MAX_REFUSED_ROWS
 from ea.domain.adm import (
     Deliverable,
+    DeliverableKind,
     Engagement,
     EngagementChange,
     EngagementState,
@@ -63,6 +64,25 @@ from ea.domain.baselines import (
     plan_restore,
     restricted_to,
 )
+from ea.domain.change_requests import (
+    ChangeRequest,
+    ChangeRequestState,
+    ChangeRequestWrite,
+    TouchedElement,
+)
+from ea.domain.compliance import (
+    ContractEngagement,
+    ContractView,
+    Dispensation,
+    DispensationFact,
+    DispensationState,
+    DispensationWrite,
+    ReviewChange,
+    ReviewRecord,
+    ReviewState,
+    ReviewSummary,
+    ReviewWrite,
+)
 from ea.domain.diagram_objects import DiagramEdge, DiagramObject, DiagramScene
 from ea.domain.diagram_templates import MAX_TEMPLATES, DiagramTemplate
 from ea.domain.diagrams import MAX_DIAGRAMS, Diagram, DiagramNode
@@ -71,11 +91,13 @@ from ea.domain.errors import (
     AddressAlreadyAssignedError,
     BaselineNotFoundError,
     BaselineScopedError,
+    ChangeRequestNotFoundError,
     DiagramLimitError,
     DiagramLiveError,
     DiagramNotFoundError,
     DiagramNotLiveError,
     DiagramRevisionConflictError,
+    DispensationNotFoundError,
     DocumentNotFoundError,
     DomainError,
     DuplicateBaselineError,
@@ -103,6 +125,7 @@ from ea.domain.errors import (
     ProfileNotFoundError,
     RestoreBlockedError,
     RestoreConflictError,
+    ReviewNotFoundError,
     SavedQueryNotFoundError,
     StereotypeInUseError,
     StereotypeNotFoundError,
@@ -178,6 +201,8 @@ from ea.services.analysis import AnalysisService
 from ea.services.architecture import ArchitectureService
 from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as, current_caller
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
 from ea.services.engagements import EngagementService
@@ -2089,6 +2114,8 @@ class InMemoryEngagements:
         self._graph = graph
         self._packages = packages
         self.states: dict[UUID, EngagementState] = {}
+        #: What hangs from an engagement by a `SET NULL` key, told when one is deleted.
+        self.on_delete: list[Callable[[UUID], None]] = []
 
     def _joined(self, state: EngagementState) -> EngagementState:
         def deliverable(found: Deliverable) -> Deliverable:
@@ -2190,9 +2217,364 @@ class InMemoryEngagements:
         if before is None:
             return False
         decide(before)
+        for detach in self.on_delete:
+            detach(engagement_id)
         del self.states[engagement_id]
         self.audit_log.append(events_for(audit, before))
         return True
+
+
+class InMemoryCompliance:
+    """`compliance_reviews`, their lines and `dispensations`, over the graph and the engagements
+    they reference (docs/adr/0086). An id the graph does not hold is refused as the foreign
+    key would; the lock is the event loop. The partial unique index on the dispensations in
+    force is checked after every decision, as the database would.
+    """
+
+    def __init__(self, graph: InMemoryRepository, engagements: InMemoryEngagements) -> None:
+        self.audit_log = graph.audit_log
+        self._graph = graph
+        self._engagements = engagements
+        self.reviews: dict[UUID, ReviewRecord] = {}
+        self.dispensations: dict[UUID, Dispensation] = {}
+        engagements.on_delete.append(self._engagement_deleted)
+
+    def _engagement_deleted(self, engagement_id: UUID) -> None:
+        """The two `SET NULL` keys, and the `CHECK` the reviews' must still satisfy."""
+        for key, record in list(self.reviews.items()):
+            if record.review.engagement_id == engagement_id:
+                review = replace(record.review, engagement_id=None)
+                if (
+                    review.subject_element_id is None
+                    and review.subject_name is None
+                    and review.engagement_name is None
+                ):
+                    raise RuntimeError("violates ck_compliance_reviews_has_subject")
+                self.reviews[key] = ReviewRecord(review, record.assessments)
+        for key, dispensation in list(self.dispensations.items()):
+            if dispensation.engagement_id == engagement_id:
+                self.dispensations[key] = replace(dispensation, engagement_id=None)
+
+    def _check_review(self, record: ReviewRecord) -> None:
+        review = record.review
+        if review.engagement_id is not None and review.engagement_id not in (
+            self._engagements.states
+        ):
+            raise EngagementNotFoundError("the engagement does not exist")
+        if (
+            review.subject_element_id is not None
+            and review.subject_element_id not in self._graph.elements
+        ):
+            raise ElementNotFoundError("the subject element does not exist")
+
+    async def list_reviews(
+        self,
+        *,
+        engagement_id: UUID | None,
+        element_id: UUID | None,
+        state: ReviewState | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[ReviewSummary, ...], int]:
+        chosen = sorted(
+            (
+                r
+                for r in self.reviews.values()
+                if (engagement_id is None or r.review.engagement_id == engagement_id)
+                and (element_id is None or r.review.subject_element_id == element_id)
+                and (state is None or r.review.state is state)
+            ),
+            key=lambda r: (-r.review.updated_at.timestamp(), r.review.id),
+        )
+        return (
+            tuple(
+                ReviewSummary(
+                    id=r.review.id,
+                    title=r.review.title,
+                    state=r.review.state,
+                    engagement_id=r.review.engagement_id,
+                    subject_element_id=r.review.subject_element_id,
+                    subject_name=r.review.subject_name,
+                    updated_at=r.review.updated_at,
+                    criteria=len(r.assessments),
+                    engagement_name=r.review.engagement_name,
+                )
+                for r in chosen[offset : offset + limit]
+            ),
+            len(chosen),
+        )
+
+    async def get_review(self, review_id: UUID) -> ReviewRecord | None:
+        return self.reviews.get(review_id)
+
+    async def add_review(
+        self, record: ReviewRecord, *, audit: AuditOf[ReviewRecord]
+    ) -> ReviewRecord:
+        self._check_review(record)
+        if record.review.engagement_id is not None:
+            name = self._engagements.states[record.review.engagement_id].engagement.name
+            record = ReviewRecord(replace(record.review, engagement_name=name), record.assessments)
+        self.reviews[record.review.id] = record
+        self.audit_log.append(events_for(audit, record))
+        return record
+
+    async def change_review(
+        self,
+        review_id: UUID,
+        decide: Callable[[ReviewRecord], ReviewChange],
+        *,
+        audit: AuditOf[ReviewWrite],
+    ) -> ReviewRecord:
+        before = self.reviews.get(review_id)
+        if before is None:
+            raise ReviewNotFoundError(f"no compliance review with id {review_id}")
+        change = decide(before)
+        after = change.applied_to(before)
+        self.reviews[review_id] = after
+        self.audit_log.append(events_for(audit, ReviewWrite(before, change)))
+        return after
+
+    async def delete_review(
+        self,
+        review_id: UUID,
+        decide: Callable[[ReviewRecord], None],
+        *,
+        audit: AuditOf[ReviewRecord],
+    ) -> bool:
+        before = self.reviews.get(review_id)
+        if before is None:
+            return False
+        decide(before)
+        del self.reviews[review_id]
+        self.audit_log.append(events_for(audit, before))
+        return True
+
+    async def review_states(self, engagement_id: UUID) -> tuple[ReviewState, ...]:
+        return tuple(
+            r.review.state for r in self.reviews.values() if r.review.engagement_id == engagement_id
+        )
+
+    async def list_dispensations(
+        self,
+        *,
+        state: DispensationState | None,
+        element_id: UUID | None,
+        expired: bool | None,
+        today: date,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[Dispensation, ...], int]:
+        def past(d: Dispensation) -> bool:
+            return d.state is DispensationState.GRANTED and d.expired(today)
+
+        chosen = sorted(
+            (
+                d
+                for d in self.dispensations.values()
+                if (state is None or d.state is state)
+                and (
+                    element_id is None
+                    or element_id in (d.subject_element_id, d.criterion_element_id)
+                )
+                and (expired is None or past(d) is expired)
+            ),
+            key=lambda d: (d.expires_on, d.id),
+        )
+        return tuple(chosen[offset : offset + limit]), len(chosen)
+
+    async def get_dispensation(self, dispensation_id: UUID) -> Dispensation | None:
+        return self.dispensations.get(dispensation_id)
+
+    async def add_dispensation(
+        self, dispensation: Dispensation, *, audit: AuditOf[Dispensation]
+    ) -> Dispensation:
+        if dispensation.engagement_id is not None and dispensation.engagement_id not in (
+            self._engagements.states
+        ):
+            raise EngagementNotFoundError("the engagement does not exist")
+        if dispensation.review_id is not None and dispensation.review_id not in self.reviews:
+            raise ReviewNotFoundError("the review does not exist")
+        self.dispensations[dispensation.id] = dispensation
+        self.audit_log.append(events_for(audit, dispensation))
+        return dispensation
+
+    async def decide_dispensation(
+        self,
+        dispensation_id: UUID,
+        decide: Callable[[Dispensation], Dispensation],
+        *,
+        audit: AuditOf[DispensationWrite],
+    ) -> Dispensation:
+        before = self.dispensations.get(dispensation_id)
+        if before is None:
+            raise DispensationNotFoundError(f"no dispensation with id {dispensation_id}")
+        after = decide(before)
+        superseded: list[Dispensation] = []
+        if (
+            after.state is DispensationState.GRANTED
+            and after.subject_element_id is not None
+            and after.criterion_element_id is not None
+        ):
+            for other in list(self.dispensations.values()):
+                if (
+                    other.id != after.id
+                    and other.state is DispensationState.GRANTED
+                    and other.subject_element_id == after.subject_element_id
+                    and other.criterion_element_id == after.criterion_element_id
+                ):
+                    self.dispensations[other.id] = replace(
+                        other, state=DispensationState.SUPERSEDED, revision=other.revision + 1
+                    )
+                    superseded.append(other)
+        self.dispensations[dispensation_id] = after
+        self.audit_log.append(
+            events_for(audit, DispensationWrite(before, after, tuple(superseded)))
+        )
+        return after
+
+    async def granted_for_subjects(
+        self, element_ids: Sequence[UUID], limit: int
+    ) -> tuple[DispensationFact, ...]:
+        wanted = set(element_ids)
+        return tuple(
+            DispensationFact.of(d)
+            for d in sorted(self.dispensations.values(), key=lambda d: (d.expires_on, d.id))
+            if d.state is DispensationState.GRANTED and d.subject_element_id in wanted
+        )[:limit]
+
+    async def granted_for_review(self, record: ReviewRecord) -> tuple[DispensationFact, ...]:
+        criteria = {a.criterion_element_id for a in record.assessments if a.criterion_element_id}
+        review = record.review
+        return tuple(
+            DispensationFact.of(d)
+            for d in self.dispensations.values()
+            if d.state is DispensationState.GRANTED
+            and d.criterion_element_id in criteria
+            and (
+                d.subject_element_id == review.subject_element_id
+                if review.subject_element_id is not None
+                else d.review_id == review.id
+            )
+        )
+
+    async def contracts(
+        self, *, engagement_id: UUID | None, limit: int, offset: int
+    ) -> tuple[tuple[ContractView, ...], int]:
+        bound: dict[UUID, list[ContractEngagement]] = {}
+        for state in self._engagements.states.values():
+            for d in state.deliverables:
+                if d.kind is DeliverableKind.ARCHITECTURE_CONTRACT and d.element_id is not None:
+                    bound.setdefault(d.element_id, []).append(
+                        ContractEngagement(state.engagement.id, state.engagement.name)
+                    )
+        chosen = sorted(
+            (
+                e
+                for e in self._graph.elements.values()
+                if e.element_type is ElementType.CONTRACT
+                and (
+                    engagement_id is None
+                    or any(b.engagement_id == engagement_id for b in bound.get(e.id, ()))
+                )
+            ),
+            key=lambda e: (e.name, e.id),
+        )
+        return (
+            tuple(
+                ContractView(
+                    element_id=e.id,
+                    name=e.name,
+                    approval=e.approval_state.value,
+                    locked=e.locked,
+                    valid_from=e.properties.get("valid_from"),
+                    valid_until=e.properties.get("valid_until"),
+                    engagements=tuple(sorted(bound.get(e.id, ()), key=lambda b: b.name)),
+                )
+                for e in chosen[offset : offset + limit]
+            ),
+            len(chosen),
+        )
+
+
+class InMemoryChangeRequests:
+    """`change_requests` and the elements each touches (docs/adr/0087)."""
+
+    def __init__(self, graph: InMemoryRepository, engagements: InMemoryEngagements) -> None:
+        self.audit_log = graph.audit_log
+        self._graph = graph
+        self._engagements = engagements
+        self.requests: dict[UUID, ChangeRequest] = {}
+
+    def _joined(self, request: ChangeRequest) -> ChangeRequest:
+        return replace(
+            request,
+            elements=tuple(
+                sorted(
+                    (
+                        TouchedElement(e.element_id, self._graph.elements[e.element_id].name)
+                        for e in request.elements
+                        if e.element_id in self._graph.elements
+                    ),
+                    key=lambda e: (e.name, e.element_id),
+                )
+            ),
+        )
+
+    def _check(self, request: ChangeRequest) -> None:
+        for engagement in (request.engagement_id, request.resulting_engagement_id):
+            if engagement is not None and engagement not in self._engagements.states:
+                raise EngagementNotFoundError("the engagement does not exist")
+        if any(e.element_id not in self._graph.elements for e in request.elements):
+            raise ElementNotFoundError("an element the request touches does not exist")
+
+    async def list_page(
+        self,
+        *,
+        state: ChangeRequestState | None,
+        engagement_id: UUID | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[ChangeRequest, ...], int]:
+        chosen = sorted(
+            (
+                r
+                for r in self.requests.values()
+                if (state is None or r.state is state)
+                and (engagement_id is None or r.engagement_id == engagement_id)
+            ),
+            key=lambda r: (-r.updated_at.timestamp(), r.id),
+        )
+        return tuple(self._joined(r) for r in chosen[offset : offset + limit]), len(chosen)
+
+    async def get(self, request_id: UUID) -> ChangeRequest | None:
+        found = self.requests.get(request_id)
+        return None if found is None else self._joined(found)
+
+    async def add(self, request: ChangeRequest, *, audit: AuditOf[ChangeRequest]) -> ChangeRequest:
+        self._check(request)
+        self.requests[request.id] = request
+        stored = self._joined(request)
+        self.audit_log.append(events_for(audit, stored))
+        return stored
+
+    async def change(
+        self,
+        request_id: UUID,
+        decide: Callable[[ChangeRequest], ChangeRequest],
+        *,
+        audit: AuditOf[ChangeRequestWrite],
+    ) -> ChangeRequest:
+        before = await self.get(request_id)
+        if before is None:
+            raise ChangeRequestNotFoundError(f"no change request with id {request_id}")
+        after = decide(before)
+        self._check(after)
+        self.requests[request_id] = after
+        self.audit_log.append(events_for(audit, ChangeRequestWrite(before, after)))
+        return self._joined(after)
+
+    async def states(self, engagement_id: UUID) -> tuple[ChangeRequestState, ...]:
+        return tuple(r.state for r in self.requests.values() if r.engagement_id == engagement_id)
 
 
 class InMemorySavedQueries:
@@ -2799,6 +3181,43 @@ def engagement_service(
     engagements: InMemoryEngagements, service: ArchitectureService, package_service: PackageService
 ) -> EngagementService:
     return EngagementService(engagements, service, package_service, clock=lambda: FIXED_NOW)
+
+
+@pytest.fixture
+def compliance(
+    repository: InMemoryRepository, engagements: InMemoryEngagements
+) -> InMemoryCompliance:
+    return InMemoryCompliance(repository, engagements)
+
+
+@pytest.fixture
+def change_requests(
+    repository: InMemoryRepository, engagements: InMemoryEngagements
+) -> InMemoryChangeRequests:
+    return InMemoryChangeRequests(repository, engagements)
+
+
+@pytest.fixture
+def compliance_service(
+    compliance: InMemoryCompliance,
+    service: ArchitectureService,
+    engagement_service: EngagementService,
+    package_service: PackageService,
+) -> ComplianceService:
+    async def in_scope(engagement_id: UUID, package_id: UUID | None) -> bool:
+        scope = (await engagement_service.get(engagement_id)).state.engagement.scope_package_id
+        return await package_service.contains(scope, package_id)
+
+    return ComplianceService(
+        compliance, service, clock=lambda: FIXED_NOW, engagement_scope=in_scope
+    )
+
+
+@pytest.fixture
+def change_request_service(
+    change_requests: InMemoryChangeRequests, service: ArchitectureService
+) -> ChangeRequestService:
+    return ChangeRequestService(change_requests, service, clock=lambda: FIXED_NOW)
 
 
 @pytest.fixture

@@ -82,6 +82,21 @@ class PackageService:
         self._now = clock
         self._trail = AuditTrail(clock)
 
+    async def contains(self, ancestor_id: UUID, package_id: UUID | None) -> bool:
+        """Whether `package_id` is `ancestor_id` or lies under it — an element filed nowhere
+        lies under nothing (docs/adr/0086, C17)."""
+        require_caller()
+        tree = await self._tree()
+        seen: set[UUID] = set()
+        current = package_id
+        while current is not None and current not in seen:
+            if current == ancestor_id:
+                return True
+            seen.add(current)
+            node = tree.get(current)
+            current = node.parent_id if node is not None else None
+        return False
+
     async def _tree(self) -> dict[UUID, Package]:
         return {package.id: package for package in await self._repository.list_all()}
 

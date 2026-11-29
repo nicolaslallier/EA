@@ -15,6 +15,7 @@ export const RULE_LABELS: Record<RuleCode, string> = {
   inconsistent_relationship: 'Relation incohérente',
   unreadable_property: 'Valeur illisible',
   outside_viewpoint: 'Hors point de vue',
+  dispensation_expired: 'Dérogation expirée',
 }
 
 export const SEVERITY_LABELS: Record<Severity, string> = {

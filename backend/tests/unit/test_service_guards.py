@@ -22,6 +22,8 @@ from ea.services.architecture import ArchitectureService
 from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
 from ea.services.engagements import EngagementService
@@ -94,6 +96,17 @@ WRITES = {
         "waive_deliverable",
         "unlink_deliverable",
     },
+    ComplianceService: {
+        "create_review",
+        "update_review",
+        "record_assessments",
+        "move_review",
+        "decide_review",
+        "delete_review",
+        "request_dispensation",
+        "decide_dispensation",
+    },
+    ChangeRequestService: {"submit", "assess", "decide", "close"},
     DocumentService: {"attach", "attach_text", "revise", "revise_text", "discard", "reindex_all"},
     ExchangeService: {"import_exchange"},
     ExternalReferenceService: {"link", "refresh", "refresh_element", "unlink", "open_issue"},
@@ -110,6 +123,9 @@ WRITES = {
 APPROVALS = {
     PackageService: {"publish", "reopen"},
     EngagementService: {"govern", "approve_phase"},  # docs/adr/0083
+    # The decisions of governance (docs/adr/0086, 0087): never an editor's, never an agent's.
+    ComplianceService: {"decide_review", "decide_dispensation"},
+    ChangeRequestService: {"decide"},
 }  # the approver's gestures (docs/adr/0048)
 
 

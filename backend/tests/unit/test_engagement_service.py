@@ -26,6 +26,7 @@ from ea.domain.archimate import ElementType as E
 from ea.domain.audit import AuditAction
 from ea.domain.errors import (
     ElementNotFoundError,
+    EngagementNotFoundError,
     EngagementStaleError,
     InvalidEngagementError,
     NotAuthenticatedError,
@@ -444,3 +445,40 @@ async def test_cancelling_a_draft_stays_the_editors(
         expected_revision=draft.state.engagement.revision,
     )
     assert cancelled.state.engagement.status is EngagementStatus.CANCELLED
+
+
+async def test_a_page_is_bounded(engagement_service: EngagementService) -> None:
+    with pytest.raises(ValueError, match="page"):
+        await engagement_service.list_engagements(limit=0)
+
+
+async def test_an_absent_engagement_is_not_deleted(engagement_service: EngagementService) -> None:
+    with pytest.raises(EngagementNotFoundError):
+        await engagement_service.delete(uuid4())
+
+
+async def test_the_approvers_doors_refuse_an_editors_gesture(
+    engagement_service: EngagementService, package_service: PackageService
+) -> None:
+    engagement_id, revision = await an_active_engagement(engagement_service, package_service)
+
+    with acting_as(an_approver()):
+        with pytest.raises(InvalidEngagementError, match="editor"):
+            await engagement_service.govern(
+                engagement_id, EngagementAction.ACTIVATE, expected_revision=revision
+            )
+        with pytest.raises(InvalidEngagementError, match="editor"):
+            await engagement_service.approve_phase(
+                engagement_id, Phase.B, expected_revision=revision
+            )
+
+
+async def test_re_scoping_names_a_package_that_exists(
+    engagement_service: EngagementService, package_service: PackageService
+) -> None:
+    engagement_id, revision = await an_active_engagement(engagement_service, package_service)
+
+    with pytest.raises(PackageNotFoundError):
+        await engagement_service.update(
+            engagement_id, expected_revision=revision, scope_package_id=uuid4()
+        )

@@ -154,6 +154,13 @@ async def test_no_table_that_hangs_from_the_model_is_left_unguarded(
         "adm_engagements": "governs a subtree, is not part of it: publishing it is a step",
         "adm_engagement_elements": "names who and which principles; changes no element",
         "adm_deliverables": "points at a deliverable; the element itself is frozen",
+        # Compliance governance (docs/adr/0086, 0087): a judgement about the model, not a part
+        # of it. A published component is reviewed, dispensed and changed precisely then; each
+        # row keeps the names it cites, so it outlives the elements it points at.
+        "compliance_reviews": "judges a subject; the subject itself is frozen",
+        "compliance_assessments": "cites a criterion by id and by name; changes no element",
+        "dispensations": "lets a subject off a criterion for a time; changes no element",
+        "change_request_elements": "names what a change would touch; changes no element",
     }
     async with engine_at_head.connect() as connection:
         referencing = {

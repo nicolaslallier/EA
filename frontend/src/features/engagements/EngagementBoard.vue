@@ -6,6 +6,7 @@
 // is decided here: a completion that waits for deliverables is refused by
 // the API, and the refusal names them.
 import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { messageOf } from '../../lib/api'
 import { useMe } from '../../lib/me'
@@ -16,6 +17,7 @@ import {
   PHASE_ACTION_LABELS,
   PHASE_LABELS,
   PHASE_STATE_LABELS,
+  REGISTER_TABS,
   STATUS_LABELS,
   type DeliverableKind,
   type EngagementAction,
@@ -177,6 +179,12 @@ const deliverablesOf = (kind: DeliverableKind) =>
       <li v-for="row in board.kinds" :key="row.kind" :aria-label="DELIVERABLE_LABELS[row.kind]">
         <strong>{{ DELIVERABLE_LABELS[row.kind] }}</strong>
         — {{ DELIVERABLE_STATE_LABELS[row.state] }}
+        <RouterLink
+          v-if="REGISTER_TABS[row.kind]"
+          :to="{ path: '/conformite', query: { tab: REGISTER_TABS[row.kind] } }"
+        >
+          Voir le registre
+        </RouterLink>
         <ul>
           <li v-for="deliverable in deliverablesOf(row.kind)" :key="deliverable.id">
             <span v-if="deliverable.element_name">{{ deliverable.element_name }}</span>

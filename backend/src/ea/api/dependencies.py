@@ -16,6 +16,8 @@ from ea.services.analysis import AnalysisService
 from ea.services.architecture import ArchitectureService
 from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
 from ea.services.engagements import EngagementService
@@ -178,6 +180,38 @@ def get_engagement_service(request: Request) -> EngagementService:
 
 
 Engagements = Annotated[EngagementService, Depends(get_engagement_service)]
+
+
+def compliance_service_of(app: FastAPI) -> ComplianceService:
+    """The reviews and the dispensation register, or a clear failure (docs/adr/0086)."""
+    service: ComplianceService | None = getattr(app.state, "compliance_service", None)
+    if service is None:
+        msg = "no compliance service on the application - is postgres_enabled on?"
+        raise RuntimeError(msg)
+    return service
+
+
+def get_compliance_service(request: Request) -> ComplianceService:
+    return compliance_service_of(request.app)
+
+
+Compliance = Annotated[ComplianceService, Depends(get_compliance_service)]
+
+
+def change_request_service_of(app: FastAPI) -> ChangeRequestService:
+    """The phase H change requests, or a clear failure (docs/adr/0087)."""
+    service: ChangeRequestService | None = getattr(app.state, "change_request_service", None)
+    if service is None:
+        msg = "no change request service on the application - is postgres_enabled on?"
+        raise RuntimeError(msg)
+    return service
+
+
+def get_change_request_service(request: Request) -> ChangeRequestService:
+    return change_request_service_of(request.app)
+
+
+ChangeRequests = Annotated[ChangeRequestService, Depends(get_change_request_service)]
 
 
 def ipam_service_of(app: FastAPI) -> IpamService:

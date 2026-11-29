@@ -10,7 +10,7 @@ approver's (`govern`, `approve_phase`); every other write is the editor's.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -62,6 +62,7 @@ from ea.services.audit import AuditTrail
 from ea.services.caller import logged, require_approver, require_caller, require_editor
 
 if TYPE_CHECKING:
+    from ea.domain.adm import DeliverableState
     from ea.domain.audit import AuditEvent
     from ea.domain.package_versions import FrozenBy
     from ea.domain.ports import EngagementRepository
@@ -69,6 +70,9 @@ if TYPE_CHECKING:
     from ea.services.packages import PackageService
 
 Clock = Callable[[], datetime]
+#: The state of the deliverables the governance register feeds, for one engagement
+#: (docs/adr/0086, 0087). The seam with the register: this service knows no review.
+RegisterReader = Callable[[UUID], Awaitable[Mapping[DeliverableKind, "DeliverableState"]]]
 
 logger = logging.getLogger(__name__)
 
@@ -149,11 +153,13 @@ class EngagementService:
         packages: PackageService,
         *,
         clock: Clock = _utc_now,
+        register: RegisterReader | None = None,
     ) -> None:
         self._repository = repository
         self._architecture = architecture
         self._packages = packages
         self._now = clock
+        self._register = register
         self._trail = AuditTrail(clock)
 
     # --- Reading -------------------------------------------------------------------------
@@ -177,7 +183,8 @@ class EngagementService:
 
     async def _view(self, state: EngagementState) -> EngagementView:
         scope = await self._packages.get(state.engagement.scope_package_id)
-        return EngagementView(board_of(state), scope.path, scope.frozen_by)
+        register = await self._register(state.engagement.id) if self._register is not None else None
+        return EngagementView(board_of(state, register), scope.path, scope.frozen_by)
 
     # --- Writing the engagement ---------------------------------------------------------
 

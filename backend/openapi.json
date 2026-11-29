@@ -375,6 +375,98 @@
         "title": "Aspect",
         "type": "string"
       },
+      "AssessmentRead": {
+        "properties": {
+          "comment": {
+            "title": "Comment",
+            "type": "string"
+          },
+          "criterion_element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once the criterion is deleted.",
+            "title": "Criterion Element Id"
+          },
+          "criterion_name": {
+            "title": "Criterion Name",
+            "type": "string"
+          },
+          "criterion_type": {
+            "$ref": "#/components/schemas/ElementType"
+          },
+          "level": {
+            "$ref": "#/components/schemas/ComplianceLevel"
+          }
+        },
+        "required": [
+          "criterion_element_id",
+          "criterion_name",
+          "criterion_type",
+          "level",
+          "comment"
+        ],
+        "title": "AssessmentRead",
+        "type": "object"
+      },
+      "AssessmentWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Comment",
+            "type": "string"
+          },
+          "criterion_element_id": {
+            "description": "A principle, a requirement, a constraint or a standard.",
+            "format": "uuid",
+            "title": "Criterion Element Id",
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/ComplianceLevel"
+          }
+        },
+        "required": [
+          "criterion_element_id",
+          "level"
+        ],
+        "title": "AssessmentWrite",
+        "type": "object"
+      },
+      "AssessmentsReplace": {
+        "additionalProperties": false,
+        "properties": {
+          "assessments": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentWrite"
+            },
+            "maxItems": 200,
+            "title": "Assessments",
+            "type": "array"
+          },
+          "expected_revision": {
+            "description": "The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "assessments"
+        ],
+        "title": "AssessmentsReplace",
+        "type": "object"
+      },
       "AuditAction": {
         "description": "The closed list of things the trail can say. Never a free string.",
         "enum": [
@@ -436,7 +528,25 @@
           "engagement.members_changed",
           "engagement.deliverable_linked",
           "engagement.deliverable_unlinked",
-          "engagement.deliverable_waived"
+          "engagement.deliverable_waived",
+          "compliance_review.created",
+          "compliance_review.updated",
+          "compliance_review.assessed",
+          "compliance_review.submitted",
+          "compliance_review.approved",
+          "compliance_review.rejected",
+          "compliance_review.reopened",
+          "compliance_review.deleted",
+          "dispensation.requested",
+          "dispensation.granted",
+          "dispensation.refused",
+          "dispensation.revoked",
+          "dispensation.superseded",
+          "change_request.submitted",
+          "change_request.assessed",
+          "change_request.approved",
+          "change_request.rejected",
+          "change_request.closed"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -1250,6 +1360,452 @@
         "title": "CapabilityNodeRead",
         "type": "object"
       },
+      "ChangeAssessmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Assessment",
+            "type": "string"
+          },
+          "classification": {
+            "$ref": "#/components/schemas/ChangeClass"
+          },
+          "expected_revision": {
+            "description": "The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "classification",
+          "expected_revision"
+        ],
+        "title": "ChangeAssessmentRequest",
+        "type": "object"
+      },
+      "ChangeClass": {
+        "enum": [
+          "simplification",
+          "incremental",
+          "rearchitecting"
+        ],
+        "title": "ChangeClass",
+        "type": "string"
+      },
+      "ChangeClassRead": {
+        "properties": {
+          "classification": {
+            "$ref": "#/components/schemas/ChangeClass"
+          },
+          "consequence": {
+            "$ref": "#/components/schemas/Consequence"
+          }
+        },
+        "required": [
+          "classification",
+          "consequence"
+        ],
+        "title": "ChangeClassRead",
+        "type": "object"
+      },
+      "ChangeCloseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "resulting_engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engagement an approved request led to, if any.",
+            "title": "Resulting Engagement Id"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ChangeCloseRequest",
+        "type": "object"
+      },
+      "ChangeDecisionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "description": "Why, in a sentence; kept, never logged.",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "expected_revision"
+        ],
+        "title": "ChangeDecisionRequest",
+        "type": "object"
+      },
+      "ChangeOfferRead": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ChangeRequestAction"
+          },
+          "needs_approver": {
+            "description": "Whether the gesture is `ea-approver`'s.",
+            "title": "Needs Approver",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "needs_approver"
+        ],
+        "title": "ChangeOfferRead",
+        "type": "object"
+      },
+      "ChangeRequestAction": {
+        "enum": [
+          "assess",
+          "approve",
+          "reject",
+          "close"
+        ],
+        "title": "ChangeRequestAction",
+        "type": "string"
+      },
+      "ChangeRequestCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "element_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Element Ids",
+            "type": "array"
+          },
+          "engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Id"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ChangeRequestCreate",
+        "type": "object"
+      },
+      "ChangeRequestPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeRequestRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ChangeRequestPage",
+        "type": "object"
+      },
+      "ChangeRequestRead": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeOfferRead"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "assessment": {
+            "title": "Assessment",
+            "type": "string"
+          },
+          "classification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeClass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "consequence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Consequence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the class advises: never acted on."
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Sub"
+          },
+          "decision_note": {
+            "title": "Decision Note",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "elements": {
+            "items": {
+              "$ref": "#/components/schemas/TouchedElementRead"
+            },
+            "title": "Elements",
+            "type": "array"
+          },
+          "engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_by_sub": {
+            "title": "Requested By Sub",
+            "type": "string"
+          },
+          "resulting_engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resulting Engagement Id"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ChangeRequestState"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "state",
+          "engagement_id",
+          "classification",
+          "consequence",
+          "assessment",
+          "revision",
+          "requested_by_sub",
+          "decided_by_sub",
+          "decided_at",
+          "decision_note",
+          "resulting_engagement_id",
+          "created_at",
+          "updated_at",
+          "elements",
+          "actions"
+        ],
+        "title": "ChangeRequestRead",
+        "type": "object"
+      },
+      "ChangeRequestState": {
+        "enum": [
+          "submitted",
+          "assessed",
+          "approved",
+          "rejected",
+          "closed"
+        ],
+        "title": "ChangeRequestState",
+        "type": "string"
+      },
+      "ComplianceCatalogueRead": {
+        "description": "The vocabulary of governance, as the domain holds it: the SPA keeps no copy.",
+        "properties": {
+          "change_classes": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeClassRead"
+            },
+            "title": "Change Classes",
+            "type": "array"
+          },
+          "criterion_types": {
+            "items": {
+              "$ref": "#/components/schemas/ElementType"
+            },
+            "title": "Criterion Types",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/ComplianceLevel"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "max_dispensation_days": {
+            "title": "Max Dispensation Days",
+            "type": "integer"
+          },
+          "standard_property": {
+            "title": "Standard Property",
+            "type": "string"
+          },
+          "standard_types": {
+            "items": {
+              "$ref": "#/components/schemas/ElementType"
+            },
+            "title": "Standard Types",
+            "type": "array"
+          },
+          "text_limits": {
+            "$ref": "#/components/schemas/GovernanceTextLimitsRead"
+          }
+        },
+        "required": [
+          "levels",
+          "criterion_types",
+          "standard_types",
+          "standard_property",
+          "change_classes",
+          "max_dispensation_days",
+          "text_limits"
+        ],
+        "title": "ComplianceCatalogueRead",
+        "type": "object"
+      },
+      "ComplianceLevel": {
+        "description": "The six levels of conformance TOGAF defines for an Architecture Compliance review.",
+        "enum": [
+          "irrelevant",
+          "consistent",
+          "compliant",
+          "conformant",
+          "fully_conformant",
+          "non_conformant"
+        ],
+        "title": "ComplianceLevel",
+        "type": "string"
+      },
       "ConflictPolicy": {
         "enum": [
           "reuse",
@@ -1257,6 +1813,127 @@
         ],
         "title": "ConflictPolicy",
         "type": "string"
+      },
+      "Consequence": {
+        "description": "What TOGAF's change management advises for each class: advice, never an act.",
+        "enum": [
+          "change_management",
+          "partial_cycle",
+          "new_cycle"
+        ],
+        "title": "Consequence",
+        "type": "string"
+      },
+      "ContractEngagementRead": {
+        "properties": {
+          "engagement_id": {
+            "format": "uuid",
+            "title": "Engagement Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engagement_id",
+          "name"
+        ],
+        "title": "ContractEngagementRead",
+        "type": "object"
+      },
+      "ContractPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ContractPage",
+        "type": "object"
+      },
+      "ContractRead": {
+        "properties": {
+          "approval_state": {
+            "$ref": "#/components/schemas/ApprovalState",
+            "description": "Its signature is its review (ADR 0048)."
+          },
+          "element_id": {
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "engagements": {
+            "items": {
+              "$ref": "#/components/schemas/ContractEngagementRead"
+            },
+            "title": "Engagements",
+            "type": "array"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "valid_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid From"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "element_id",
+          "name",
+          "approval_state",
+          "locked",
+          "valid_from",
+          "valid_until",
+          "engagements"
+        ],
+        "title": "ContractRead",
+        "type": "object"
       },
       "CountsRead": {
         "properties": {
@@ -2410,6 +3087,331 @@
         "title": "Direction",
         "type": "string"
       },
+      "DispensationCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "conditions": {
+            "default": "",
+            "description": "What the subject must do meanwhile.",
+            "maxLength": 2000,
+            "title": "Conditions",
+            "type": "string"
+          },
+          "criterion_element_id": {
+            "description": "The principle, requirement or standard.",
+            "format": "uuid",
+            "title": "Criterion Element Id",
+            "type": "string"
+          },
+          "engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Id"
+          },
+          "expires_on": {
+            "description": "The last day it holds: after today, at most 731 days on.",
+            "format": "date",
+            "title": "Expires On",
+            "type": "string"
+          },
+          "justification": {
+            "description": "Why the subject cannot meet the criterion yet: required, kept, never logged.",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Justification",
+            "type": "string"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "subject_element_id": {
+            "description": "The element let off the criterion.",
+            "format": "uuid",
+            "title": "Subject Element Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_element_id",
+          "criterion_element_id",
+          "justification",
+          "expires_on"
+        ],
+        "title": "DispensationCreate",
+        "type": "object"
+      },
+      "DispensationDecision": {
+        "enum": [
+          "grant",
+          "refuse",
+          "revoke"
+        ],
+        "title": "DispensationDecision",
+        "type": "string"
+      },
+      "DispensationDecisionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DispensationDecision"
+          },
+          "expected_revision": {
+            "description": "The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "expires_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `grant` only: a new last day instead of the one asked.",
+            "title": "Expires On"
+          },
+          "note": {
+            "default": "",
+            "description": "Why, in a sentence; kept, never logged.",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "expected_revision"
+        ],
+        "title": "DispensationDecisionRequest",
+        "type": "object"
+      },
+      "DispensationPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DispensationRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "DispensationPage",
+        "type": "object"
+      },
+      "DispensationRead": {
+        "properties": {
+          "conditions": {
+            "title": "Conditions",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "criterion_element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Criterion Element Id"
+          },
+          "criterion_name": {
+            "title": "Criterion Name",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Sub"
+          },
+          "decision_note": {
+            "title": "Decision Note",
+            "type": "string"
+          },
+          "decisions": {
+            "description": "What an approver may decide now; every decision is `ea-approver`'s.",
+            "items": {
+              "$ref": "#/components/schemas/DispensationDecision"
+            },
+            "title": "Decisions",
+            "type": "array"
+          },
+          "engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Id"
+          },
+          "expired": {
+            "description": "Granted and past its last day: computed for today.",
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_on": {
+            "format": "date",
+            "title": "Expires On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_force": {
+            "title": "In Force",
+            "type": "boolean"
+          },
+          "justification": {
+            "title": "Justification",
+            "type": "string"
+          },
+          "requested_by_sub": {
+            "title": "Requested By Sub",
+            "type": "string"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DispensationState"
+          },
+          "subject_element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null once the subject is deleted.",
+            "title": "Subject Element Id"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subject_element_id",
+          "subject_name",
+          "criterion_element_id",
+          "criterion_name",
+          "engagement_id",
+          "review_id",
+          "justification",
+          "conditions",
+          "expires_on",
+          "state",
+          "expired",
+          "in_force",
+          "revision",
+          "requested_by_sub",
+          "decided_by_sub",
+          "decided_at",
+          "decision_note",
+          "created_at",
+          "decisions"
+        ],
+        "title": "DispensationRead",
+        "type": "object"
+      },
+      "DispensationState": {
+        "description": "What is decided. \"Expired\" is not a state: it is `expires_on` read against a day (E6).",
+        "enum": [
+          "requested",
+          "granted",
+          "refused",
+          "revoked",
+          "superseded"
+        ],
+        "title": "DispensationState",
+        "type": "string"
+      },
       "DocumentRead": {
         "description": "One attached markdown file, content included \u2014 the whole document.\n\nNot a subclass of the summary above: it would inherit an `of` that builds\nit from a `DocumentSummary`, which has no content to give it.",
         "properties": {
@@ -3436,7 +4438,10 @@
           "external_reference",
           "profile",
           "template",
-          "engagement"
+          "engagement",
+          "compliance_review",
+          "dispensation",
+          "change_request"
         ],
         "title": "EntityKind",
         "type": "string"
@@ -4101,6 +5106,60 @@
         "title": "Generation",
         "type": "string"
       },
+      "GovernanceTextLimitsRead": {
+        "description": "The longest each text of the register may be, as the domain refuses it (review M4).",
+        "properties": {
+          "assessment_comment": {
+            "title": "Assessment Comment",
+            "type": "integer"
+          },
+          "change_assessment": {
+            "title": "Change Assessment",
+            "type": "integer"
+          },
+          "change_description": {
+            "title": "Change Description",
+            "type": "integer"
+          },
+          "change_title": {
+            "title": "Change Title",
+            "type": "integer"
+          },
+          "conditions": {
+            "title": "Conditions",
+            "type": "integer"
+          },
+          "decision_note": {
+            "title": "Decision Note",
+            "type": "integer"
+          },
+          "justification": {
+            "title": "Justification",
+            "type": "integer"
+          },
+          "review_summary": {
+            "title": "Review Summary",
+            "type": "integer"
+          },
+          "review_title": {
+            "title": "Review Title",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "review_title",
+          "review_summary",
+          "assessment_comment",
+          "decision_note",
+          "justification",
+          "conditions",
+          "change_title",
+          "change_description",
+          "change_assessment"
+        ],
+        "title": "GovernanceTextLimitsRead",
+        "type": "object"
+      },
       "GraphRead": {
         "description": "A sub-graph: the nodes and the edges between them, ready to be drawn.",
         "properties": {
@@ -4567,6 +5626,23 @@
         ],
         "title": "Layer",
         "type": "string"
+      },
+      "LevelCountRead": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "level": {
+            "$ref": "#/components/schemas/ComplianceLevel"
+          }
+        },
+        "required": [
+          "level",
+          "count"
+        ],
+        "title": "LevelCountRead",
+        "type": "object"
       },
       "MatrixCellDetailRead": {
         "description": "One ordered pair: its links, and the relationships ArchiMate would still allow.",
@@ -6934,6 +8010,479 @@
         "title": "RestoreRequest",
         "type": "object"
       },
+      "ReviewAction": {
+        "enum": [
+          "submit",
+          "reopen",
+          "approve",
+          "reject"
+        ],
+        "title": "ReviewAction",
+        "type": "string"
+      },
+      "ReviewCreate": {
+        "additionalProperties": false,
+        "description": "A draft review: of an engagement, of an element, or of an element within an engagement.",
+        "properties": {
+          "assessments": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentWrite"
+            },
+            "maxItems": 200,
+            "title": "Assessments",
+            "type": "array"
+          },
+          "engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Id"
+          },
+          "subject_element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Element Id"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "ReviewCreate",
+        "type": "object"
+      },
+      "ReviewOfferRead": {
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ReviewAction"
+          },
+          "needs_approver": {
+            "description": "Whether the gesture is `ea-approver`'s.",
+            "title": "Needs Approver",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "needs_approver"
+        ],
+        "title": "ReviewOfferRead",
+        "type": "object"
+      },
+      "ReviewOutcome": {
+        "description": "Computed, never stored: it changes on its own the day a dispensation expires.",
+        "enum": [
+          "not_assessed",
+          "conformant",
+          "conformant_with_dispensations",
+          "non_conformant"
+        ],
+        "title": "ReviewOutcome",
+        "type": "string"
+      },
+      "ReviewPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewSummaryRead"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "ReviewPage",
+        "type": "object"
+      },
+      "ReviewRead": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewOfferRead"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "assessments": {
+            "items": {
+              "$ref": "#/components/schemas/AssessmentRead"
+            },
+            "title": "Assessments",
+            "type": "array"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/LevelCountRead"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "covered": {
+            "description": "Non-conformant lines covered by a dispensation in force.",
+            "title": "Covered",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_sub": {
+            "title": "Created By Sub",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Sub"
+          },
+          "decision_note": {
+            "title": "Decision Note",
+            "type": "string"
+          },
+          "engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Id"
+          },
+          "engagement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engagement's name as copied when the review was opened: kept once it is deleted.",
+            "title": "Engagement Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ReviewOutcome",
+            "description": "Computed for today: never stored."
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReviewState"
+          },
+          "subject_element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Element Id"
+          },
+          "subject_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Name"
+          },
+          "submitted_by_sub": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By Sub"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "uncovered": {
+            "description": "Non-conformant lines no dispensation covers.",
+            "title": "Uncovered",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "state",
+          "engagement_id",
+          "subject_element_id",
+          "subject_name",
+          "revision",
+          "created_by_sub",
+          "submitted_by_sub",
+          "decided_by_sub",
+          "decided_at",
+          "decision_note",
+          "created_at",
+          "updated_at",
+          "assessments",
+          "outcome",
+          "counts",
+          "covered",
+          "uncovered",
+          "actions"
+        ],
+        "title": "ReviewRead",
+        "type": "object"
+      },
+      "ReviewState": {
+        "enum": [
+          "draft",
+          "submitted",
+          "approved",
+          "rejected"
+        ],
+        "title": "ReviewState",
+        "type": "string"
+      },
+      "ReviewSummaryRead": {
+        "properties": {
+          "criteria": {
+            "title": "Criteria",
+            "type": "integer"
+          },
+          "engagement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engagement Id"
+          },
+          "engagement_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The engagement's name as copied when the review was opened: kept once it is deleted.",
+            "title": "Engagement Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReviewState"
+          },
+          "subject_element_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Element Id"
+          },
+          "subject_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject Name"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state",
+          "engagement_id",
+          "subject_element_id",
+          "subject_name",
+          "updated_at",
+          "criteria"
+        ],
+        "title": "ReviewSummaryRead",
+        "type": "object"
+      },
+      "ReviewTransitionRequest": {
+        "additionalProperties": false,
+        "description": "`submit` and `reopen` need `ea-editor`; `approve` and `reject` need `ea-approver`.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ReviewAction"
+          },
+          "expected_revision": {
+            "description": "The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "description": "Why, in a sentence; kept, never logged.",
+            "maxLength": 2000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "expected_revision"
+        ],
+        "title": "ReviewTransitionRequest",
+        "type": "object"
+      },
+      "ReviewUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` as you read it: a newer one is a 409 `governance_stale`.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ReviewUpdate",
+        "type": "object"
+      },
       "RoadmapEdgeRead": {
         "properties": {
           "relationship_type": {
@@ -7118,7 +8667,8 @@
           "no_description",
           "inconsistent_relationship",
           "unreadable_property",
-          "outside_viewpoint"
+          "outside_viewpoint",
+          "dispensation_expired"
         ],
         "title": "RuleCode",
         "type": "string"
@@ -8114,6 +9664,25 @@
           "profile"
         ],
         "title": "TogafRepositoryRead",
+        "type": "object"
+      },
+      "TouchedElementRead": {
+        "properties": {
+          "element_id": {
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "element_id",
+          "name"
+        ],
+        "title": "TouchedElementRead",
         "type": "object"
       },
       "TraceElementRead": {
@@ -9710,6 +11279,1397 @@
         "summary": "Restore Baseline",
         "tags": [
           "baselines"
+        ]
+      }
+    },
+    "/change-requests": {
+      "get": {
+        "description": "Most recently changed first.",
+        "operationId": "list_change_requests_change_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ChangeRequestState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "engagement_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Engagement Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Change Requests",
+        "tags": [
+          "change-requests"
+        ]
+      },
+      "post": {
+        "operationId": "submit_change_request_change_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Change Request",
+        "tags": [
+          "change-requests"
+        ]
+      }
+    },
+    "/change-requests/{request_id}": {
+      "get": {
+        "operationId": "read_change_request_change_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Change Request",
+        "tags": [
+          "change-requests"
+        ]
+      }
+    },
+    "/change-requests/{request_id}/assessment": {
+      "post": {
+        "description": "Classify it \u2014 simplification, incremental, re-architecting \u2014 and write the analysis.",
+        "operationId": "assess_change_request_change_requests__request_id__assessment_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeAssessmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Assess Change Request",
+        "tags": [
+          "change-requests"
+        ]
+      }
+    },
+    "/change-requests/{request_id}/close": {
+      "post": {
+        "description": "Close a decided request, with the engagement an approved one led to.",
+        "operationId": "close_change_request_change_requests__request_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCloseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Close Change Request",
+        "tags": [
+          "change-requests"
+        ]
+      }
+    },
+    "/change-requests/{request_id}/decision": {
+      "post": {
+        "description": "`approve` or `reject` an assessed request: `ea-approver`'s, never on one's own.",
+        "operationId": "decide_change_request_change_requests__request_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide Change Request",
+        "tags": [
+          "change-requests"
+        ]
+      }
+    },
+    "/compliance/contracts": {
+      "get": {
+        "description": "The `contract` elements, their review and validity, and whose contract they are.",
+        "operationId": "list_contracts_compliance_contracts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "engagement_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Engagement Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Contracts",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/compliance/levels": {
+      "get": {
+        "description": "The six levels, the criterion types, the classes of change and what each advises.",
+        "operationId": "read_compliance_catalogue_compliance_levels_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceCatalogueRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Compliance Catalogue",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/compliance/reviews": {
+      "get": {
+        "description": "Most recently changed first, with how many criteria each judges.",
+        "operationId": "list_reviews_compliance_reviews_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "engagement_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Engagement Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "element_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Element Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ReviewState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Reviews",
+        "tags": [
+          "compliance"
+        ]
+      },
+      "post": {
+        "description": "A draft review; each criterion must be a principle, a requirement, a constraint or a\nstandard (422 `invalid_governance` otherwise).",
+        "operationId": "create_review_compliance_reviews_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Review",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/compliance/reviews/{review_id}": {
+      "delete": {
+        "description": "Only a draft or a rejected review: an approved one is evidence.",
+        "operationId": "delete_review_compliance_reviews__review_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Review",
+        "tags": [
+          "compliance"
+        ]
+      },
+      "get": {
+        "description": "The review, its lines, and its outcome computed for today.",
+        "operationId": "read_review_compliance_reviews__review_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Review",
+        "tags": [
+          "compliance"
+        ]
+      },
+      "patch": {
+        "description": "Rename or re-summarise a draft. An omitted field is kept.",
+        "operationId": "update_review_compliance_reviews__review_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Review",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/compliance/reviews/{review_id}/assessments": {
+      "put": {
+        "description": "Replace every line of a draft.",
+        "operationId": "replace_assessments_compliance_reviews__review_id__assessments_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentsReplace"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Assessments",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/compliance/reviews/{review_id}/transitions": {
+      "post": {
+        "description": "`submit` and `reopen` need `ea-editor`; `approve` and `reject` need `ea-approver`, and\nnever on a review one submitted oneself (403 `self_decision`).",
+        "operationId": "transition_review_compliance_reviews__review_id__transitions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewTransitionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Transition Review",
+        "tags": [
+          "compliance"
         ]
       }
     },
@@ -11338,6 +14298,403 @@
         "summary": "Unfreeze Diagram",
         "tags": [
           "diagrams"
+        ]
+      }
+    },
+    "/dispensations": {
+      "get": {
+        "description": "The register, soonest expiry first.",
+        "operationId": "list_dispensations_dispensations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DispensationState"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "description": "As the subject or as the criterion.",
+            "in": "query",
+            "name": "element_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "As the subject or as the criterion.",
+              "title": "Element Id"
+            }
+          },
+          {
+            "description": "Granted and past its last day, read against today.",
+            "in": "query",
+            "name": "expired",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Granted and past its last day, read against today.",
+              "title": "Expired"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispensationPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Dispensations",
+        "tags": [
+          "compliance"
+        ]
+      },
+      "post": {
+        "description": "Ask for a dispensation, with the day it ends: a request, decided by an approver.",
+        "operationId": "request_dispensation_dispensations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispensationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispensationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Request Dispensation",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/dispensations/{dispensation_id}": {
+      "get": {
+        "operationId": "read_dispensation_dispensations__dispensation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dispensation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dispensation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispensationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Dispensation",
+        "tags": [
+          "compliance"
+        ]
+      }
+    },
+    "/dispensations/{dispensation_id}/decision": {
+      "post": {
+        "description": "`grant`, `refuse` or `revoke`: `ea-approver`'s. Granting supersedes the dispensation in\nforce for the same pair; the expiry is after today and at most 731 days away.",
+        "operationId": "decide_dispensation_dispensations__dispensation_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dispensation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dispensation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispensationDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispensationRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decide Dispensation",
+        "tags": [
+          "compliance"
         ]
       }
     },

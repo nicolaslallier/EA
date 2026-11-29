@@ -51,6 +51,23 @@ if TYPE_CHECKING:
     )
     from ea.domain.audit import AuditEvent, AuditOf
     from ea.domain.baselines import Baseline, ModelSnapshot, RestorePlan
+    from ea.domain.change_requests import (
+        ChangeRequest,
+        ChangeRequestState,
+        ChangeRequestWrite,
+    )
+    from ea.domain.compliance import (
+        ContractView,
+        Dispensation,
+        DispensationFact,
+        DispensationState,
+        DispensationWrite,
+        ReviewChange,
+        ReviewRecord,
+        ReviewState,
+        ReviewSummary,
+        ReviewWrite,
+    )
     from ea.domain.diagram_objects import DiagramEdge, DiagramObject, DiagramScene
     from ea.domain.diagram_templates import DiagramTemplate
     from ea.domain.diagrams import Diagram, DiagramNode
@@ -1163,6 +1180,136 @@ class EngagementRepository(Protocol):
         audit: AuditOf[EngagementState],
     ) -> bool:
         """Delete the engagement once `decide` has accepted it under the lock; `False` if absent."""
+        ...
+
+
+class ComplianceRepository(Protocol):
+    """Persistence for the compliance reviews and the dispensation register (docs/adr/0086).
+
+    Every write on an existing review or dispensation locks its row, reads it under that lock,
+    and hands it to `decide` — a pure function of the domain that raises to refuse — then writes
+    what it returns and the events of the write, in one transaction.
+    """
+
+    async def list_reviews(
+        self,
+        *,
+        engagement_id: UUID | None,
+        element_id: UUID | None,
+        state: ReviewState | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[ReviewSummary, ...], int]:
+        """One page of reviews, most recently changed first, and the exact total."""
+        ...
+
+    async def get_review(self, review_id: UUID) -> ReviewRecord | None: ...
+
+    async def add_review(
+        self, record: ReviewRecord, *, audit: AuditOf[ReviewRecord]
+    ) -> ReviewRecord: ...
+
+    async def change_review(
+        self,
+        review_id: UUID,
+        decide: Callable[[ReviewRecord], ReviewChange],
+        *,
+        audit: AuditOf[ReviewWrite],
+    ) -> ReviewRecord:
+        """Decide under the review's lock, write its row and its lines if replaced."""
+        ...
+
+    async def delete_review(
+        self,
+        review_id: UUID,
+        decide: Callable[[ReviewRecord], None],
+        *,
+        audit: AuditOf[ReviewRecord],
+    ) -> bool: ...
+
+    async def review_states(self, engagement_id: UUID) -> tuple[ReviewState, ...]:
+        """The state of every review of an engagement — what its Compliance Assessment reads."""
+        ...
+
+    async def list_dispensations(
+        self,
+        *,
+        state: DispensationState | None,
+        element_id: UUID | None,
+        expired: bool | None,
+        today: date,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[Dispensation, ...], int]:
+        """One page of the register, soonest expiry first. `expired` is computed against
+        `today`, for a granted one only: "expired" is not a state."""
+        ...
+
+    async def get_dispensation(self, dispensation_id: UUID) -> Dispensation | None: ...
+
+    async def add_dispensation(
+        self, dispensation: Dispensation, *, audit: AuditOf[Dispensation]
+    ) -> Dispensation: ...
+
+    async def decide_dispensation(
+        self,
+        dispensation_id: UUID,
+        decide: Callable[[Dispensation], Dispensation],
+        *,
+        audit: AuditOf[DispensationWrite],
+    ) -> Dispensation:
+        """Decide under the row's lock. A grant supersedes, in the same transaction, the one in
+        force for the same subject and criterion; the partial unique index is the last word."""
+        ...
+
+    async def granted_for_subjects(
+        self, element_ids: Sequence[UUID], limit: int
+    ) -> tuple[DispensationFact, ...]:
+        """The granted dispensations whose subject is one of these, at most `limit`."""
+        ...
+
+    async def granted_for_review(self, record: ReviewRecord) -> tuple[DispensationFact, ...]:
+        """The granted dispensations that may cover a line of this review."""
+        ...
+
+    async def contracts(
+        self, *, engagement_id: UUID | None, limit: int, offset: int
+    ) -> tuple[tuple[ContractView, ...], int]:
+        """The `contract` elements, with the engagements whose Architecture Contract they are."""
+        ...
+
+
+class ChangeRequestRepository(Protocol):
+    """Persistence for the phase H change requests (docs/adr/0087)."""
+
+    async def list_page(
+        self,
+        *,
+        state: ChangeRequestState | None,
+        engagement_id: UUID | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[tuple[ChangeRequest, ...], int]: ...
+
+    async def get(self, request_id: UUID) -> ChangeRequest | None: ...
+
+    async def add(
+        self, request: ChangeRequest, *, audit: AuditOf[ChangeRequest]
+    ) -> ChangeRequest: ...
+
+    async def change(
+        self,
+        request_id: UUID,
+        decide: Callable[[ChangeRequest], ChangeRequest],
+        *,
+        audit: AuditOf[ChangeRequestWrite],
+    ) -> ChangeRequest:
+        """Decide under the request's lock, write it and its events."""
+        ...
+
+    async def states(self, engagement_id: UUID) -> tuple[ChangeRequestState, ...]:
+        """The state of every request of an engagement — what its Change Request deliverable
+        reads."""
         ...
 
 

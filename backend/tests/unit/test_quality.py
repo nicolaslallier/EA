@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date, timedelta
 from typing import ClassVar
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
 from ea.domain.archimate import ElementType as E
 from ea.domain.archimate import RelationshipType as R
 from ea.domain.archimate import ViewpointId
+from ea.domain.compliance import DispensationFact, DispensationState
 from ea.domain.model import Element
 from ea.domain.quality import (
     MAX_DUPLICATE_COMPARISONS,
@@ -20,6 +22,7 @@ from ea.domain.quality import (
     Severity,
     ViewpointPlacement,
     check_descriptions,
+    check_dispensations,
     check_duplicates,
     check_naming,
     check_orphans,
@@ -502,3 +505,82 @@ class TestViewpoints:
 
         assert {c.rule: c.count for c in clean.counts}[RuleCode.OUTSIDE_VIEWPOINT] == 0
         assert {c.rule: c.count for c in found.counts}[RuleCode.OUTSIDE_VIEWPOINT] == 1
+
+
+class TestExpiredDispensations:
+    """The rule `dispensation_expired` (docs/adr/0086, E12)."""
+
+    TODAY: ClassVar = date(2026, 9, 7)
+
+    def fact(self, subject: Element, **overrides: object) -> DispensationFact:
+        fields: dict[str, object] = {
+            "id": uuid4(),
+            "subject_element_id": subject.id,
+            "criterion_element_id": uuid4(),
+            "criterion_name": "Données maîtres uniques",
+            "state": DispensationState.GRANTED,
+            "expires_on": self.TODAY - timedelta(days=1),
+        }
+        return DispensationFact(**{**fields, **overrides})  # type: ignore[arg-type]
+
+    def test_an_expired_dispensation_is_reported_on_its_subject(self) -> None:
+        crm = an_element(E.APPLICATION_COMPONENT, "CRM")
+
+        [finding] = check_dispensations([crm], [self.fact(crm)], self.TODAY)
+
+        assert (finding.rule, finding.severity) == (
+            RuleCode.DISPENSATION_EXPIRED,
+            Severity.WARNING,
+        )
+        assert finding.element_id == crm.id
+        assert "2026-09-06" in finding.message
+
+    def test_the_criterion_is_named_as_the_related_element(self) -> None:
+        crm = an_element(E.APPLICATION_COMPONENT, "CRM")
+        fact = self.fact(crm)
+
+        [finding] = check_dispensations([crm], [fact], self.TODAY)
+
+        assert (finding.related_id, finding.related_name) == (
+            fact.criterion_element_id,
+            "Données maîtres uniques",
+        )
+
+    def test_a_dispensation_in_force_is_not_reported(self) -> None:
+        crm = an_element(E.APPLICATION_COMPONENT, "CRM")
+        last_day = self.fact(crm, expires_on=self.TODAY)
+        assert check_dispensations([crm], [last_day], self.TODAY) == []
+
+    @pytest.mark.parametrize(
+        "state",
+        [
+            DispensationState.REVOKED,
+            DispensationState.SUPERSEDED,
+            DispensationState.REQUESTED,
+            DispensationState.REFUSED,
+        ],
+    )
+    def test_a_revoked_superseded_or_requested_one_is_not_reported(
+        self, state: DispensationState
+    ) -> None:
+        crm = an_element(E.APPLICATION_COMPONENT, "CRM")
+        assert check_dispensations([crm], [self.fact(crm, state=state)], self.TODAY) == []
+
+    def test_a_subject_outside_the_scope_or_deleted_is_not_reported(self) -> None:
+        crm = an_element(E.APPLICATION_COMPONENT, "CRM")
+        elsewhere = an_element(E.NODE, "Ailleurs")
+        gone = self.fact(crm, subject_element_id=None)
+        assert check_dispensations([elsewhere], [self.fact(crm), gone], self.TODAY) == []
+
+    def test_the_counts_list_the_new_rule_at_zero(self) -> None:
+        report = run_checks([], [], QualityParams())
+        counts = {c.rule: c.count for c in report.counts}
+        assert counts[RuleCode.DISPENSATION_EXPIRED] == 0
+
+    def test_a_run_without_facts_is_the_run_of_before(self) -> None:
+        crm = an_element(E.APPLICATION_COMPONENT, "CRM")
+        before = run_checks([crm], [], QualityParams())
+        # Facts without a day are not read: the eight rules of before, and nothing more.
+        assert run_checks([crm], [], QualityParams(), (), [self.fact(crm)]) == before
+        with_day = run_checks([crm], [], QualityParams(), (), [self.fact(crm)], self.TODAY)
+        assert len(with_day.findings) == len(before.findings) + 1

@@ -109,7 +109,8 @@ class PhaseAction(StrEnum):
 class DeliverableSource(StrEnum):
     #: An ArchiMate element linked to the engagement (docs/adr/0084).
     ELEMENT = "element"
-    #: Fed by the compliance register, still to come: shown, never blocking.
+    #: Read from the governance register — the engagement's compliance reviews and change
+    #: requests (docs/adr/0086, 0087): shown, never linked, never blocking.
     REGISTER = "register"
 
 
@@ -500,7 +501,7 @@ def allowed_deliverable_actions(
     """What `plan_link` and `plan_waiver` would accept for this kind, without a candidate.
 
     Nothing on a closed or cancelled engagement, nothing for a kind the register brings
-    (lot 4), and no second waiver.
+    (a review or a change request, written in its own section), and no second waiver.
     """
     if state.engagement.status in (EngagementStatus.CLOSED, EngagementStatus.CANCELLED):
         return ()
@@ -530,7 +531,7 @@ def check_member_type(role: MemberRole, element_type: ElementType) -> None:
 
 def check_evidence(kind: DeliverableKind, element_type: ElementType) -> None:
     if kind.source is DeliverableSource.REGISTER:
-        msg = f"a {kind.value} comes from the compliance register, which is still to come"
+        msg = f"a {kind.value} comes from the governance register: it is not linked here"
         raise InvalidEngagementError(msg)
     wanted = EVIDENCE_TYPES[kind]
     if element_type not in wanted:
@@ -802,8 +803,15 @@ class Board:
     actions: tuple[tuple[EngagementAction, bool], ...]
 
 
-def board_of(state: EngagementState) -> Board:
-    """Every phase with its state, what it offers and lacks; every kind with its state."""
+def board_of(
+    state: EngagementState, register: Mapping[DeliverableKind, DeliverableState] | None = None
+) -> Board:
+    """Every phase with its state, what it offers and lacks; every kind with its state.
+
+    A kind the register feeds reads what `register` says of it (docs/adr/0086, 0087), and
+    `expected` when it says nothing.
+    """
+    register = register or {}
     rows = []
     for phase in (*PHASE_ORDER, Phase.REQUIREMENTS):
         run = current_run(state.runs, phase)
@@ -827,7 +835,9 @@ def board_of(state: EngagementState) -> Board:
         kinds=tuple(
             KindRow(
                 kind,
-                kind_state(state.deliverables, kind),
+                register.get(kind, DeliverableState.EXPECTED)
+                if kind.source is DeliverableSource.REGISTER
+                else kind_state(state.deliverables, kind),
                 allowed_deliverable_actions(state, kind),
             )
             for kind in DeliverableKind

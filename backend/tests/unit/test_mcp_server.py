@@ -22,10 +22,13 @@ from pydantic import BaseModel
 from ea.api.schemas import (
     AddressAssign,
     ApprovalRequest,
+    AssessmentsReplace,
     AxisSelect,
     BaselineCreate,
+    ChangeRequestCreate,
     DeliverableLink,
     DiagramGenerate,
+    DispensationCreate,
     ElementCreate,
     ElementQuerySchema,
     ElementUpdate,
@@ -44,6 +47,7 @@ from ea.api.schemas import (
     RelationshipUpdate,
     ReopenPackage,
     RestoreRequest,
+    ReviewCreate,
     SavedQueryCreate,
     SubnetCreate,
     TogafRepositoryCreate,
@@ -65,6 +69,8 @@ from ea.services.architecture import ArchitectureService
 from ea.services.audit import AuditService
 from ea.services.baselines import BaselineService
 from ea.services.caller import acting_as
+from ea.services.change_requests import ChangeRequestService
+from ea.services.compliance import ComplianceService
 from ea.services.diagrams import DiagramService
 from ea.services.documents import DocumentService
 from ea.services.engagements import EngagementService
@@ -123,6 +129,8 @@ def server(
     report_service: ReportService,
     togaf_service: TogafService,
     engagement_service: EngagementService,
+    compliance_service: ComplianceService,
+    change_request_service: ChangeRequestService,
 ) -> MCPServer[Any]:
     """The adapter over the in-memory stores — no database, no transport."""
     return build_mcp_server(
@@ -145,6 +153,8 @@ def server(
         lambda: report_service,
         lambda: togaf_service,
         lambda: engagement_service,
+        lambda: compliance_service,
+        lambda: change_request_service,
     )
 
 
@@ -174,6 +184,8 @@ def server_without_an_index(
     report_service: ReportService,
     togaf_service: TogafService,
     engagement_service: EngagementService,
+    compliance_service: ComplianceService,
+    change_request_service: ChangeRequestService,
 ) -> MCPServer[Any]:
     """The same adapter on a deployment with `EA_EMBEDDINGS_ENABLED` off."""
     return build_mcp_server(
@@ -196,6 +208,8 @@ def server_without_an_index(
         lambda: report_service,
         lambda: togaf_service,
         lambda: engagement_service,
+        lambda: compliance_service,
+        lambda: change_request_service,
     )
 
 
@@ -496,9 +510,17 @@ class TestTheToolset:
         # seventy-six, plus the three of the package versions (docs/adr/0074), plus the
         # viewpoints (docs/adr/0081), plus the TOGAF repository (docs/adr/0082), plus the
         # six of the ADM engagements (docs/adr/0083), plus the three of the technology
-        # radar, the capability map and the TIME portfolio (docs/adr/0085)
-        assert len(names) == 90
+        # radar, the capability map and the TIME portfolio (docs/adr/0085), plus the seven of
+        # governance, which read and draft and never decide (docs/adr/0086, 0087)
+        assert len(names) == 97
         assert names == {
+            "list_compliance_reviews",
+            "get_compliance_review",
+            "record_compliance_assessment",
+            "list_dispensations",
+            "request_dispensation",
+            "list_change_requests",
+            "submit_change_request",
             "list_engagements",
             "get_engagement",
             "describe_adm",
@@ -2353,6 +2375,19 @@ class TestTheSameBoundsAsTheHttpAdapter:
                 "expected_revision",
             ),
             ("list_engagements", "limit", EngagementListBounds, "limit"),
+            ("record_compliance_assessment", "assessments", AssessmentsReplace, "assessments"),
+            ("record_compliance_assessment", "title", ReviewCreate, "title"),
+            (
+                "record_compliance_assessment",
+                "expected_revision",
+                AssessmentsReplace,
+                "expected_revision",
+            ),
+            ("request_dispensation", "justification", DispensationCreate, "justification"),
+            ("request_dispensation", "conditions", DispensationCreate, "conditions"),
+            ("submit_change_request", "title", ChangeRequestCreate, "title"),
+            ("submit_change_request", "description", ChangeRequestCreate, "description"),
+            ("submit_change_request", "element_ids", ChangeRequestCreate, "element_ids"),
         ],
     )
     async def test_a_body_field_and_its_tool_argument_agree(
@@ -3453,3 +3488,119 @@ class TestTheEngagementTools:
     async def test_the_instructions_teach_reading_before_advancing(self) -> None:
         for phrase in ("get_engagement", "advance_engagement_phase", "waive"):
             assert phrase in INSTRUCTIONS, phrase
+
+
+@pytest.mark.asyncio
+class TestTheGovernanceTools:
+    """Reviews, dispensations and change requests for an agent: read and draft, never decide
+    (docs/adr/0086, 0087, P4)."""
+
+    async def _criterion_and_subject(self, server: MCPServer[Any]) -> tuple[str, str]:
+        principle = await call(
+            server, "create_element", element_type="principle", name="Données maîtres uniques"
+        )
+        crm = await call(server, "create_element", element_type="application_component", name="CRM")
+        return principle["id"], crm["id"]
+
+    async def test_no_tool_decides_anything(self, server: MCPServer[Any]) -> None:
+        names = {tool.name for tool in await server.list_tools()}
+        governance = {n for n in names if "compliance" in n or "dispensation" in n or "change" in n}
+        assert governance
+        for word in ("grant", "approve", "revoke", "decide", "reject", "refuse"):
+            assert not any(word in name for name in governance), word
+
+    async def test_an_agent_opens_a_draft_then_merges_a_line(self, server: MCPServer[Any]) -> None:
+        principle, crm = await self._criterion_and_subject(server)
+        other = await call(server, "create_element", element_type="requirement", name="SSO")
+
+        made = await call(
+            server,
+            "record_compliance_assessment",
+            title="Revue du CRM",
+            subject_element_id=crm,
+            assessments=[{"criterion_element_id": principle, "level": "non_conformant"}],
+        )
+        assert made["state"] == "draft"
+        assert made["outcome"] == "non_conformant"
+
+        merged = await call(
+            server,
+            "record_compliance_assessment",
+            review_id=made["id"],
+            expected_revision=made["revision"],
+            assessments=[{"criterion_element_id": other["id"], "level": "compliant"}],
+        )
+        assert {a["criterion_name"]: a["level"] for a in merged["assessments"]} == {
+            "Données maîtres uniques": "non_conformant",
+            "SSO": "compliant",
+        }
+        listed = await call(server, "list_compliance_reviews", element_id=crm)
+        assert listed["total"] == 1
+        read = await call(server, "get_compliance_review", review_id=made["id"])
+        assert read["revision"] == merged["revision"]
+
+    async def test_a_new_draft_needs_a_title_and_an_old_one_a_revision(
+        self, server: MCPServer[Any]
+    ) -> None:
+        principle, crm = await self._criterion_and_subject(server)
+        line = [{"criterion_element_id": principle, "level": "compliant"}]
+
+        with pytest.raises(ToolError, match="title"):
+            await call(
+                server, "record_compliance_assessment", subject_element_id=crm, assessments=line
+            )
+        with pytest.raises(ToolError, match="expected_revision"):
+            await call(
+                server, "record_compliance_assessment", review_id=str(uuid4()), assessments=line
+            )
+
+    async def test_a_dispensation_is_requested_and_stays_requested(
+        self, server: MCPServer[Any]
+    ) -> None:
+        principle, crm = await self._criterion_and_subject(server)
+
+        asked = await call(
+            server,
+            "request_dispensation",
+            subject_element_id=crm,
+            criterion_element_id=principle,
+            justification="La v2 arrive en mars.",
+            expires_on="2026-12-31",
+        )
+
+        assert asked["state"] == "requested"
+        assert asked["in_force"] is False
+        register = await call(server, "list_dispensations", state="requested")
+        assert [d["id"] for d in register["items"]] == [asked["id"]]
+
+    async def test_a_dispensation_without_a_future_day_is_refused(
+        self, server: MCPServer[Any]
+    ) -> None:
+        principle, crm = await self._criterion_and_subject(server)
+        with pytest.raises(ToolError, match="after today"):
+            await call(
+                server,
+                "request_dispensation",
+                subject_element_id=crm,
+                criterion_element_id=principle,
+                justification="x",
+                expires_on="2020-01-01",
+            )
+
+    async def test_a_change_request_is_submitted_and_listed(self, server: MCPServer[Any]) -> None:
+        _, crm = await self._criterion_and_subject(server)
+
+        made = await call(
+            server, "submit_change_request", title="Remplacer le CRM", element_ids=[crm]
+        )
+
+        assert made["state"] == "submitted"
+        assert [e["name"] for e in made["elements"]] == ["CRM"]
+        listed = await call(server, "list_change_requests")
+        assert listed["total"] == 1
+        bare = await call(server, "submit_change_request", title="Sans élément")
+        assert bare["elements"] == []
+
+    async def test_the_instructions_say_no_tool_decides(self) -> None:
+        assert "request_dispensation" in INSTRUCTIONS
+        assert "no tool here decides anything" in INSTRUCTIONS

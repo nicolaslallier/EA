@@ -225,7 +225,8 @@ def revision_without_author(source: str) -> set[str]:
     The `revision` of an element is the one that names an author. A diagram has a
     counter of the same name (docs/adr/0069) that only guards a concurrent save, so a
     function that handles a `DiagramRecord` is not about an element's revision; nor is one
-    that handles an ADM engagement, whose counter guards its board (docs/adr/0083).
+    that handles an ADM engagement, whose counter guards its board (docs/adr/0083), nor a
+    review, a dispensation or a change request (docs/adr/0086, 0087).
     """
     return {
         name
@@ -235,8 +236,20 @@ def revision_without_author(source: str) -> set[str]:
     }
 
 
-#: The types whose `revision` is a counter of their own, not an element's.
-_OTHER_COUNTERS = ("DiagramRecord", "EngagementRecord", "Engagement", "EngagementWrite")
+#: The types whose `revision` is a counter of their own, not an element's: a diagram's, an
+#: engagement's board (docs/adr/0083), and the records of governance (docs/adr/0086, 0087).
+_OTHER_COUNTERS = (
+    "DiagramRecord",
+    "EngagementRecord",
+    "Engagement",
+    "EngagementWrite",
+    "ComplianceReviewRecord",
+    "ComplianceReview",
+    "DispensationRecord",
+    "Dispensation",
+    "ChangeRequestRecord",
+    "ChangeRequest",
+)
 
 NEW_DOOR = """
 class Sneaky:

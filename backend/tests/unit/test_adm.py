@@ -348,7 +348,7 @@ class TestTheDeliverables:
         with pytest.raises(InvalidEngagementError, match="deliverable"):
             check_evidence(DeliverableKind.ARCHITECTURE_VISION, ElementType.NODE)
 
-    def test_the_register_kinds_cannot_be_linked_yet(self) -> None:
+    def test_the_register_kinds_are_never_linked(self) -> None:
         with pytest.raises(InvalidEngagementError, match="register"):
             check_evidence(DeliverableKind.COMPLIANCE_ASSESSMENT, ElementType.DELIVERABLE)
 
@@ -528,9 +528,18 @@ class TestTheBoard:
             DeliverableAction.LINK,
             DeliverableAction.WAIVE,
         )
-        # The register of lot 4 does not exist yet: nothing is offered for its kinds.
+        # The register feeds these: they are written in their own section, never linked here.
         assert kinds[DeliverableKind.COMPLIANCE_ASSESSMENT] == ()
         assert kinds[DeliverableKind.CHANGE_REQUEST] == ()
+
+    def test_the_register_kinds_read_what_the_register_says(self) -> None:
+        register = {DeliverableKind.COMPLIANCE_ASSESSMENT: DeliverableState.ACCEPTED}
+
+        kinds = {row.kind: row.state for row in board_of(a_state(), register).kinds}
+
+        assert kinds[DeliverableKind.COMPLIANCE_ASSESSMENT] is DeliverableState.ACCEPTED
+        assert kinds[DeliverableKind.CHANGE_REQUEST] is DeliverableState.EXPECTED
+        assert kinds[DeliverableKind.ARCHITECTURE_VISION] is DeliverableState.EXPECTED
 
     def test_a_waived_deliverable_offers_a_link_and_no_second_waiver(self) -> None:
         state = a_state(deliverables=(a_waiver(DeliverableKind.ARCHITECTURE_VISION),))

@@ -614,3 +614,28 @@ class PhaseIncompleteError(DomainError):
 
 class PackageInEngagementError(DomainError):
     """A package is the scope of an ADM engagement: it cannot be deleted."""
+
+
+class ReviewNotFoundError(DomainError):
+    """A compliance review referenced by id is absent (docs/adr/0086)."""
+
+
+class DispensationNotFoundError(DomainError):
+    """A dispensation referenced by id is absent (docs/adr/0086)."""
+
+
+class ChangeRequestNotFoundError(DomainError):
+    """A change request referenced by id is absent (docs/adr/0087)."""
+
+
+class GovernanceStaleError(DomainError):
+    """A governance write named a revision someone has since moved on from (a 409)."""
+
+
+class InvalidGovernanceError(DomainError):
+    """A governance value the rules refuse: a criterion of the wrong type, an expiry in the
+    past or past the ceiling, a ceiling reached. The message never echoes a person's text."""
+
+
+class SelfDecisionError(NotAuthorisedError):
+    """Separation of duties: an approver deciding what they submitted or requested (a 403)."""
