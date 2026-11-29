@@ -379,6 +379,9 @@ class EaClient:
 
     def ensure_package(self, path: Sequence[str]) -> UUID:
         """The package at `path`, creating whichever part of it is missing, top down."""
+        if not path:
+            msg = "a package path holds at least one name"
+            raise ValueError(msg)
         tree = self.packages()
         found, parent, depth = _walk(tree, path)
         if found is not None:
@@ -391,8 +394,7 @@ class EaClient:
             if response.status_code != httpx.codes.CREATED:
                 _raise_for_unexpected_status(response)
             parent = UUID(response.json()["id"])
-        assert parent is not None  # a path holds at least one name
-        return parent
+        return parent  # type: ignore[return-value]  # set by the loop: the path is not empty
 
     def move_elements(self, element_ids: Sequence[UUID | str], package_id: UUID) -> None:
         """`POST /elements/move`, `MAX_MOVE_BATCH` (100) at a time."""

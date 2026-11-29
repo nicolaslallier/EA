@@ -236,6 +236,15 @@ def test_ensure_package_of_an_existing_path_writes_nothing() -> None:
     assert {r.method for r in recorder.requests} == {"GET"}
 
 
+def test_an_empty_package_path_is_refused_before_any_call() -> None:
+    recorder = Recorder(lambda r: httpx.Response(500))
+
+    with pytest.raises(ValueError, match="at least one name"):
+        _client(recorder).ensure_package(())
+
+    assert recorder.requests == []
+
+
 def test_elements_are_filed_a_hundred_at_a_time() -> None:
     recorder = Recorder(lambda r: httpx.Response(204))
     package = uuid4()
