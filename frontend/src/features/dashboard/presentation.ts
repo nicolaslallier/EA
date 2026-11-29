@@ -64,4 +64,21 @@ export function catalogueQuery(
   return Object.keys(query).length > 0 ? query : null
 }
 
+/**
+ * Questions one link away (docs/adr/0091): a label and the query it puts in the URL —
+ * nothing the server does not already answer. The labels promise no filter: every element
+ * is counted, each package a row; the goals of the `Maison` model are the ones carrying
+ * `goal_status` and `progress`.
+ */
+export const PRESETS: readonly { label: string; query: Record<string, string> }[] = [
+  {
+    label: 'Statut des objectifs (goal_status), par paquet',
+    query: { by: 'package', cols: 'property:goal_status', metric: 'count' },
+  },
+  {
+    label: 'Moyenne de progress, par paquet et par statut',
+    query: { by: 'package', cols: 'property:goal_status', metric: 'avg', property: 'progress' },
+  },
+]
+
 export type { Layer }

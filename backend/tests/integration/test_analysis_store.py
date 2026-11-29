@@ -107,6 +107,39 @@ async def test_two_dimensions_agree_too(
     assert from_sql == from_python
 
 
+GOALS = [
+    ("Objectif A", {"goal_status": "en cours", "progress": "20"}),
+    ("Objectif B", {"goal_status": "En cours", "progress": "40,5"}),
+    ("Objectif C", {"goal_status": "À risque", "progress": "20 %"}),
+    ("Objectif D", {"goal_status": "fini", "progress": "100"}),
+    ("Objectif E", {}),
+]
+
+
+@pytest.mark.parametrize("metric", [Metric.COUNT, Metric.AVG])
+async def test_the_goals_of_the_household_read_the_same_in_sql_and_in_python(
+    graph_service: ArchitectureService,
+    graph_repository: PostgresArchitectureRepository,
+    metric: Metric,
+) -> None:
+    """`by=property:goal_status` with the average `progress` (docs/adr/0091)."""
+    elements = [
+        await graph_service.create_element(element_type=E.GOAL, name=name, properties=props)
+        for name, props in GOALS
+    ]
+    key = None if metric is Metric.COUNT else "progress"
+    dims = (Dimension.parse("property:goal_status"),)
+
+    from_sql = summarise(await graph_repository.grouped(dims, key), dims, metric, key)
+    from_python = summarise(group_elements(elements, dims, key), dims, metric, key)
+
+    assert from_sql == from_python
+    if metric is Metric.AVG:
+        by_status = {bucket.keys[0]: bucket.value for bucket in from_sql.buckets}
+        assert by_status["en cours"] == pytest.approx(30.25)
+        assert from_sql.unreadable == 1
+
+
 async def test_unreadable_costs_are_counted_not_cast(
     graph_service: ArchitectureService, graph_repository: PostgresArchitectureRepository
 ) -> None:

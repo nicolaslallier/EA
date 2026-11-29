@@ -8,12 +8,14 @@ from uuid import uuid4
 import pytest
 
 from ea.domain.analytics import (
+    ANALYTIC_PROPERTIES,
     INVALID_KEY,
     MAX_BUCKETS,
     UNSET_KEY,
     Dimension,
     DimensionKind,
     Metric,
+    ReadingKind,
     group_elements,
     rank_level,
     read_number,
@@ -24,6 +26,7 @@ from ea.domain.analytics import (
 )
 from ea.domain.archimate import ElementType as E
 from ea.domain.errors import InvalidAnalysisError
+from ea.domain.quality import RuleCode, check_readable_properties
 from tests.support_analysis import an_element
 
 
@@ -109,6 +112,54 @@ class TestTheTogafReadings:
         decisions = ("tolerate", "invest", "migrate", "eliminate")
         assert [read_rank("time_decision", v) for v in decisions] == [0, 1, 2, 3]
         assert read_rank("time_decision", "keep") is None
+
+
+class TestTheHouseholdReadings:
+    """The two keys of the `Maison` model (docs/adr/0091): a progress and a goal's status."""
+
+    def test_progress_is_read_as_a_number(self) -> None:
+        assert ANALYTIC_PROPERTIES["progress"].kind is ReadingKind.NUMBER
+        assert read_number("42") == 42.0
+        assert read_rank("progress", "42") is None  # a number, not a rank
+
+    def test_an_unreadable_progress_is_reported_by_the_quality_rule(self) -> None:
+        goal = an_element(E.GOAL, "a", properties={"progress": "20 %"})
+
+        findings = check_readable_properties([goal])
+
+        assert [(f.rule, "progress" in f.message) for f in findings] == [
+            (RuleCode.UNREADABLE_PROPERTY, True)
+        ]
+
+    def test_a_goal_status_is_read_in_its_declared_order(self) -> None:
+        statuses = ("à démarrer", "en cours", "à risque", "atteint")
+        assert [read_rank("goal_status", v) for v in statuses] == [0, 1, 2, 3]
+
+    def test_a_goal_status_is_read_whatever_its_case_and_blanks(self) -> None:
+        assert read_rank("goal_status", "  À Risque ") == 2
+        assert read_rank("goal_status", "ATTEINT") == 3
+
+    @pytest.mark.parametrize("raw", ["fini", "a risque", "en-cours", ""])
+    def test_any_other_status_has_no_rank(self, raw: str) -> None:
+        assert read_rank("goal_status", raw) is None
+
+    def test_an_unknown_status_is_counted_invalid_and_an_unreadable_progress_left_out(
+        self,
+    ) -> None:
+        dims = (Dimension.parse("property:goal_status"),)
+        elements = [
+            an_element(E.GOAL, "a", properties={"goal_status": "en cours", "progress": "20"}),
+            an_element(E.GOAL, "b", properties={"goal_status": "fini", "progress": "20 %"}),
+        ]
+
+        result = summarise(group_elements(elements, dims, "progress"), dims, Metric.AVG, "progress")
+
+        assert [(b.keys, b.count) for b in result.buckets] == [
+            (("en cours",), 1),
+            ((INVALID_KEY,), 1),
+        ]
+        assert result.buckets[0].value == 20.0
+        assert result.unreadable == 1
 
 
 class TestDimensions:

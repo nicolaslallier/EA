@@ -61,6 +61,11 @@ _EXTRA_ALLOWED: frozenset[tuple[RelationshipType, ElementType, ElementType]] = f
         (_R.REALIZATION, _E.WORK_PACKAGE, _E.DELIVERABLE),
         # A Representation is how a Business Object is perceived.
         (_R.REALIZATION, _E.REPRESENTATION, _E.BUSINESS_OBJECT),
+        # The strategy elements realize the course of action that mobilises them (Archi's
+        # relationships.xml, ArchiMate 3.2; docs/adr/0091).
+        (_R.REALIZATION, _E.CAPABILITY, _E.COURSE_OF_ACTION),
+        (_R.REALIZATION, _E.RESOURCE, _E.COURSE_OF_ACTION),
+        (_R.REALIZATION, _E.VALUE_STREAM, _E.COURSE_OF_ACTION),
     }
 )
 
