@@ -38,14 +38,14 @@ REJECTED: dict[int | str, dict[str, type[ErrorResponse]]] = {
 
 @router.get("/change-requests", response_model=ChangeRequestPage)
 async def list_change_requests(
-    requests: ChangeRequests,
+    changes: ChangeRequests,
     state: Annotated[ChangeRequestState | None, Query()] = None,
     engagement_id: Annotated[UUID | None, Query()] = None,
     limit: Annotated[Limit, Query()] = 50,
     offset: Annotated[Offset, Query()] = 0,
 ) -> ChangeRequestPage:
     """Most recently changed first."""
-    items, total = await requests.list_requests(
+    items, total = await changes.list_requests(
         state=state, engagement_id=engagement_id, limit=limit, offset=offset
     )
     return ChangeRequestPage(
@@ -63,9 +63,9 @@ async def list_change_requests(
     responses=REJECTED,
 )
 async def submit_change_request(
-    body: ChangeRequestCreate, requests: ChangeRequests
+    body: ChangeRequestCreate, changes: ChangeRequests
 ) -> ChangeRequestRead:
-    view = await requests.submit(
+    view = await changes.submit(
         title=body.title,
         description=body.description,
         engagement_id=body.engagement_id,
@@ -75,8 +75,8 @@ async def submit_change_request(
 
 
 @router.get("/change-requests/{request_id}", response_model=ChangeRequestRead, responses=NOT_FOUND)
-async def read_change_request(request_id: UUID, requests: ChangeRequests) -> ChangeRequestRead:
-    return ChangeRequestRead.of(await requests.get(request_id))
+async def read_change_request(request_id: UUID, changes: ChangeRequests) -> ChangeRequestRead:
+    return ChangeRequestRead.of(await changes.get(request_id))
 
 
 @router.post(
@@ -85,10 +85,10 @@ async def read_change_request(request_id: UUID, requests: ChangeRequests) -> Cha
     responses=REJECTED,
 )
 async def assess_change_request(
-    request_id: UUID, body: ChangeAssessmentRequest, requests: ChangeRequests
+    request_id: UUID, body: ChangeAssessmentRequest, changes: ChangeRequests
 ) -> ChangeRequestRead:
     """Classify it — simplification, incremental, re-architecting — and write the analysis."""
-    view = await requests.assess(
+    view = await changes.assess(
         request_id,
         body.classification,
         expected_revision=body.expected_revision,
@@ -103,10 +103,10 @@ async def assess_change_request(
     responses=REJECTED,
 )
 async def decide_change_request(
-    request_id: UUID, body: ChangeDecisionRequest, requests: ChangeRequests
+    request_id: UUID, body: ChangeDecisionRequest, changes: ChangeRequests
 ) -> ChangeRequestRead:
     """`approve` or `reject` an assessed request: `ea-approver`'s, never on one's own."""
-    view = await requests.decide(
+    view = await changes.decide(
         request_id,
         ChangeRequestAction(body.action),
         expected_revision=body.expected_revision,
@@ -119,10 +119,10 @@ async def decide_change_request(
     "/change-requests/{request_id}/close", response_model=ChangeRequestRead, responses=REJECTED
 )
 async def close_change_request(
-    request_id: UUID, body: ChangeCloseRequest, requests: ChangeRequests
+    request_id: UUID, body: ChangeCloseRequest, changes: ChangeRequests
 ) -> ChangeRequestRead:
     """Close a decided request, with the engagement an approved one led to."""
-    view = await requests.close(
+    view = await changes.close(
         request_id,
         expected_revision=body.expected_revision,
         resulting_engagement_id=body.resulting_engagement_id,
