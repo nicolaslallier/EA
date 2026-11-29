@@ -86,7 +86,7 @@ def test_s3_client_uses_the_settings_endpoint_and_default_trust() -> None:
 
 
 def test_s3_client_trusts_the_configured_ca() -> None:
-    settings = Settings(s3_ca_cert="/certs/ca.pem", **REQUIRED_SECRETS)  # type: ignore[arg-type]
+    settings = Settings(ca_cert="/certs/ca.pem", **REQUIRED_SECRETS)  # type: ignore[arg-type]
 
     client = s3_client(settings)
 

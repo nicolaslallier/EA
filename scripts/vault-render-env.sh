@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
-# Rend les SECRETS de deploy/ea.env depuis OpenBao (KV v2, infra/env) : la base
-# du mot de passe de la base et du secret S3 devient le coffre, plus une copie
-# faite à la main. Les autres lignes du fichier (chemin du CA, clé d'accès…)
-# sont laissées telles quelles. Même jeton que `make vault-env` de l'Infra.
+# Rend les SECRETS de deploy/ea.env depuis OpenBao (KV v2) : la source du mot de
+# passe de la base et du secret S3 devient le coffre, plus une copie faite à la
+# main. Deux chemins : infra/env, partagé avec l'Infra (base, S3), et infra/ea,
+# propre à EA (le worker des pipelines, docs/adr/0090). Les autres lignes du
+# fichier (clé d'accès…) sont laissées telles quelles. Même jeton que
+# `make vault-env` de l'Infra ; sa politique `ea-deploy` doit lire les deux.
+#
+# Une clé obligatoire absente arrête tout, en la nommant, et rien n'est écrit.
+# Une clé facultative (celle d'une flow que la stack ne sert pas par défaut)
+# est rendue si le coffre la porte ; sinon la stack applique son défaut, et le
+# worker refuse de démarrer en la nommant si une flow servie l'exige.
 #
 # Usage : scripts/vault-render-env.sh   (EA_STACK_ENV, INFRA_DIR, VAULT_URL)
 # Dans GitHub Actions (docs/adr/0044) : BAO_TOKEN vient d'un secret du dépôt et
@@ -14,11 +21,15 @@ cd "$(dirname "$0")/.."
 OUT="${EA_STACK_ENV:-deploy/ea.env}"
 INFRA_DIR="${INFRA_DIR:-$HOME/OpenCode/Infra}"
 VAULT_URL="${VAULT_URL:-https://vault.infra.famillelallier.net}"
-# variable de la stack EA <- clé du coffre
-MAP="EA_POSTGRES_PASSWORD=EA_DB_PASSWORD EA_S3_SECRET_KEY=EA_S3_SECRET_KEY"
+# variable de la stack EA <- clé du coffre, par chemin
+ENV_REQUIRED="EA_POSTGRES_PASSWORD=EA_DB_PASSWORD EA_S3_SECRET_KEY=EA_S3_SECRET_KEY"
 # Réglages facultatifs (docs/adr/0082) : rendus si le coffre les porte, sinon la
 # stack applique son défaut. Une valeur objet (JSON) s'écrit sur une ligne.
-OPTIONAL="EA_QUALITY_REQUIRED=EA_QUALITY_REQUIRED EA_APPROVAL_SEPARATION=EA_APPROVAL_SEPARATION"
+ENV_OPTIONAL="EA_QUALITY_REQUIRED=EA_QUALITY_REQUIRED EA_APPROVAL_SEPARATION=EA_APPROVAL_SEPARATION"
+# Le worker et son serveur Prefect (docs/adr/0090) : utiles à toute flow servie.
+# Les secrets propres à une flow (PIPELINES_GITHUB_TOKEN…) iront dans EA_OPTIONAL.
+EA_REQUIRED="PIPELINES_EA_CLIENT_SECRET=PIPELINES_EA_CLIENT_SECRET EA_PREFECT_AUTH_STRING=EA_PREFECT_AUTH_STRING"
+EA_OPTIONAL=""
 
 die() { echo "vault-render-env.sh: $*" >&2; exit 1; }
 CA="${VAULT_CA_CERT:-$INFRA_DIR/certs/infra-ca.crt}"
@@ -37,29 +48,42 @@ printf 'header = "X-Vault-Token: %s"\n' "$BAO_TOKEN" \
   || echo "vault-render-env.sh: jeton non renouvelé (pas de bail ?) — lecture quand même." >&2
 
 # Le jeton passe par un fichier de config curl lu sur stdin, jamais par argv.
-secret="$(printf 'header = "X-Vault-Token: %s"\n' "$BAO_TOKEN" \
-  | curl -fsS -m 10 --cacert "$CA" -K - "$VAULT_URL/v1/infra/data/env" \
-  | jq -c .data.data)" || die "coffre illisible (scellé ? jeton expiré ?)."
+read_path() { # <chemin KV, ex. infra/env> — ses clés, en JSON
+  printf 'header = "X-Vault-Token: %s"\n' "$BAO_TOKEN" \
+    | curl -fsS -m 10 --cacert "$CA" -K - "$VAULT_URL/v1/${1%%/*}/data/${1#*/}" \
+    | jq -c .data.data
+}
 
 [ -f "$OUT" ] || : > "$OUT"
 chmod 600 "$OUT"
 tmpdir="$(mktemp -d)"; trap 'rm -rf "$tmpdir"' EXIT
 tmp="$tmpdir/env"
 cp "$OUT" "$tmp"
-for pair in $MAP; do
-  var="${pair%%=*}"; key="${pair#*=}"
-  val="$(jq -er --arg k "$key" '.[$k]' <<<"$secret")" || die "clé $key absente de infra/env."
-  grep -v "^$var=" "$tmp" > "$tmpdir/env.n" || true
-  printf '%s=%s\n' "$var" "$val" >> "$tmpdir/env.n"; mv "$tmpdir/env.n" "$tmp"
-  echo "  $var <- infra/env:$key"
-done
-for pair in $OPTIONAL; do
-  var="${pair%%=*}"; key="${pair#*=}"
-  jq -e --arg k "$key" 'has($k)' <<<"$secret" >/dev/null || continue
-  val="$(jq -r --arg k "$key" '.[$k] | if type == "string" then . else tojson end' <<<"$secret")"
-  case "$val" in *$'\n'*) die "clé $key de infra/env sur plusieurs lignes.";; esac
-  grep -v "^$var=" "$tmp" > "$tmpdir/env.n" || true
-  printf '%s=%s\n' "$var" "$val" >> "$tmpdir/env.n"; mv "$tmpdir/env.n" "$tmp"
-  echo "  $var <- infra/env:$key"
-done
+
+put() { # <variable> <valeur> — remplace la ligne de la variable dans $tmp
+  grep -v "^$1=" "$tmp" > "$tmpdir/env.n" || true
+  printf '%s=%s\n' "$1" "$2" >> "$tmpdir/env.n"; mv "$tmpdir/env.n" "$tmp"
+}
+
+render() { # <chemin> <obligatoires> <facultatives>
+  local path="$1" secret pair var key val
+  secret="$(read_path "$path")" || die "$path illisible (scellé ? jeton expiré ? chemin absent ? politique ea-deploy ?)."
+  for pair in $2; do
+    var="${pair%%=*}"; key="${pair#*=}"
+    val="$(jq -er --arg k "$key" '.[$k]' <<<"$secret")" || die "clé $key absente de $path."
+    put "$var" "$val"
+    echo "  $var <- $path:$key"
+  done
+  for pair in $3; do
+    var="${pair%%=*}"; key="${pair#*=}"
+    jq -e --arg k "$key" 'has($k)' <<<"$secret" >/dev/null || continue
+    val="$(jq -r --arg k "$key" '.[$k] | if type == "string" then . else tojson end' <<<"$secret")"
+    case "$val" in *$'\n'*) die "clé $key de $path sur plusieurs lignes.";; esac
+    put "$var" "$val"
+    echo "  $var <- $path:$key"
+  done
+}
+
+render infra/env "$ENV_REQUIRED" "$ENV_OPTIONAL"
+render infra/ea "$EA_REQUIRED" "$EA_OPTIONAL"
 cat "$tmp" > "$OUT"

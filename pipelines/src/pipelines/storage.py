@@ -13,24 +13,24 @@ from pipelines.settings import Settings
 
 
 def s3_client(settings: Settings) -> Minio:
-    """A MinIO client, trusting `s3_ca_cert` when the endpoint's CA is a private one."""
+    """A MinIO client, trusting `ca_cert` when the endpoint's CA is a private one."""
     http_client = None
-    if settings.s3_ca_cert:
+    if settings.ca_cert:
         # Minio's own pool, with the CA swapped: a bare `PoolManager` would
         # also drop its timeout and its retries on a 5xx.
         http_client = urllib3.PoolManager(
             timeout=urllib3.Timeout(connect=300, read=300),
             maxsize=10,
             cert_reqs="CERT_REQUIRED",
-            ca_certs=settings.s3_ca_cert,
+            ca_certs=settings.ca_cert,
             retries=urllib3.Retry(
                 total=5, backoff_factor=0.2, status_forcelist=[500, 502, 503, 504]
             ),
         )
     return Minio(
         settings.s3_endpoint,
-        access_key=settings.s3_access_key.get_secret_value(),
-        secret_key=settings.s3_secret_key.get_secret_value(),
+        access_key=settings.require("s3_access_key").get_secret_value(),
+        secret_key=settings.require("s3_secret_key").get_secret_value(),
         secure=settings.s3_secure,
         http_client=http_client,
     )

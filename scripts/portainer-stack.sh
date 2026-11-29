@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pilote la stack « ea » (deploy/ea.stack.yml) par l'API du Portainer de
-# l'Infra. Portainer clone GitHub main pour le fichier de stack et tire les deux
+# l'Infra. Portainer clone GitHub main pour le fichier de stack et tire les trois
 # images de GHCR, construites par le workflow Images (docs/adr/0079) : rien de
 # ce poste n'est monté, seules les variables de deploy/ea.env partent avec la
 # requête, plus les digests des images que `up` résout. Même mécanique que
@@ -15,7 +15,8 @@
 # Usage : scripts/portainer-stack.sh up|down|restart|delete|selftest
 #   up      crée la stack, ou la redéploie depuis main, avec les images que
 #           EA_IMAGE_TAG désigne sur GHCR (`latest` par défaut), épinglées par
-#           digest ; EA_BACKEND_DIGEST / EA_FRONTEND_DIGEST les imposent
+#           digest ; EA_BACKEND_DIGEST / EA_FRONTEND_DIGEST / EA_PIPELINES_DIGEST
+#           les imposent
 #   down    arrête la stack (elle reste déclarée dans Portainer)
 #   restart arrête puis relance la stack : les conteneurs sont recréés depuis la
 #           définition que Portainer détient déjà — ni clone de main, ni autre
@@ -29,12 +30,12 @@ REPO_URL=https://github.com/nicolaslallier/EA
 REF=refs/heads/main
 DEFAULT_ENDPOINT_ID=7 # le Mac mini dans Portainer
 COMPOSE_FILE=deploy/ea.stack.yml
-# Les deux images, construites par .github/workflows/images.yml (docs/adr/0079).
-# Publiques : le mini les tire sans identifiants, et ce script lit leurs digests
-# avec un jeton anonyme.
+# Les trois images, construites par .github/workflows/images.yml (docs/adr/0079) :
+# l'API, le SPA et le worker des pipelines (docs/adr/0090). Publiques : le mini
+# les tire sans identifiants, et ce script lit leurs digests avec un jeton anonyme.
 REGISTRY=ghcr.io
 IMAGE=nicolaslallier/ea
-COMPONENTS=(backend frontend)
+COMPONENTS=(backend frontend pipelines)
 STACK_ENV="${EA_STACK_ENV:-deploy/ea.env}"
 PORTAINER_ENV="${PORTAINER_ENV_FILE:-.portainer.env}"
 CURL_IMAGE=curlimages/curl:8.5.0@sha256:08e466006f0860e54fc299378de998935333e0e130a15f6f98482e9f8dab3058

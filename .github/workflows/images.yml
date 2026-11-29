@@ -1,6 +1,13 @@
-# Construit les deux images de la stack « ea » et les pousse sur GHCR
-# (docs/adr/0079). La stack ne construit plus rien : le Mac mini est un
-# environnement *Agent* de Portainer, où le build de compose échoue.
+# Construit les trois images de la stack « ea » — l'API, le SPA et le worker
+# des pipelines (docs/adr/0090) — et les pousse sur GHCR (docs/adr/0079). La
+# stack ne construit plus rien : le Mac mini est un environnement *Agent* de
+# Portainer, où le build de compose échoue.
+#
+# Premier passage d'un nouveau composant : GHCR crée son paquet *privé*, que le
+# mini ne peut pas tirer ni `make app-up` lire anonymement. Le paquet se crée
+# donc AVANT la fusion qui le rend exigé par la stack — `gh workflow run
+# images.yml --ref <branche>` pousse sha-<commit de la branche> sans toucher
+# `latest` ni déclencher Deploy (qui ne suit que main) — puis on le rend public.
 #
 # Runners hébergés par GitHub seulement : ce workflow ne touche ni Portainer
 # ni le runner `ea`. Le workflow Deploy le suit (workflow_run) et déploie le
@@ -30,7 +37,7 @@ permissions:
 
 env:
   # Le nom que deploy/ea.stack.yml et scripts/portainer-stack.sh tirent,
-  # suivi de -backend ou -frontend.
+  # suivi de -backend, -frontend ou -pipelines.
   IMAGE: ghcr.io/nicolaslallier/ea
   # Publics, et écrits dans le bundle par Vite : le SPA est servi sous le nom du
   # vhost, l'API sous /api sur la même origine, le realm et le client du
@@ -51,7 +58,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        component: [backend, frontend]
+        component: [backend, frontend, pipelines]
         platform:
           - { arch: amd64, runner: ubuntu-latest }
           - { arch: arm64, runner: ubuntu-24.04-arm }
@@ -91,7 +98,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        component: [backend, frontend]
+        component: [backend, frontend, pipelines]
     steps:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 

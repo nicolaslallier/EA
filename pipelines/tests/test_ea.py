@@ -88,7 +88,7 @@ def test_ea_client_carries_the_settings_base_url_and_timeout() -> None:
 
 def test_ea_client_trusts_the_infra_ca_without_a_deprecated_verify_path() -> None:
     # httpx 0.28 deprecates `verify="<path>"`; the CA goes in an SSLContext.
-    settings = Settings(s3_ca_cert=certifi.where(), **REQUIRED_SECRETS)  # type: ignore[arg-type]
+    settings = Settings(ca_cert=certifi.where(), **REQUIRED_SECRETS)  # type: ignore[arg-type]
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
