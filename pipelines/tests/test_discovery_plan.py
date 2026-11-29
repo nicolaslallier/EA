@@ -169,7 +169,10 @@ class TestWhatIsDiscovered:
         assert "ip_address" not in network.properties
 
     def test_a_network_without_a_subnet_carries_no_prefix(self) -> None:
-        environment = an_environment(networks=[{"name": "host", "driver": "host", "subnets": []}])
+        environment = an_environment(
+            services=[a_service(networks=["host"])],
+            networks=[{"name": "host", "driver": "host", "subnets": []}],
+        )
 
         done = plan(inventory(environment), [], DAY, POLICY)
 
@@ -180,10 +183,11 @@ class TestWhatIsDiscovered:
 
     def test_a_prefix_is_written_in_its_canonical_spelling_and_a_bad_one_not_at_all(self) -> None:
         environment = an_environment(
+            services=[a_service(networks=["a", "b"])],
             networks=[
                 {"name": "a", "driver": "bridge", "subnets": ["10.1.2.3/24"]},
                 {"name": "b", "driver": "bridge", "subnets": ["nonsense"]},
-            ]
+            ],
         )
 
         done = plan(inventory(environment), [], DAY, POLICY)
@@ -561,4 +565,106 @@ def test_a_known_element_without_a_key_of_this_flow_is_ignored() -> None:
 
     done = plan(inventory(), known, DAY, POLICY)
 
+    assert writes(done) == 0
+
+
+class TestOnlyWhatAServiceUses:
+    """docs/adr/0092: a network, a volume, a stack or a node no service uses is not modelled."""
+
+    def test_unused_networks_volumes_and_stacks_are_not_created(self) -> None:
+        environment = an_environment(
+            stacks=[
+                {"name": "ea", "status": "running", "git_url": None},
+                {"name": "arretee", "status": "stopped", "git_url": None},
+            ],
+            networks=[
+                {"name": "infra-net", "driver": "bridge", "subnets": ["172.20.0.0/16"]},
+                {"name": "bridge", "driver": "bridge", "subnets": ["172.17.0.0/16"]},
+                {"name": "host", "driver": "host", "subnets": []},
+                {"name": "none", "driver": "null", "subnets": []},
+            ],
+            volumes=[{"name": "ea_data", "driver": "local"}, {"name": "vieux", "driver": "local"}],
+        )
+
+        done = plan(inventory(environment), [], DAY, POLICY)
+
+        names = {c.desired.name for c in done.creates}
+        for unused in (
+            "bridge @ Mac-mini",
+            "host @ Mac-mini",
+            "none @ Mac-mini",
+            "vieux @ Mac-mini",
+            "arretee @ Mac-mini",
+        ):
+            assert unused not in names
+        assert {"infra-net @ Mac-mini", "ea_data @ Mac-mini", "ea @ Mac-mini"} <= names
+
+    def test_a_node_without_any_service_is_not_created(self) -> None:
+        done = plan(inventory(empty_environment()), [], DAY, POLICY)
+
+        assert done.creates == ()
+
+    def test_no_planned_element_is_left_without_a_link(self) -> None:
+        """What `check_orphans` would report: an element no link touches."""
+        environment = an_environment(
+            services=[
+                a_service(),
+                a_service(service="worker", networks=[], volumes=[], image_repository=None),
+            ],
+            stacks=[
+                {"name": "ea", "status": "running", "git_url": None},
+                {"name": "seule", "status": "stopped", "git_url": None},
+            ],
+            networks=[
+                {"name": "infra-net", "driver": "bridge", "subnets": ["172.20.0.0/16"]},
+                {"name": "bridge", "driver": "bridge", "subnets": ["172.17.0.0/16"]},
+            ],
+            volumes=[{"name": "ea_data", "driver": "local"}, {"name": "vieux", "driver": "local"}],
+        )
+        studio = empty_environment(id=2, name="Mac-Studio")
+
+        done = plan(inventory(environment, studio), [], DAY, POLICY)
+
+        linked = {end for link in done.links for end in (link.source_key, link.target_key)}
+        assert done.creates
+        assert {c.desired.key for c in done.creates} <= linked
+
+    def test_a_network_no_longer_used_drifts_like_anything_else(self) -> None:
+        services = many_services(9)
+        environment = an_environment(
+            services=[*services, a_service(volumes=[])], stacks=[], volumes=[]
+        )
+        known = known_after([(DAY, environment)])
+        unused = an_environment(
+            services=[*services, a_service(networks=[], volumes=[])], stacks=[], volumes=[]
+        )
+
+        done = plan(inventory(unused), known, DAY, POLICY)
+
+        network = by_key(known, "portainer:env:7:network:infra-net")
+        marked = [u for u in done.updates if u.element_id == network.id]
+        assert [dict(u.set) for u in marked] == [{"discovery_missing_since": "2026-12-01"}]
+
+
+def test_an_image_of_an_environment_gone_from_the_inventory_is_never_marked() -> None:
+    """B1: env 2 vanished from the answer altogether — a doubt, like `unreachable`.
+
+    Five images in all, one gone: 0.2, under the ratio — only the doubt may protect it.
+    """
+    mini = env_of([a_service(service=f"s{n}", networks=[], volumes=[]) for n in range(4)])
+    studio = an_environment(
+        id=2,
+        name="Mac-Studio",
+        services=[a_service(project="seul", service="studio", networks=[], volumes=[])],
+        stacks=[],
+        networks=[],
+        volumes=[],
+    )
+    known = known_after([(DAY, mini)])
+    known = apply(plan(inventory(mini, studio), known, DAY, POLICY), known)
+
+    done = plan(inventory(mini), known, DAY + timedelta(days=10), POLICY)
+
+    image = by_key(known, "image:ghcr.io/nicolaslallier/seul-studio")
+    assert not [u for u in done.updates if u.element_id == image.id]
     assert writes(done) == 0

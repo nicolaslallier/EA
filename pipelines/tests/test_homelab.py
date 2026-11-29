@@ -77,6 +77,10 @@ class FakeEa:
     refuse_patch: dict[str, tuple[int, str]] = field(default_factory=dict)
     frozen: bool = False
     refuse_links: bool = False
+    #: The POST /elements numbered so (1-based) answers a 500, as a sick API would.
+    fail_create_at: int | None = None
+    refuse_metamodel: bool = False
+    creates_seen: int = 0
     permitted: dict[tuple[str, str], list[str]] = field(default_factory=lambda: dict(PERMITTED))
     calls: list[tuple[str, str]] = field(default_factory=list)
 
@@ -115,6 +119,9 @@ class FakeEa:
                 200, json={"items": page, "total": len(items), "limit": 200, "offset": 0}
             )
         if (method, path) == ("POST", "/elements"):
+            self.creates_seen += 1
+            if self.creates_seen == self.fail_create_at:
+                return httpx.Response(500, json={"error": "internal_error", "detail": "boom"})
             if any(
                 e["name"] == body["name"] and e["element_type"] == body["element_type"]
                 for e in self.elements.values()
@@ -143,6 +150,8 @@ class FakeEa:
                 self.elements[identifier]["package_id"] = body["package_id"]
             return httpx.Response(204)
         if (method, path) == ("GET", "/metamodel/relationships"):
+            if self.refuse_metamodel:
+                return httpx.Response(403, json={"error": "not_authorised", "detail": "no"})
             pair = (request.url.params["source"], request.url.params["target"])
             return httpx.Response(200, json=self.permitted.get(pair, ["association"]))
         if (method, path) == ("GET", "/relationships"):
@@ -467,3 +476,32 @@ class TestTheSeams:
 
         assert homelab.read_inventory_now().environments[0].name == "Mac-mini"
         assert closed == [True]
+
+
+def test_what_was_created_before_a_failure_is_filed_and_listed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B2: a create that fails for good stops the run — after the ones before it are filed."""
+    world.ea.fail_create_at = 3
+    monkeypatch.setattr(homelab.create_one, "retries", 0)
+
+    state = run(dry_run=False)
+
+    assert state.is_failed()
+    created = list(world.ea.elements.values())
+    assert len(created) == 2
+    assert all(world.ea.path_of(e["id"]).startswith("Homelab / Découvert") for e in created)
+    listed = rows(state)
+    assert [r["outcome"] for r in listed if r["action"] == "create"] == ["created", "created"]
+    assert {r["outcome"] for r in listed if r["action"] == "file"} == {"filed"}
+    assert homelab.written(listed) == 4  # two creates, two packages filed
+
+
+def test_a_metamodel_that_refuses_is_a_row_not_a_failure(world: World) -> None:
+    world.ea.refuse_metamodel = True
+
+    state = run(dry_run=False)
+
+    assert state.is_completed()
+    links = [r for r in rows(state) if r["action"] == "link"]
+    assert len(links) == 5 and {r["outcome"] for r in links} == {"not_authorised"}

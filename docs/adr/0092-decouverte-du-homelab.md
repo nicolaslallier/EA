@@ -69,6 +69,13 @@ déjà *sa* clé, et c'est le sien.
 | réseau | `communication_network`, `cidr` + `vrf = docker:<env>`, aucune adresse de conteneur | service — `association` → réseau | `Homelab / Découvert / <env>` |
 | volume nommé | `artifact` | service — `association` → volume | idem |
 
+**Seul ce qu'un service utilise est modélisé.** Un nœud sans aucun service, une pile qui n'en
+groupe aucun, un réseau (`bridge`, `host`, `none` quand rien n'y est branché) ou un volume nommé
+qu'aucun service n'utilise ne sont pas créés : ce seraient des orphelins au sens de la règle de
+qualité `orphan` (`check_orphans`), et un test vérifie que le plan n'en produit aucun. Un élément
+déjà découvert qui n'est plus utilisé n'est pas supprimé : il suit la dérive comme le reste
+(marqué manquant, puis retiré).
+
 Chaque liste se termine par `association`. **Le type n'est pas affirmé par la flow** : elle demande
 `GET /metamodel/relationships?source=&target=` une fois par paire de types et prend le premier de sa
 liste que le métamodèle permet ; aucune règle n'est recopiée. Une paire sans aucun type permis est une
@@ -103,7 +110,8 @@ qu'on édite rarement. Le correctif propre est un `PATCH` de fusion des proprié
   `valid_until` posé par une personne n'est jamais défait, ni écrasé** : un élément qu'elle a daté
   reste marqué manquant, pas retiré.
 - Environnement `unreachable`, ou qui n'est plus dans l'inventaire : **rien** de ce qui en vient
-  n'est touché, un avis le dit. Une image n'est marquée que si aucun environnement n'est en doute.
+  n'est touché, un avis le dit. Une image n'est marquée que si aucun environnement n'est en doute —
+  ni `unreachable`, ni connu d'EA et absent de la réponse.
 - Plus de `PIPELINES_DRIFT_MAX_RATIO` (0,3) des éléments actifs d'un environnement manquants d'un
   coup : aucun n'est marqué, un avis le dit (Colima arrêté sur le mini, le 2026-11-29, est exactement
   ce cas). Un élément qui revient revient quand même.
@@ -113,8 +121,12 @@ qu'on édite rarement. Le correctif propre est un `PATCH` de fusion des proprié
 `EaClient` n'a aucune méthode de suppression ; `test_ea_discovery.py` lit sa source (aucune méthode
 `delete*`/`remove*`, aucun `.delete(`, aucun `DELETE`, aucun `request(` générique). Un refus de l'API
 — 403 d'un élément approuvé, 409 `package_frozen`, 409 `duplicate`, 422 IPAM ou de validité — devient
-une ligne de l'artefact et le passage continue. Seule une façade illisible (jeton refusé, 5xx, contrat
-changé) fait échouer le passage, **avant toute écriture**.
+une ligne de l'artefact et le passage continue ; un refus de `GET /metamodel/relationships` aussi,
+sur chaque lien de la paire. Une façade illisible (jeton refusé, 5xx, contrat changé) fait échouer le
+passage **avant toute écriture**. Une panne de l'API au milieu (un 5xx après les trois essais d'une
+tâche) le fait échouer aussi, mais les lignes déjà écrites restent dans l'artefact (elles sont
+ajoutées au fil de l'eau) et **ce qui a été créé est rangé avant l'arrêt** : la création se fait dans
+un `try`, le rangement dans son `finally`, puisqu'un élément n'est rangé qu'à sa création.
 
 ### `dry_run`, vrai par défaut
 
@@ -133,8 +145,11 @@ liens existants) et liste chaque création, rangement, mise à jour et lien qu'u
   `PIPELINES_DRIFT_GRACE_DAYS`, `PIPELINES_DRIFT_MAX_RATIO`, et un `extra_hosts`
   `inventaire.infra.famillelallier.net:192.168.2.10` (le NGINX du laptop, certificat de la CA déjà montée).
 - `scripts/vault-render-env.sh` rend ces quatre réglages depuis `infra/ea` quand le coffre les porte
-  (`EA_OPTIONAL`). `PIPELINES_FLOWS` n'y est pas ajouté : la liste servie en production ne change pas
-  avec ce lot.
+  (`EA_OPTIONAL`), et `PIPELINES_FLOWS` aussi : la liste des flows servies se choisit dans le coffre,
+  sans commit. Absente du coffre, la pile garde son défaut (`rafraichir-references`) : la fusion ne
+  change pas ce que sert la production.
+- `PIPELINES_INVENTORY_URL` doit être en `https://` : le jeton est porteur, le client refuse avant de
+  l'envoyer.
 - **Correctif au passage** : `portainer-stack.sh` nommait chaque variable de la pile dont la valeur
   contredit son défaut `:-`, valeur comprise, dans le journal du Deploy. Un défaut vide (`${VAR:-}`)
   était compté comme un défaut : `EA_EXTERNAL_TOKENS` — et maintenant le jeton d'inventaire — y
@@ -165,6 +180,21 @@ liens existants) et liste chaque création, rangement, mise à jour et lien qu'u
 - Bruit d'audit et de revue borné par « écrire seulement ce qui change » ; à mesurer après une
   semaine. Un élément découvert puis approuvé refusera les mises à jour suivantes (403) : chaque refus
   est une ligne, nuit après nuit, tant qu'il n'est pas rouvert.
+- **Les liens ne sont jamais retirés.** Un service qui quitte un réseau garde son association : la
+  flow n'écrit que des liens, ne les compare pas. Un lien périmé se retire à la main.
+- **Un périmètre de trois éléments actifs ou moins ne peut jamais rien retirer** avec le ratio par
+  défaut (0,3) : un seul manquant fait déjà au moins un tiers. Un petit environnement se nettoie à
+  la main, ou avec un `PIPELINES_DRIFT_MAX_RATIO` plus large.
+- **Un réseau recréé avec le même `cidr`** (nouveau nom, nouvelle clé) bute sur
+  `uq_elements_vrf_cidr` tant que l'ancien porte encore ce préfixe : création refusée (409
+  `duplicate`), une ligne par nuit, jusqu'à ce que l'ancien soit retiré et son `cidr` effacé à la main.
+- **Un environnement réenregistré dans Portainer sous un autre id** change toutes ses clés : la flow
+  tente de recréer ses éléments sous les mêmes noms et bute sur les homonymes (409 `duplicate`), pendant
+  que les anciens dérivent. Réenregistrer un environnement demande un nettoyage à la main.
+- **Revenir au passage à blanc**, c'est écrire `PIPELINES_DISCOVERY_DRY_RUN=true` dans `infra/ea` et
+  redéployer — pas supprimer la clé : `vault-render-env.sh` ne retire pas une ligne que le coffre ne
+  porte plus d'un `ea.env` existant, et le Deploy repart de zéro, mais `make app-up` depuis un poste
+  garderait l'ancienne valeur.
 - Changer la carte (un type) est une migration de données : un élément ne change pas de type par
   l'API.
 - Le premier passage réel crée de l'ordre d'une centaine d'éléments et leurs liens, un événement

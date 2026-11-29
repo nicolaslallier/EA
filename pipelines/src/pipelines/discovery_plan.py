@@ -16,9 +16,10 @@ that is not its own is never in what it changes.
 **The ArchiMate map** (`plan-vague4.md` § 1.5): a Portainer environment is a `node`, a stack a
 `grouping`, a compose service `system_software`, an image an `artifact` (one per repository,
 whatever the host), a network a `communication_network` carrying `cidr` and `vrf` (never a
-container's address), a named volume an `artifact`. Which relationship links two of them is not
-decided here: each link carries an order of preference, and the flow takes the first the
-metamodel permits — `association` last.
+container's address), a named volume an `artifact`. Only what a service uses is modelled — no
+node without a service, no stack, network or volume no service is on — so nothing planned is an
+orphan. Which relationship links two of them is not decided here: each link carries an order of
+preference, and the flow takes the first the metamodel permits — `association` last.
 
 **Drift in two steps, never on a doubt.** Absent from a reachable environment: marked
 `discovery_missing_since`. Still absent `grace_days` later: retired — `valid_until` is the day it
@@ -185,7 +186,12 @@ def plan(inventory: Inventory, known: Sequence[Known], today: date, policy: Drif
     for scope in sorted(scopes):
         members = scopes[scope]
         if scope == "images":
-            certain = bool(inventory.environments) and len(reachable) == len(listed)
+            # An image may run on any host: one in doubt — unreachable, or known to EA and
+            # gone from the answer altogether — and no image is marked.
+            vanished = any(other != "images" and int(other) not in listed for other in scopes)
+            certain = (
+                bool(inventory.environments) and len(reachable) == len(listed) and not vanished
+            )
             label = "images"
         else:
             env_id = int(scope)
@@ -350,9 +356,19 @@ def _environment(environment: Environment, desired: dict[str, Desired], links: s
             )
         )
 
+    # Only what a service uses is modelled (docs/adr/0092): a node with no service, a stack
+    # that groups none, a network or a volume no service is on would each be an orphan.
+    if not environment.services:
+        return
+    used_projects = {s.compose_project for s in environment.services}
+    used_networks = {n for s in environment.services for n in s.networks}
+    used_volumes = {v for s in environment.services for v in s.volumes}
+
     add("environment", root, f"docker @ {name}", "le moteur Docker", {})
     stacks: dict[str, str] = {}
     for stack in environment.stacks:
+        if stack.name not in used_projects:
+            continue
         key = f"{root}:stack:{stack.name}"
         add(
             "stack",
@@ -364,6 +380,8 @@ def _environment(environment: Environment, desired: dict[str, Desired], links: s
         stacks[stack.name] = key
     networks: dict[str, str] = {}
     for network in environment.networks:
+        if network.name not in used_networks:
+            continue
         key = f"{root}:network:{network.name}"
         cidr = next((c for c in map(_prefix, network.subnets) if c is not None), None)
         add(
@@ -376,7 +394,7 @@ def _environment(environment: Environment, desired: dict[str, Desired], links: s
         networks[network.name] = key
     volumes: dict[str, str] = {}
     for volume in environment.volumes:
-        if _ANONYMOUS.match(volume.name):
+        if _ANONYMOUS.match(volume.name) or volume.name not in used_volumes:
             continue
         key = f"{root}:volume:{volume.name}"
         add("volume", key, f"{volume.name} @ {name}", f"le volume Docker {volume.name}", {})

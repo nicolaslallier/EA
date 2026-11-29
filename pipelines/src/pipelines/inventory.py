@@ -141,6 +141,10 @@ class InventoryClient:
 def inventory_client(settings: Settings) -> InventoryClient:
     """The facade's client: its URL, its token, the Infra CA, no redirect, no proxy."""
     token = settings.require("inventory_token")
+    if not settings.inventory_url.lower().startswith("https://"):
+        # The token is a bearer: over plain HTTP anyone on the LAN would read it.
+        msg = f"{ENV_PREFIX}INVENTORY_URL must be an https:// address"
+        raise ValueError(msg)
     verify: ssl.SSLContext | bool = (
         ssl.create_default_context(cafile=settings.ca_cert) if settings.ca_cert else True
     )

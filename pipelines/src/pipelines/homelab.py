@@ -15,8 +15,9 @@ plan out through the EA REST API — never `/mcp`, never a repository (docs/adr/
   no method that could do more.
 * **A refusal is a line, not a failure.** An approved element (403), a frozen package
   (409 `package_frozen`), a name a person already gave to another element (409 `duplicate`: never
-  adopted) — each is a row of the table artifact, and the run goes on. Only an inventory that
-  cannot be read fails the run, before anything is written.
+  adopted) — each is a row of the table artifact, and the run goes on. An inventory that cannot
+  be read fails the run before anything is written; an API failing midway fails it too, but the
+  rows already written stay in the artifact and what was created is filed first.
 * **`dry_run`, true by default**, reads everything, writes nothing, and lists in the artifact
   what a real run would do. The scheduled deployment takes it from `PIPELINES_DISCOVERY_DRY_RUN`.
 """
@@ -139,8 +140,12 @@ def file_in(path: tuple[str, ...], element_ids: list[str]) -> str:
 
 
 @task(retries=2, retry_delay_seconds=_RETRY_DELAYS, cache_policy=NONE)
-def permitted(source_type: str, target_type: str) -> tuple[str, ...]:
-    return _run.get().permitted_relationships(source_type, target_type)
+def permitted(source_type: str, target_type: str) -> tuple[str, ...] | str:
+    """The relationships the metamodel permits for the pair, or the code of its refusal."""
+    try:
+        return _run.get().permitted_relationships(source_type, target_type)
+    except EaRefused as refusal:
+        return refusal.code
 
 
 @task(retries=2, retry_delay_seconds=_RETRY_DELAYS, cache_policy=NONE)
@@ -168,13 +173,13 @@ def decouvrir_homelab(dry_run: bool = True) -> None:
         with closing(ea()) as client, _running(client):
             known = read_known()
             done = plan(found, known, today(), policy())
-            rows += _carry_out(done, known, dry_run)
+            _carry_out(done, known, dry_run, rows)
     finally:
-        writes = sum(row["outcome"] in _WRITTEN for row in rows)
+        # `rows` is filled in place: a run that fails halfway still lists what it did.
         logger.info(
             "decouvrir-homelab: %d row(s), %d write(s)%s",
             len(rows),
-            writes,
+            written(rows),
             " (dry run: nothing written)" if dry_run else "",
         )
         create_table_artifact(
@@ -191,6 +196,11 @@ def decouvrir_homelab(dry_run: bool = True) -> None:
 _WRITTEN = frozenset({"created", "updated", "filed"})
 
 
+def written(rows: list[Row]) -> int:
+    """How many rows of the artifact are a write that happened (a link created counts)."""
+    return sum(row["outcome"] in _WRITTEN for row in rows)
+
+
 @contextmanager
 def _running(client: EaClient) -> Iterator[None]:
     token = _run.set(client)
@@ -200,28 +210,33 @@ def _running(client: EaClient) -> Iterator[None]:
         _run.reset(token)
 
 
-def _carry_out(done: Plan, known: list[Known], dry_run: bool) -> list[Row]:
-    rows: list[Row] = [
+def _carry_out(done: Plan, known: list[Known], dry_run: bool, rows: list[Row]) -> None:
+    """Carry `done` out, appending to `rows` as it goes — never building a list it returns."""
+    rows += [
         _row(f"notice:{notice.kind}", notice.scope, "", notice.detail) for notice in done.notices
     ]
     ids: dict[str, str] = {k.properties[KEY]: k.id for k in known if KEY in k.properties}
     to_file: dict[tuple[str, ...], list[str]] = {}
 
-    for create in done.creates:
-        desired = create.desired
+    try:
+        for create in done.creates:
+            desired = create.desired
+            if dry_run:
+                rows.append(_row("create", desired.name, desired.key, "planned"))
+                continue
+            outcome, element_id = create_one(desired)
+            rows.append(_row("create", desired.name, desired.key, outcome))
+            if element_id is not None:
+                ids[desired.key] = element_id
+                to_file.setdefault(desired.package, []).append(element_id)
+    finally:
+        # Filed even when a create failed for good: an element is filed at its creation
+        # only, so one left at the root now would stay there.
         if dry_run:
-            rows.append(_row("create", desired.name, desired.key, "planned"))
-            continue
-        outcome, element_id = create_one(desired)
-        rows.append(_row("create", desired.name, desired.key, outcome))
-        if element_id is not None:
-            ids[desired.key] = element_id
-            to_file.setdefault(desired.package, []).append(element_id)
-    if dry_run:
-        for path in sorted({c.desired.package for c in done.creates}):
-            rows.append(_row("file", " / ".join(path), "", "planned"))
-    for path, element_ids in sorted(to_file.items()):
-        rows.append(_row("file", " / ".join(path), "", file_in(path, element_ids)))
+            for path in sorted({c.desired.package for c in done.creates}):
+                rows.append(_row("file", " / ".join(path), "", "planned"))
+        for path, element_ids in sorted(to_file.items()):
+            rows.append(_row("file", " / ".join(path), "", file_in(path, element_ids)))
 
     for update in done.updates:
         what = "+".join(update.reasons)
@@ -231,25 +246,27 @@ def _carry_out(done: Plan, known: list[Known], dry_run: bool) -> list[Row]:
 
     names = {c.desired.key: c.desired.name for c in done.creates}
     names.update({k.properties[KEY]: k.name for k in known if KEY in k.properties})
-    choices: dict[tuple[str, str], tuple[str, ...]] = {}
+    choices: dict[tuple[str, str], tuple[str, ...] | str] = {}
     for link in done.links:
         rows += _link(link, ids, names, choices, dry_run)
-    return rows
 
 
 def _link(
     link: Link,
     ids: Mapping[str, str],
     names: Mapping[str, str],
-    choices: dict[tuple[str, str], tuple[str, ...]],
+    choices: dict[tuple[str, str], tuple[str, ...] | str],
     dry_run: bool,
 ) -> list[Row]:
     pair = (link.source_type, link.target_type)
     if pair not in choices:
         choices[pair] = permitted(*pair)
-    chosen = next((r for r in link.preferences if r in choices[pair]), None)
     source_name = names.get(link.source_key, link.source_key)
     label = f"{source_name} -> {names.get(link.target_key, link.target_key)}"
+    answer = choices[pair]
+    if isinstance(answer, str):
+        return [_row("link", label, link.source_key, answer)]
+    chosen = next((r for r in link.preferences if r in answer), None)
     if chosen is None:
         return [_row("link", label, link.source_key, "no_permitted_relationship")]
     source_id, target_id = ids.get(link.source_key), ids.get(link.target_key)

@@ -877,7 +877,11 @@ def test_the_discovery_settings_are_rendered_from_infra_ea_when_it_holds_them(
     tmp_path: Path,
 ) -> None:
     """docs/adr/0092: the inventory token, and the switch from a dry run to a real one."""
-    ea_vault = {**THE_EA_VAULT, "PIPELINES_DISCOVERY_DRY_RUN": "false"}
+    ea_vault = {
+        **THE_EA_VAULT,
+        "PIPELINES_DISCOVERY_DRY_RUN": "false",
+        "PIPELINES_FLOWS": "rafraichir-references,decouvrir-homelab",
+    }
 
     done, _, rendered = _render_env(tmp_path, ea_vault=ea_vault)
 
@@ -885,6 +889,8 @@ def test_the_discovery_settings_are_rendered_from_infra_ea_when_it_holds_them(
     lines = rendered.splitlines()
     assert "PIPELINES_INVENTORY_TOKEN=inventory-token" in lines
     assert "PIPELINES_DISCOVERY_DRY_RUN=false" in lines
+    # The flows served are the vault's to choose; the stack's default stays its own.
+    assert "PIPELINES_FLOWS=rafraichir-references,decouvrir-homelab" in lines
     assert "inventory-token" not in done.stdout + done.stderr
 
 
@@ -898,6 +904,18 @@ def test_a_vault_without_the_discovery_settings_still_renders(tmp_path: Path) ->
     assert done.returncode == 0, done.stderr
     assert "PIPELINES_INVENTORY_TOKEN" not in rendered
     assert "PIPELINES_DISCOVERY_DRY_RUN" not in rendered
+    assert "PIPELINES_FLOWS" not in rendered, "absent from the vault: the stack's default"
+
+
+def test_every_secret_of_the_stack_is_required_or_without_a_default() -> None:
+    """A secret with a non-empty `:-` default would be printed by `overrides` in the Deploy log
+    (and a default secret is a secret in git). Only `:?` or an empty `:-` keeps both out."""
+    variables = re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:[-?])([^}]*)\}", _code(STACK))
+    secrets = [v for v in variables if re.search(r"TOKEN|SECRET|PASSWORD|KEY", v[0])]
+
+    assert {"PIPELINES_INVENTORY_TOKEN", "EA_POSTGRES_PASSWORD"} <= {name for name, _, _ in secrets}
+    for name, operator, default in secrets:
+        assert operator == ":?" or default == "", (name, operator, default)
 
 
 def test_no_optional_setting_of_the_stack_is_printed_by_the_override_check() -> None:

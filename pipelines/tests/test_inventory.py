@@ -239,6 +239,21 @@ class TestTheFactory:
         finally:
             client.close()
 
+    @pytest.mark.parametrize(
+        "url", ["http://inventaire.example.test", "inventaire.example.test", "ftp://x.test"]
+    )
+    def test_a_url_that_is_not_https_is_refused_before_the_token_is_sent(self, url: str) -> None:
+        settings = Settings(
+            ea_client_secret="ea-secret",  # type: ignore[arg-type]
+            inventory_token=THE_TOKEN,  # type: ignore[arg-type]
+            inventory_url=url,
+        )
+
+        with pytest.raises(ValueError, match="https") as refused:
+            inventory_client(settings)
+
+        assert THE_TOKEN not in str(refused.value)
+
     def test_the_token_is_not_in_the_repr_of_the_settings(self) -> None:
         settings = Settings(
             ea_client_secret="ea-secret",  # type: ignore[arg-type]
