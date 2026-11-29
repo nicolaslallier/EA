@@ -444,6 +444,7 @@ class ComplianceService:
         state: DispensationState | None = None,
         element_id: UUID | None = None,
         expired: bool | None = None,
+        engagement_id: UUID | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[tuple[DispensationView, ...], int]:
@@ -455,6 +456,7 @@ class ComplianceService:
             state=state,
             element_id=element_id,
             expired=expired,
+            engagement_id=engagement_id,
             today=today,
             limit=limit,
             offset=offset,

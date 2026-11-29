@@ -1240,9 +1240,11 @@ class ComplianceRepository(Protocol):
         today: date,
         limit: int,
         offset: int,
+        engagement_id: UUID | None = None,
     ) -> tuple[tuple[Dispensation, ...], int]:
         """One page of the register, soonest expiry first. `expired` is computed against
-        `today`, for a granted one only: "expired" is not a state."""
+        `today`, for a granted one only: "expired" is not a state. `engagement_id` keeps the
+        dispensations requested within that engagement (docs/adr/0089)."""
         ...
 
     async def get_dispensation(self, dispensation_id: UUID) -> Dispensation | None: ...

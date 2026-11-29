@@ -205,7 +205,13 @@ from ea.domain.query import (
     PropertyOp,
     QueryOrder,
 )
-from ea.domain.reports import ReportFormat, ReportRequest, ReportSubject, SubjectKind
+from ea.domain.reports import (
+    DeliverableTarget,
+    ReportFormat,
+    ReportRequest,
+    ReportSubject,
+    SubjectKind,
+)
 from ea.domain.search import DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT
 from ea.domain.togaf import DEFAULT_ROOT_NAME
 from ea.mcp.errors import speaking_plainly
@@ -2774,8 +2780,22 @@ def build_mcp_server(
         subject_kind: SubjectKind,
         subject_id: SubjectIdArgument,
         format: ReportFormat = "html",  # noqa: A002 - the name an agent sees
+        deliverable_element_id: Annotated[
+            UUID | None,
+            Field(
+                description=(
+                    "On an engagement only: also link this `deliverable` element (a `contract` "
+                    "for the architecture contract) as the template's TOGAF deliverable."
+                )
+            ),
+        ] = None,
+        expected_revision: Annotated[
+            EngagementRevision | None,
+            Field(description="With `deliverable_element_id`: the engagement's revision read."),
+        ] = None,
     ) -> FileRead:
-        """Build a report on a diagram or a package and store it under `reports/`: it writes.
+        """Build a report on a diagram, a package or an ADM engagement and store it under
+        `reports/`: it writes.
 
         Answers with the file's path (`key`) and its record, never its bytes: read
         an html report with `read_file`, or give the path to the person, who
@@ -2784,10 +2804,25 @@ def build_mcp_server(
         saying which ceiling, past 500 elements, 20 diagrams, 2 MiB of attached
         documents or 30 seconds: narrow the scope and call again. A format the
         server cannot produce (`pdf`, `docx`) is refused too: use `html`.
+
+        On an engagement, `deliverable_element_id` and `expected_revision` together make the
+        file the template's deliverable (a TOGAF template names one): the link is judged
+        before the build and made after the file is stored. If that link fails, the error
+        names the stored file - link the element with `link_engagement_deliverable`, do not
+        generate again. Only when the person asked for it.
         """
+        if (deliverable_element_id is None) != (expected_revision is None):
+            msg = "give deliverable_element_id and expected_revision together, or neither"
+            raise ValueError(msg)
+        target = (
+            DeliverableTarget(deliverable_element_id, expected_revision)
+            if deliverable_element_id is not None and expected_revision is not None
+            else None
+        )
         return FileRead.of(
             await get_reports().deposit(
-                ReportRequest(template, ReportSubject(subject_kind, subject_id), format)
+                ReportRequest(template, ReportSubject(subject_kind, subject_id), format),
+                deliverable=target,
             )
         )
 

@@ -7645,6 +7645,17 @@
       "ReportCreate": {
         "additionalProperties": false,
         "properties": {
+          "deliverable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportDeliverableBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Also make the report the template's TOGAF deliverable on the engagement it is about (docs/adr/0089): the file is stored first, then the element is linked."
+          },
           "format": {
             "enum": [
               "html",
@@ -7674,6 +7685,31 @@
         "title": "ReportCreate",
         "type": "object"
       },
+      "ReportDeliverableBody": {
+        "additionalProperties": false,
+        "description": "The element that evidences the report's deliverable, and the engagement's revision read.",
+        "properties": {
+          "element_id": {
+            "description": "A `deliverable` element (a `contract` for the architecture contract).",
+            "format": "uuid",
+            "title": "Element Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "The `revision` of the engagement as you read it: a newer one is a 409.",
+            "maximum": 4.611686018427388e+18,
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "element_id",
+          "expected_revision"
+        ],
+        "title": "ReportDeliverableBody",
+        "type": "object"
+      },
       "ReportSubjectBody": {
         "additionalProperties": false,
         "description": "What the report is about: a kind and the id of one object of that kind.",
@@ -7687,7 +7723,8 @@
             "enum": [
               "package",
               "diagram",
-              "query"
+              "query",
+              "engagement"
             ],
             "title": "Kind",
             "type": "string"
@@ -7740,7 +7777,8 @@
               "enum": [
                 "package",
                 "diagram",
-                "query"
+                "query",
+                "engagement"
               ],
               "type": "string"
             },
@@ -23220,7 +23258,7 @@
     },
     "/reports": {
       "post": {
-        "description": "Build a report and deposit it in the bucket under `reports/`. Editors only.",
+        "description": "Build a report and deposit it in the bucket under `reports/`. Editors only.\n\nWith `deliverable`, the report is also the template's TOGAF deliverable on the engagement\nit is about: judged before the build, linked after the file is stored. A link that fails\nthen is `409 deliverable_link_failed`, naming the file stored (docs/adr/0089).",
         "operationId": "create_report_reports_post",
         "requestBody": {
           "content": {
@@ -23272,6 +23310,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -23342,7 +23390,8 @@
               "enum": [
                 "package",
                 "diagram",
-                "query"
+                "query",
+                "engagement"
               ],
               "title": "Subject Kind",
               "type": "string"

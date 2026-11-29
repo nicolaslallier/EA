@@ -528,3 +528,29 @@ async def test_a_superseded_dispensation_records_what_it_was(
     assert event.before["state"] == DispensationState.GRANTED.value
     assert event.before["decided_by_sub"] == an_approver().subject
     assert event.before["decided_at"] is not None
+
+
+async def test_the_register_keeps_the_dispensations_of_one_engagement(
+    compliance: ComplianceService,
+    engagements: EngagementService,
+    packages: PackageService,
+    graph_service: ArchitectureService,
+) -> None:
+    crm, principle = await the_pair(graph_service)
+    scope = await packages.create(name="Périmètre")
+    await packages.move_elements([crm], scope.package.id)
+    engagement = await engagements.create(name="Refonte", scope_package_id=scope.package.id)
+    await compliance.request_dispensation(
+        subject_element_id=crm,
+        criterion_element_id=principle,
+        justification="Dans l'engagement",
+        expires_on=TODAY + timedelta(days=30),
+        engagement_id=engagement.state.engagement.id,
+    )
+    await a_request(compliance, crm, principle)  # outside any engagement
+
+    mine, total = await compliance.list_dispensations(engagement_id=engagement.state.engagement.id)
+    _, everyone = await compliance.list_dispensations()
+
+    assert (total, everyone) == (1, 2)
+    assert mine[0].dispensation.engagement_id == engagement.state.engagement.id

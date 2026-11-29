@@ -36,6 +36,7 @@ from ea.domain.errors import (
     ChangeRequestNotFoundError,
     CyclicContainmentError,
     CyclicPackageError,
+    DeliverableLinkFailedError,
     DiagramHasAnnotationsError,
     DiagramLimitError,
     DiagramLiveError,
@@ -335,6 +336,7 @@ _STATUS: Final[dict[type[Exception], tuple[int, str]]] = {
     ReportBusyError: (status.HTTP_429_TOO_MANY_REQUESTS, "report_busy"),
     UnknownReportTemplateError: (status.HTTP_404_NOT_FOUND, "not_found"),
     UnsupportedReportSubjectError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "unsupported_subject"),
+    DeliverableLinkFailedError: (status.HTTP_409_CONFLICT, "deliverable_link_failed"),
     # --- Authentication (docs/adr/0032) ---
     NotAuthenticatedError: (status.HTTP_401_UNAUTHORIZED, "unauthenticated"),
     NotAuthorisedError: (status.HTTP_403_FORBIDDEN, "forbidden"),

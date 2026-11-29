@@ -379,8 +379,11 @@ class PostgresComplianceRepository:
         today: date,
         limit: int,
         offset: int,
+        engagement_id: UUID | None = None,
     ) -> tuple[tuple[Dispensation, ...], int]:
         where: list[Any] = []
+        if engagement_id is not None:
+            where.append(DispensationRecord.engagement_id == engagement_id)
         if state is not None:
             where.append(DispensationRecord.state == state.value)
         if element_id is not None:

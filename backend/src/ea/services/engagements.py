@@ -53,6 +53,7 @@ from ea.domain.archimate import ElementType
 from ea.domain.audit import AuditAction, listed
 from ea.domain.auth import APPROVER_ROLE
 from ea.domain.errors import (
+    DuplicateEngagementError,
     EngagementNotFoundError,
     InvalidEngagementError,
     NotAuthorisedError,
@@ -500,6 +501,43 @@ class EngagementService:
 
         state = await self._repository.change(engagement_id, decide, audit=events)
         return await self._done(state)
+
+    async def ready_to_link(
+        self,
+        engagement_id: UUID,
+        kind: DeliverableKind,
+        element_id: UUID,
+        *,
+        expected_revision: int,
+    ) -> bool:
+        """Whether `link_deliverable` would take this link now, judged and not written.
+
+        For a write that comes later, after a long step (a report built, docs/adr/0089): the
+        same checks, on the state read now. `True` when the element already evidences the kind
+        — nothing left to link. The write itself judges again, under the lock.
+        """
+        caller = require_editor()
+        element = await self._architecture.get_element(element_id)
+        check_evidence(kind, element.element_type)
+        state = await self._repository.get(engagement_id)
+        if state is None:
+            msg = f"no engagement with id {engagement_id}"
+            raise EngagementNotFoundError(msg)
+        check_revision(state, expected_revision)
+        candidate = Deliverable(
+            id=uuid4(),
+            kind=kind,
+            element_id=element.id,
+            waived_reason=None,
+            created_at=self._now(),
+            by_sub=caller.subject,
+            element_type=element.element_type,
+        )
+        try:
+            plan_link(state, candidate, now=self._now())
+        except DuplicateEngagementError:
+            return True
+        return False
 
     async def waive_deliverable(
         self,
