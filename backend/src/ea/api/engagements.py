@@ -29,7 +29,7 @@ from ea.api.schemas import (
     Offset,
     PhaseTransitionRequest,
 )
-from ea.domain.adm import EngagementStatus, MemberRole, Phase, needs_approver
+from ea.domain.adm import EngagementAction, EngagementStatus, MemberRole, Phase, needs_approver
 
 router = APIRouter(tags=["engagements"])
 
@@ -120,10 +120,15 @@ async def delete_engagement(engagement_id: UUID, engagements: Engagements) -> Re
 async def transition_engagement(
     engagement_id: UUID, body: EngagementTransitionRequest, engagements: Engagements
 ) -> EngagementRead:
-    """`activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.
-    Closing completes Requirements Management: a 422 `phase_incomplete` while its
-    specification is missing."""
-    move = engagements.govern if needs_approver(None, body.action) else engagements.transition
+    """`activate` and cancelling a draft need `ea-editor`; `close`, `reopen` and cancelling an
+    active engagement need `ea-approver`. Closing completes Requirements Management: a 422
+    `phase_incomplete` while its specification is missing."""
+    status_now = None
+    if body.action is EngagementAction.CANCEL:
+        # Which door depends on the status; the service judges it again under the lock.
+        status_now = (await engagements.get(engagement_id)).state.engagement.status
+    approver = needs_approver(None, body.action, status=status_now)
+    move = engagements.govern if approver else engagements.transition
     return EngagementRead.of(
         await move(engagement_id, body.action, expected_revision=body.expected_revision)
     )

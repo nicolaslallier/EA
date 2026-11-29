@@ -985,9 +985,9 @@ export interface paths {
         put?: never;
         /**
          * Transition Engagement
-         * @description `activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.
-         *     Closing completes Requirements Management: a 422 `phase_incomplete` while its
-         *     specification is missing.
+         * @description `activate` and cancelling a draft need `ea-editor`; `close`, `reopen` and cancelling an
+         *     active engagement need `ea-approver`. Closing completes Requirements Management: a 422
+         *     `phase_incomplete` while its specification is missing.
          */
         post: operations["transition_engagement_engagements__engagement_id__transitions_post"];
         delete?: never;
@@ -2639,6 +2639,12 @@ export interface components {
             name: string;
         };
         /**
+         * DeliverableAction
+         * @description What a deliverable of the board offers: link an element, or waive it.
+         * @enum {string}
+         */
+        DeliverableAction: "link" | "waive";
+        /**
          * DeliverableKind
          * @enum {string}
          */
@@ -3967,6 +3973,11 @@ export interface components {
         };
         /** KindStateRead */
         KindStateRead: {
+            /**
+             * Actions
+             * @description What may be done on it now: link an element, waive it — or nothing.
+             */
+            actions: components["schemas"]["DeliverableAction"][];
             kind: components["schemas"]["DeliverableKind"];
             state: components["schemas"]["DeliverableState"];
         };

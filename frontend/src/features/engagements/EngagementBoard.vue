@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The board of one engagement (docs/adr/0083): its phases, its deliverables,
 // its people. One button per entry of `actions` the API sends, shown to whom
-// the gesture belongs — an editor, or an approver when `needs_approver` — and
-// nothing decided here: a completion that waits for deliverables is refused by
+// the gesture belongs — an editor, or an approver when `needs_approver` — and,
+// per deliverable, only the `actions` the API offers on it (link, waive). Nothing
+// is decided here: a completion that waits for deliverables is refused by
 // the API, and the refusal names them.
 import { computed, ref } from 'vue'
 
@@ -173,28 +174,37 @@ const deliverablesOf = (kind: DeliverableKind) =>
 
     <h4>Livrables</h4>
     <ul class="kinds">
-      <li v-for="row in board.kinds" :key="row.kind">
+      <li v-for="row in board.kinds" :key="row.kind" :aria-label="DELIVERABLE_LABELS[row.kind]">
         <strong>{{ DELIVERABLE_LABELS[row.kind] }}</strong>
         — {{ DELIVERABLE_STATE_LABELS[row.state] }}
         <ul>
           <li v-for="deliverable in deliverablesOf(row.kind)" :key="deliverable.id">
             <span v-if="deliverable.element_name">{{ deliverable.element_name }}</span>
             <span v-else>dispensé : {{ deliverable.waived_reason }}</span>
-            <button v-if="canWrite" type="button" :disabled="busy" @click="unlink(deliverable.id)">
+            <button
+              v-if="canWrite && row.actions.length > 0"
+              type="button"
+              :disabled="busy"
+              @click="unlink(deliverable.id)"
+            >
               Retirer
             </button>
           </li>
         </ul>
         <button
-          v-if="canWrite && editing !== row.kind"
+          v-if="canWrite && row.actions.length > 0 && editing !== row.kind"
           type="button"
           :disabled="busy"
           @click="edit(row.kind)"
         >
           Lier ou dispenser
         </button>
-        <form v-if="canWrite && editing === row.kind" class="link" @submit.prevent>
-          <label>
+        <form
+          v-if="canWrite && row.actions.length > 0 && editing === row.kind"
+          class="link"
+          @submit.prevent
+        >
+          <label v-if="row.actions.includes('link')">
             Élément
             <select v-model="chosen">
               <option value="" disabled>—</option>
@@ -203,14 +213,20 @@ const deliverablesOf = (kind: DeliverableKind) =>
               </option>
             </select>
           </label>
-          <button type="button" :disabled="busy || !chosen" @click="linkChosen(row.kind)">
+          <button
+            v-if="row.actions.includes('link')"
+            type="button"
+            :disabled="busy || !chosen"
+            @click="linkChosen(row.kind)"
+          >
             Lier
           </button>
-          <label>
+          <label v-if="row.actions.includes('waive')">
             Motif de dispense
             <input v-model="reason" maxlength="2000" />
           </label>
           <button
+            v-if="row.actions.includes('waive')"
             type="button"
             :disabled="busy || !reason.trim()"
             @click="waiveWithReason(row.kind)"

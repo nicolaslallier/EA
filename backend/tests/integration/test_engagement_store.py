@@ -9,7 +9,7 @@ an engagement that keeps moving once its scope is published (docs/adr/0083, D13)
 from __future__ import annotations
 
 import asyncio
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -19,11 +19,15 @@ from ea.db.postgres import create_session_factory
 from ea.domain.adm import (
     DeliverableKind,
     EngagementAction,
+    EngagementChange,
+    EngagementState,
     EngagementStatus,
     MemberRole,
     Phase,
     PhaseAction,
+    PhaseRun,
     PhaseState,
+    RunState,
 )
 from ea.domain.approval import Transition
 from ea.domain.archimate import ElementType as E
@@ -273,3 +277,43 @@ async def test_closing_with_an_approved_contract_ends_requirements_management(
     phases = {row.phase: row.state for row in board.phases}
     assert phases[Phase.REQUIREMENTS] is PhaseState.COMPLETED
     assert phases[Phase.G] is PhaseState.COMPLETED
+
+
+@pytest.mark.parametrize(
+    ("iteration", "why"),
+    [(2, "a second run in progress"), (1, "the same iteration twice")],
+)
+async def test_a_run_the_database_refuses_is_a_typed_conflict_not_a_500(
+    engagements: EngagementService,
+    packages: PackageService,
+    engine_at_head: AsyncEngine,
+    iteration: int,
+    why: str,
+) -> None:
+    """The row lock keeps the domain right; should a write slip past it, the unique indexes
+    of `adm_phase_runs` refuse it, and the refusal is read by the constraint's name."""
+    engagement_id, revision = await an_active(engagements, packages)
+    board = await engagements.advance_phase(
+        engagement_id, Phase.B, PhaseAction.START, expected_revision=revision
+    )
+    store = PostgresEngagementRepository(create_session_factory(engine_at_head))
+
+    def a_wrong_decision(state: EngagementState) -> EngagementChange:
+        return EngagementChange(
+            state.engagement,
+            runs_added=(
+                PhaseRun(
+                    id=uuid4(),
+                    phase=Phase.B,
+                    iteration=iteration,
+                    state=RunState.IN_PROGRESS,
+                    started_at=board.state.engagement.updated_at,
+                    ended_at=None,
+                    note="",
+                    by_sub="e",
+                ),
+            ),
+        )
+
+    with pytest.raises(EngagementStaleError, match="read the engagement again"):
+        await store.change(engagement_id, a_wrong_decision, audit=lambda _: ())

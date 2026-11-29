@@ -1222,6 +1222,15 @@
         "title": "CreateElementSchema",
         "type": "object"
       },
+      "DeliverableAction": {
+        "description": "What a deliverable of the board offers: link an element, or waive it.",
+        "enum": [
+          "link",
+          "waive"
+        ],
+        "title": "DeliverableAction",
+        "type": "string"
+      },
       "DeliverableKind": {
         "enum": [
           "architecture_vision",
@@ -4351,6 +4360,14 @@
       },
       "KindStateRead": {
         "properties": {
+          "actions": {
+            "description": "What may be done on it now: link an element, waive it \u2014 or nothing.",
+            "items": {
+              "$ref": "#/components/schemas/DeliverableAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
           "kind": {
             "$ref": "#/components/schemas/DeliverableKind"
           },
@@ -4360,7 +4377,8 @@
         },
         "required": [
           "kind",
-          "state"
+          "state",
+          "actions"
         ],
         "title": "KindStateRead",
         "type": "object"
@@ -13774,7 +13792,7 @@
     },
     "/engagements/{engagement_id}/transitions": {
       "post": {
-        "description": "`activate` and `cancel` need `ea-editor`; `close` and `reopen` need `ea-approver`.\nClosing completes Requirements Management: a 422 `phase_incomplete` while its\nspecification is missing.",
+        "description": "`activate` and cancelling a draft need `ea-editor`; `close`, `reopen` and cancelling an\nactive engagement need `ea-approver`. Closing completes Requirements Management: a 422\n`phase_incomplete` while its specification is missing.",
         "operationId": "transition_engagement_engagements__engagement_id__transitions_post",
         "parameters": [
           {

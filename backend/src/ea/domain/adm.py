@@ -133,6 +133,13 @@ class DeliverableKind(StrEnum):
         )
 
 
+class DeliverableAction(StrEnum):
+    """What a deliverable of the board offers: link an element, or waive it."""
+
+    LINK = "link"
+    WAIVE = "waive"
+
+
 class DeliverableState(StrEnum):
     EXPECTED = "expected"
     DRAFT = "draft"
@@ -211,12 +218,25 @@ EXPECTATIONS: Final[tuple[Expectation, ...]] = (
 
 #: The gestures that need `ea-approver` rather than `ea-editor` (docs/adr/0083, O3): closing
 #: or reopening an engagement, and completing G, which is where the Architecture Contract binds.
+#: Cancelling an active engagement too (`needs_approver`, by status).
 _APPROVER_PHASE_GESTURES: Final = frozenset({(Phase.G, PhaseAction.COMPLETE)})
 _APPROVER_ENGAGEMENT_GESTURES: Final = frozenset({EngagementAction.CLOSE, EngagementAction.REOPEN})
 
 
-def needs_approver(phase: Phase | None, action: PhaseAction | EngagementAction) -> bool:
-    """Whether this gesture is the approver's: `phase=None` for a gesture on the engagement."""
+def needs_approver(
+    phase: Phase | None,
+    action: PhaseAction | EngagementAction,
+    *,
+    status: EngagementStatus | None = None,
+) -> bool:
+    """Whether this gesture is the approver's: `phase=None` for a gesture on the engagement.
+
+    Cancelling depends on what is cancelled: a draft is the editor's to drop, an active
+    engagement is not — cancelling is irreversible and opens its deletion. Without a
+    `status`, cancelling is answered as for an active one, the stricter of the two.
+    """
+    if action is EngagementAction.CANCEL:
+        return status is not EngagementStatus.DRAFT
     if isinstance(action, EngagementAction):
         return action in _APPROVER_ENGAGEMENT_GESTURES
     return (phase, action) in _APPROVER_PHASE_GESTURES
@@ -472,6 +492,24 @@ def allowed_engagement_actions(state: EngagementState) -> tuple[EngagementAction
         EngagementStatus.CLOSED: (EngagementAction.REOPEN,),
         EngagementStatus.CANCELLED: (),
     }[state.engagement.status]
+
+
+def allowed_deliverable_actions(
+    state: EngagementState, kind: DeliverableKind
+) -> tuple[DeliverableAction, ...]:
+    """What `plan_link` and `plan_waiver` would accept for this kind, without a candidate.
+
+    Nothing on a closed or cancelled engagement, nothing for a kind the register brings
+    (lot 4), and no second waiver.
+    """
+    if state.engagement.status in (EngagementStatus.CLOSED, EngagementStatus.CANCELLED):
+        return ()
+    if kind.source is DeliverableSource.REGISTER:
+        return ()
+    waived = any(d.kind is kind and d.element_id is None for d in state.deliverables)
+    return (
+        (DeliverableAction.LINK,) if waived else (DeliverableAction.LINK, DeliverableAction.WAIVE)
+    )
 
 
 def check_revision(state: EngagementState, expected: int) -> None:
@@ -752,6 +790,8 @@ class PhaseRow:
 class KindRow:
     kind: DeliverableKind
     state: DeliverableState
+    #: What may be done on it now — the SPA draws these and decides nothing.
+    actions: tuple[DeliverableAction, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -785,10 +825,16 @@ def board_of(state: EngagementState) -> Board:
         state=state,
         phases=tuple(rows),
         kinds=tuple(
-            KindRow(kind, kind_state(state.deliverables, kind)) for kind in DeliverableKind
+            KindRow(
+                kind,
+                kind_state(state.deliverables, kind),
+                allowed_deliverable_actions(state, kind),
+            )
+            for kind in DeliverableKind
         ),
         actions=tuple(
-            (action, needs_approver(None, action)) for action in allowed_engagement_actions(state)
+            (action, needs_approver(None, action, status=state.engagement.status))
+            for action in allowed_engagement_actions(state)
         ),
     )
 

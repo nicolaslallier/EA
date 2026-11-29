@@ -15,6 +15,7 @@ from ea.domain.adm import (
     MAX_PHASE_ITERATIONS,
     PHASE_ORDER,
     Deliverable,
+    DeliverableAction,
     DeliverableKind,
     DeliverableSource,
     DeliverableState,
@@ -306,6 +307,15 @@ class TestTheCheckpoint:
         assert needs_approver(None, EngagementAction.REOPEN)
         assert not needs_approver(None, EngagementAction.ACTIVATE)
 
+    def test_cancelling_an_active_engagement_is_the_approvers_a_draft_the_editors(self) -> None:
+        # Irreversible, and it opens the deletion: on a running project it is an approval.
+        assert needs_approver(None, EngagementAction.CANCEL, status=EngagementStatus.ACTIVE)
+        assert not needs_approver(None, EngagementAction.CANCEL, status=EngagementStatus.DRAFT)
+        offered = board_of(a_state(status=EngagementStatus.ACTIVE)).actions
+        assert (EngagementAction.CANCEL, True) in offered
+        offered = board_of(a_state(status=EngagementStatus.DRAFT)).actions
+        assert (EngagementAction.CANCEL, False) in offered
+
 
 class TestTheDeliverables:
     @pytest.mark.parametrize(
@@ -512,6 +522,27 @@ class TestTheCatalogue:
 
 
 class TestTheBoard:
+    def test_each_deliverable_says_what_it_offers(self) -> None:
+        kinds = {row.kind: row.actions for row in board_of(a_state()).kinds}
+        assert kinds[DeliverableKind.ARCHITECTURE_VISION] == (
+            DeliverableAction.LINK,
+            DeliverableAction.WAIVE,
+        )
+        # The register of lot 4 does not exist yet: nothing is offered for its kinds.
+        assert kinds[DeliverableKind.COMPLIANCE_ASSESSMENT] == ()
+        assert kinds[DeliverableKind.CHANGE_REQUEST] == ()
+
+    def test_a_waived_deliverable_offers_a_link_and_no_second_waiver(self) -> None:
+        state = a_state(deliverables=(a_waiver(DeliverableKind.ARCHITECTURE_VISION),))
+        kinds = {row.kind: row.actions for row in board_of(state).kinds}
+        assert kinds[DeliverableKind.ARCHITECTURE_VISION] == (DeliverableAction.LINK,)
+
+    @pytest.mark.parametrize("status", [EngagementStatus.CLOSED, EngagementStatus.CANCELLED])
+    def test_a_finished_engagement_offers_nothing_on_its_deliverables(
+        self, status: EngagementStatus
+    ) -> None:
+        assert all(row.actions == () for row in board_of(a_state(status=status)).kinds)
+
     def test_it_reads_every_phase_with_what_it_offers_and_lacks(self) -> None:
         state = a_state(runs=(a_run(Phase.REQUIREMENTS), a_run(Phase.C)))
 
@@ -527,7 +558,7 @@ class TestTheBoard:
             DeliverableKind.ARCHITECTURE_REQUIREMENTS_SPECIFICATION,
         )
         assert phases[Phase.A].actions == ((PhaseAction.START, False), (PhaseAction.SKIP, False))
-        assert board.actions == ((EngagementAction.CLOSE, True), (EngagementAction.CANCEL, False))
+        assert board.actions == ((EngagementAction.CLOSE, True), (EngagementAction.CANCEL, True))
         assert {k.kind: k.state for k in board.kinds}[DeliverableKind.ARCHITECTURE_VISION] is (
             DeliverableState.EXPECTED
         )

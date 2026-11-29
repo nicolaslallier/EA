@@ -371,9 +371,10 @@ async def test_only_a_draft_or_cancelled_engagement_is_deleted(
 
     with pytest.raises(Exception, match="cancel"):
         await engagement_service.delete(engagement_id)
-    await engagement_service.transition(
-        engagement_id, EngagementAction.CANCEL, expected_revision=revision
-    )
+    with acting_as(an_approver()):
+        await engagement_service.govern(
+            engagement_id, EngagementAction.CANCEL, expected_revision=revision
+        )
     await engagement_service.delete(engagement_id)
 
     page, total = await engagement_service.list_engagements()
@@ -407,3 +408,39 @@ async def test_the_update_changes_what_it_names_and_keeps_the_rest(
         "Refonte facturation",
         "Phase 2 du programme",
     )
+
+
+async def test_cancelling_an_active_engagement_is_the_approvers(
+    engagement_service: EngagementService, package_service: PackageService
+) -> None:
+    engagement_id, revision = await an_active_engagement(engagement_service, package_service)
+
+    with pytest.raises(NotAuthorisedError, match="ea-approver"):
+        await engagement_service.transition(
+            engagement_id, EngagementAction.CANCEL, expected_revision=revision
+        )
+    with acting_as(an_approver()):
+        cancelled = await engagement_service.govern(
+            engagement_id, EngagementAction.CANCEL, expected_revision=revision
+        )
+    assert cancelled.state.engagement.status is EngagementStatus.CANCELLED
+
+
+async def test_cancelling_a_draft_stays_the_editors(
+    engagement_service: EngagementService, package_service: PackageService
+) -> None:
+    scope = (await package_service.create(name="Brouillon")).package.id
+    draft = await engagement_service.create(name="Essai", scope_package_id=scope)
+
+    with acting_as(an_approver()), pytest.raises(InvalidEngagementError, match="editor"):
+        await engagement_service.govern(
+            draft.state.engagement.id,
+            EngagementAction.CANCEL,
+            expected_revision=draft.state.engagement.revision,
+        )
+    cancelled = await engagement_service.transition(
+        draft.state.engagement.id,
+        EngagementAction.CANCEL,
+        expected_revision=draft.state.engagement.revision,
+    )
+    assert cancelled.state.engagement.status is EngagementStatus.CANCELLED

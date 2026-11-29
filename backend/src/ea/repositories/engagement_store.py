@@ -46,6 +46,7 @@ from ea.domain.errors import (
     DuplicateEngagementError,
     ElementNotFoundError,
     EngagementNotFoundError,
+    EngagementStaleError,
     PackageNotFoundError,
 )
 from ea.repositories.architecture_store import constraint_of
@@ -68,6 +69,14 @@ _REFUSALS: Final[dict[str, Callable[[], DomainError]]] = {
     ),
     "uq_adm_deliverables_one_waiver": lambda: DuplicateEngagementError(
         "that deliverable is already waived"
+    ),
+    # The row lock keeps the domain's prediction right; a run these indexes still refuse was
+    # written past it, and the board the caller read is no longer the one in the database.
+    "uq_adm_phase_runs_one_in_progress": lambda: EngagementStaleError(
+        "that phase was moved meanwhile: read the engagement again"
+    ),
+    "uq_adm_phase_runs_engagement_id_phase_iteration": lambda: EngagementStaleError(
+        "that iteration was written meanwhile: read the engagement again"
     ),
     "fk_adm_engagements_scope_package_id_packages": lambda: PackageNotFoundError(
         "the scope package does not exist"

@@ -74,12 +74,15 @@ function aBoard(overrides: Partial<EngagementRead> = {}): EngagementRead {
       }),
     ],
     deliverables: [],
-    kinds: [{ kind: 'architecture_vision', state: 'expected' }],
+    kinds: [
+      { kind: 'architecture_vision', state: 'expected', actions: ['link', 'waive'] },
+      { kind: 'compliance_assessment', state: 'expected', actions: [] },
+    ],
     stakeholders: [{ element_id: 'p1', name: 'DSI' }],
     principles: [],
     actions: [
       { action: 'close', needs_approver: true },
-      { action: 'cancel', needs_approver: false },
+      { action: 'cancel', needs_approver: true },
     ],
     ...overrides,
   }
@@ -224,7 +227,7 @@ describe('EngagementsSection', () => {
     const g = await screen.findByRole('group', { name: /Phase G/ })
     expect(within(g).queryByRole('button')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Clore' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Annuler l’engagement' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Annuler l’engagement' })).toBeNull()
   })
 
   it('offers an approver what needs one', async () => {
@@ -234,7 +237,40 @@ describe('EngagementsSection', () => {
     const g = await screen.findByRole('group', { name: /Phase G/ })
     expect(within(g).getByRole('button', { name: 'Terminer' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Clore' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Annuler l’engagement' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Annuler l’engagement' })).toBeTruthy()
+  })
+
+  it('offers to link or waive only the deliverables the API offers it on', async () => {
+    await open(`?engagement=${ID}`)
+
+    const vision = await screen.findByRole('listitem', { name: 'Vision d’architecture' })
+    expect(within(vision).getByRole('button', { name: 'Lier ou dispenser' })).toBeTruthy()
+    const compliance = screen.getByRole('listitem', { name: 'Évaluation de conformité' })
+    expect(within(compliance).queryByRole('button')).toBeNull()
+  })
+
+  it('offers nothing on the deliverables of a closed engagement', async () => {
+    const closed = aBoard({
+      status: 'closed',
+      actions: [{ action: 'reopen', needs_approver: true }],
+      kinds: [{ kind: 'architecture_vision', state: 'waived', actions: [] }],
+      deliverables: [
+        {
+          id: 'd1',
+          kind: 'architecture_vision',
+          state: 'waived',
+          element_id: null,
+          element_name: null,
+          element_type: null,
+          waived_reason: 'programme',
+          created_at: '2026-11-29T12:00:00Z',
+        },
+      ],
+    })
+    await open(`?engagement=${ID}`, [LIST, { path: `/engagements/${ID}`, body: closed }, PACKAGES])
+
+    const vision = await screen.findByRole('listitem', { name: 'Vision d’architecture' })
+    expect(within(vision).queryByRole('button')).toBeNull()
   })
 
   it('hides every write control from a reader', async () => {

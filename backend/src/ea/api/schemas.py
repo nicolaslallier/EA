@@ -28,6 +28,7 @@ from ea.domain.adm import (
     MEMBER_TYPES,
     PHASE_ORDER,
     Deliverable,
+    DeliverableAction,
     DeliverableKind,
     DeliverableSource,
     DeliverableState,
@@ -3201,6 +3202,9 @@ class DeliverableRead(BaseModel):
 class KindStateRead(BaseModel):
     kind: DeliverableKind
     state: DeliverableState
+    actions: list[DeliverableAction] = Field(
+        description="What may be done on it now: link an element, waive it — or nothing."
+    )
 
 
 class MemberRead(BaseModel):
@@ -3290,7 +3294,10 @@ class EngagementRead(BaseModel):
                 EngagementOfferRead(action=a, needs_approver=b) for a, b in view.board.actions
             ],
             phases=[PhaseRead.of(row) for row in view.phases],
-            kinds=[KindStateRead(kind=row.kind, state=row.state) for row in view.kinds],
+            kinds=[
+                KindStateRead(kind=row.kind, state=row.state, actions=list(row.actions))
+                for row in view.kinds
+            ],
             deliverables=[DeliverableRead.of(d) for d in state.deliverables],
             stakeholders=members(MemberRole.STAKEHOLDER),
             principles=members(MemberRole.PRINCIPLE),

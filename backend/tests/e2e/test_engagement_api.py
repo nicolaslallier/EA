@@ -188,6 +188,38 @@ async def test_closing_is_the_approvers(secured: httpx.AsyncClient) -> None:
     assert by_approver.json()["status"] == "closed"
 
 
+async def test_cancelling_an_active_engagement_is_the_approvers(
+    secured: httpx.AsyncClient,
+) -> None:
+    board = await an_active_engagement(secured, **as_(EDITOR))
+    body = {"action": "cancel", "expected_revision": board["revision"]}
+
+    by_editor = await secured.post(
+        f"/engagements/{board['id']}/transitions", json=body, headers=as_(EDITOR)
+    )
+    by_approver = await secured.post(
+        f"/engagements/{board['id']}/transitions", json=body, headers=as_(APPROVER)
+    )
+
+    assert by_editor.status_code == 403
+    assert by_approver.status_code == 200, by_approver.text
+    assert by_approver.json()["status"] == "cancelled"
+    assert {"action": "cancel", "needs_approver": True} in board["actions"]
+
+
+async def test_an_editor_cancels_a_draft(secured: httpx.AsyncClient) -> None:
+    draft = await an_engagement(secured, **as_(EDITOR))
+
+    cancelled = await secured.post(
+        f"/engagements/{draft['id']}/transitions",
+        json={"action": "cancel", "expected_revision": draft["revision"]},
+        headers=as_(EDITOR),
+    )
+
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+
+
 async def test_422_phase_incomplete_lists_what_is_missing(client: httpx.AsyncClient) -> None:
     board = await an_active_engagement(client)
     started = await client.post(

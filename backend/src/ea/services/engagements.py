@@ -286,29 +286,53 @@ class EngagementService:
     async def transition(
         self, engagement_id: UUID, action: EngagementAction, *, expected_revision: int
     ) -> EngagementView:
-        """Activate or cancel. Closing and reopening are `govern`, the approver's."""
+        """Activate, or cancel a draft. Closing, reopening and cancelling an active engagement
+        are `govern`, the approver's — judged on the status read under the lock."""
         caller = require_editor()
-        if needs_approver(None, action):
+        if action is not EngagementAction.CANCEL and needs_approver(None, action):
             raise _the_approvers(f"to {action.value} an engagement")
-        return await self._move(engagement_id, action, expected_revision, caller.subject)
+        return await self._move(
+            engagement_id, action, expected_revision, caller.subject, approver=False
+        )
 
     async def govern(
         self, engagement_id: UUID, action: EngagementAction, *, expected_revision: int
     ) -> EngagementView:
-        """Close or reopen an engagement: the approver's gestures (docs/adr/0083, O3)."""
+        """Close, reopen, or cancel an active engagement: the approver's gestures
+        (docs/adr/0083, O3)."""
         caller = require_approver()
         if not needs_approver(None, action):
             msg = f"to {action.value} an engagement is an editor's gesture, not an approval"
             raise InvalidEngagementError(msg)
-        return await self._move(engagement_id, action, expected_revision, caller.subject)
+        return await self._move(
+            engagement_id, action, expected_revision, caller.subject, approver=True
+        )
 
     async def _move(
-        self, engagement_id: UUID, action: EngagementAction, expected_revision: int, sub: str
+        self,
+        engagement_id: UUID,
+        action: EngagementAction,
+        expected_revision: int,
+        sub: str,
+        *,
+        approver: bool,
     ) -> EngagementView:
         now = self._now()
 
         def decide(state: EngagementState) -> EngagementChange:
             check_revision(state, expected_revision)
+            # Who may cancel depends on the status, read here under the lock.
+            wanted = needs_approver(None, action, status=state.engagement.status)
+            if wanted and not approver:
+                raise _the_approvers(
+                    f"to {action.value} an {state.engagement.status.value} engagement"
+                )
+            if approver and not wanted:
+                msg = (
+                    f"to {action.value} a {state.engagement.status.value} engagement is an "
+                    "editor's gesture, not an approval"
+                )
+                raise InvalidEngagementError(msg)
             return plan_engagement_transition(state, action, now=now, by_sub=sub)
 
         def events(write: EngagementWrite) -> tuple[AuditEvent, ...]:
