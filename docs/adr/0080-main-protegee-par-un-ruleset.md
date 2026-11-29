@@ -43,7 +43,8 @@ la branche par défaut (`~DEFAULT_BRANCH`) :
 | Historique | Ni force-push ni suppression de `main` | Les images et les déploiements sont indexés par commit (`sha-<commit>`). Réécrire l'historique les détacherait de leur source. |
 | Contournement | Aucun, administrateur compris | Une barrière contournable par son seul utilisateur n'en est pas une. Pour une urgence, on désactive le ruleset, ce qui est un acte visible et volontaire. |
 
-L'ancien ruleset « Main » reste désactivé.
+L'ancien ruleset « Main » a été supprimé le même jour : il ne reste que
+« Protection de main ».
 
 **Le nom d'un job de `ci.yml` fait partie du contrat.** Renommer un job, en
 ajouter un qui doit bloquer ou en retirer un, c'est aussi modifier le ruleset
