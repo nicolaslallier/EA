@@ -18,14 +18,18 @@ analysis does (docs/adr/0057).
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import itertools
 import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
+from ea.domain.archimate import ElementType
 from ea.domain.errors import (
     DocumentNotFoundError,
     ElementNotFoundError,
@@ -34,20 +38,22 @@ from ea.domain.errors import (
     ReportBusyError,
     ReportFormatUnavailableError,
     ReportTooLargeError,
+    ScopeTooLargeError,
     UnsupportedReportSubjectError,
 )
 from ea.domain.files import FileDetails
 from ea.domain.packages import descendants_of
 from ea.domain.ports import ElementFilter
 from ea.domain.report_html import to_html
+from ea.domain.report_templates import BUILT_IN_TEMPLATES, template_by_id
 from ea.domain.reports import (
-    BUILT_IN_TEMPLATES,
     CONTENT_TYPES,
     MAX_REPORT_BOXES,
     MAX_REPORT_DIAGRAMS,
     MAX_REPORT_DOCUMENT_BYTES,
     MAX_REPORT_ELEMENTS,
     MAX_REPORT_NODES,
+    MAX_REPORT_PLATEAUS,
     MAX_REPORT_RELATIONSHIPS,
     MAX_REPORT_TEXT_BYTES,
     REPORT_FORMATS,
@@ -61,13 +67,15 @@ from ea.domain.reports import (
     ReportSubject,
     ReportTemplate,
     ScopedDocument,
+    ScopedTimeline,
     build_model,
+    chronological,
+    coverage_within,
     model_nodes,
     model_text_bytes,
     report_filename,
     report_key,
     scope_text_bytes,
-    template_by_id,
 )
 from ea.services.analysis import off_the_loop
 from ea.services.caller import require_caller, require_editor
@@ -81,6 +89,8 @@ if TYPE_CHECKING:
     from ea.services.documents import DocumentService
     from ea.services.files import FileService
     from ea.services.packages import PackageService
+    from ea.services.requirements import RequirementService
+    from ea.services.timeline import TimelineService
 
 Clock = Callable[[], datetime]
 Monotonic = Callable[[], float]
@@ -136,7 +146,8 @@ def _assemble(
     if model_nodes(model) > MAX_REPORT_NODES:
         msg = (
             f"a report holds at most {MAX_REPORT_NODES} blocks, table cells and markdown "
-            "blocks; report on a smaller scope or shorten the attached documents"
+            "blocks; report on a sub-package or a smaller scope, or shorten the attached "
+            "documents"
         )
         raise ReportTooLargeError(msg)
     return renderer(model)
@@ -154,7 +165,9 @@ class ReportService:
     """The single entry point `api/` and `mcp/` use to produce reports.
 
     `documents` is `None` only on the test seam without a relational store; the
-    documents section then reports none. `extra_renderers` holds the formats
+    documents section then reports none. `requirements` and `timeline` serve the TOGAF
+    deliverables (docs/adr/0088): a template that needs one this deployment lacks is refused
+    before anything is read. `extra_renderers` holds the formats
     that need native libraries (PDF, DOCX): a format absent from it is a typed
     501, never a crash.
     """
@@ -167,6 +180,8 @@ class ReportService:
         files: FileService,
         *,
         packages: PackageService | None = None,
+        requirements: RequirementService | None = None,
+        timeline: TimelineService | None = None,
         admission: Admission | None = None,
         extra_renderers: Mapping[ReportFormat, Renderer] | None = None,
         clock: Clock = _utc_now,
@@ -181,6 +196,8 @@ class ReportService:
         self._documents = documents
         self._files = files
         self._packages = packages
+        self._requirements = requirements
+        self._timeline = timeline
         self._admission = admission
         self._renderers: dict[ReportFormat, Renderer] = {"html": _html_bytes}
         self._renderers.update(extra_renderers or {})
@@ -262,12 +279,14 @@ class ReportService:
         if renderer is None:
             msg = f"the {request.format} format is not available on this deployment; html is"
             raise ReportFormatUnavailableError(msg)
+        self._can_read_what(template)
         started = self._monotonic()
         async with self._place(subject_sub) as lease:
-            scope = await self._scope(request.subject)
+            scope = await self._scope(request.subject, diagrams=template.needs_diagrams)
             if scope_text_bytes(scope) > MAX_REPORT_TEXT_BYTES:
                 raise _too_much_text()
             self._within_time(started)
+            scope = await self._extras_of(template, scope, started)
             documents = await self._documents_of(scope) if template.needs_documents else ()
             self._within_time(started)
             now = self._now()
@@ -282,11 +301,71 @@ class ReportService:
             subject_name=scope.name,
         )
 
-    async def _scope(self, subject: ReportSubject) -> ReportScope:
+    def _can_read_what(self, template: ReportTemplate) -> None:
+        """Refuse a template whose extra reads this deployment cannot make, before any read."""
+        missing = [
+            what
+            for what, needed, service in (
+                ("the requirements coverage", template.needs_coverage, self._requirements),
+                ("the plateaus", template.needs_plateaus, self._timeline),
+            )
+            if needed and service is None
+        ]
+        if missing:
+            msg = (
+                f"the template {template.id!r} reads {' and '.join(missing)}, "
+                "which this deployment does not serve"
+            )
+            raise UnsupportedReportSubjectError(msg)
+
+    async def _extras_of(
+        self, template: ReportTemplate, scope: ReportScope, started: float
+    ) -> ReportScope:
+        """The coverage and the plateaus a TOGAF deliverable prints (docs/adr/0088).
+
+        The coverage is the whole model's, narrowed to the scope: computed on the scope alone, a
+        requirement realized from another package would read as a gap. It takes a place of the
+        analyses' admission besides this report's own. The plateaus are counted on the scope
+        already read, before the first comparison; each read is checked against the deadline.
+        """
+        if template.needs_coverage and self._requirements is not None:
+            try:
+                coverage = await self._requirements.coverage()
+            except ScopeTooLargeError as refused:
+                msg = (
+                    "this template prints the requirements coverage, read on the whole model, "
+                    f"and the model is too large for one ({refused}); a smaller package would not "
+                    "help - choose a template without a coverage"
+                )
+                raise ReportTooLargeError(msg) from None
+            self._within_time(started)
+            scope = replace(
+                scope, coverage=coverage_within(coverage, {e.id for e in scope.elements})
+            )
+        if template.needs_plateaus and self._timeline is not None:
+            plateaus = chronological(
+                e for e in scope.elements if e.element_type is ElementType.PLATEAU
+            )
+            if len(plateaus) > MAX_REPORT_PLATEAUS:
+                msg = (
+                    f"a report compares at most {MAX_REPORT_PLATEAUS} plateaus and this scope "
+                    f"has {len(plateaus)}; report on a sub-package"
+                )
+                raise ReportTooLargeError(msg)
+            comparisons = []
+            for a, b in itertools.pairwise(plateaus):
+                # A plateau deleted while the report was being built: that pair is not compared.
+                with contextlib.suppress(ElementNotFoundError):
+                    comparisons.append(await self._timeline.plateau_gap(a.id, b.id))
+                self._within_time(started)
+            scope = replace(scope, timeline=ScopedTimeline(plateaus, tuple(comparisons)))
+        return scope
+
+    async def _scope(self, subject: ReportSubject, *, diagrams: bool = True) -> ReportScope:
         if subject.kind == "diagram":
             return await self._diagram_scope(subject.id)
         if subject.kind == "package":
-            return await self._package_scope(subject.id)
+            return await self._package_scope(subject.id, diagrams=diagrams)
         msg = f"reports on a {subject.kind!r} are not available on this deployment"
         raise UnsupportedReportSubjectError(msg)
 
@@ -318,7 +397,9 @@ class ReportService:
             relationships=detail.graph.relationships,
         )
 
-    async def _package_scope(self, package_id: UUID) -> ReportScope:
+    async def _package_scope(self, package_id: UUID, *, diagrams: bool = True) -> ReportScope:
+        """The package, its sub-packages, and - only for a template that draws them - its
+        diagrams: a template without a `DiagramSection` neither counts nor opens one."""
         if self._packages is None:
             msg = "reports on a package are not available on this deployment"
             raise UnsupportedReportSubjectError(msg)
@@ -336,13 +417,13 @@ class ReportService:
                 f"has {element_count}; report on a sub-package"
             )
             raise ReportTooLargeError(msg)
-        if diagram_count > MAX_REPORT_DIAGRAMS:
+        if diagrams and diagram_count > MAX_REPORT_DIAGRAMS:
             msg = (
                 f"a report draws at most {MAX_REPORT_DIAGRAMS} diagrams and this package "
                 f"has {diagram_count}; report on a sub-package"
             )
             raise ReportTooLargeError(msg)
-        headers = await self._diagrams.list_diagrams(package_id=package_id)
+        headers = await self._diagrams.list_diagrams(package_id=package_id) if diagrams else ()
         if sum(h.node_count for h in headers) > MAX_REPORT_BOXES:
             msg = (
                 f"the diagrams of this package hold more than {MAX_REPORT_BOXES} boxes in all; "

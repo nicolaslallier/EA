@@ -14,6 +14,7 @@ import { saveAs } from '../files/useFiles'
 export type ReportTemplateRead = components['schemas']['ReportTemplateRead']
 export type ReportFormat = ReportTemplateRead['formats'][number]
 export type SubjectKind = ReportTemplateRead['subjects'][number]
+export type TemplateFamily = ReportTemplateRead['family']
 type FileRead = components['schemas']['FileRead']
 
 /** The name an `attachment; filename*=UTF-8''…` header carries, or `fallback`. */

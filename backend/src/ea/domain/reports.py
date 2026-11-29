@@ -11,18 +11,34 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime
 from types import MappingProxyType
 from typing import Final, Literal
 from uuid import UUID
 
-from ea.domain.archimate import RelationshipType
+from ea.domain.adm import DeliverableKind
+from ea.domain.archimate import ElementType, Layer, RelationshipType
+from ea.domain.archimate.viewpoints import ViewpointId
 from ea.domain.diagram_render import render_svg, verb_of
 from ea.domain.diagrams import DiagramDetail
-from ea.domain.errors import UnknownReportTemplateError
 from ea.domain.model import Element, Relationship
+from ea.domain.requirements import (
+    SOURCE_PROPERTY,
+    UNSET,
+    Coverage,
+    Gap,
+    RequirementTrace,
+    Verification,
+)
+from ea.domain.timeline import (
+    MAX_GAPS_LISTED,
+    Lifespan,
+    PlateauComparison,
+    PlateauSummary,
+    sort_plateaus,
+)
 
 MAX_REPORT_ELEMENTS: Final = 500
 MAX_REPORT_RELATIONSHIPS: Final = 2000
@@ -37,6 +53,12 @@ MAX_REPORT_DIAGRAMS: Final = 20
 MAX_REPORT_BOXES: Final = 1000
 MAX_REPORT_DOCUMENT_BYTES: Final = 2 * 1024 * 1024
 REPORT_TIMEOUT_SECONDS: Final = 30.0
+#: Rows or columns a matrix is drawn as a grid with; past it on either axis, the same links are
+#: listed (Source, Relation, Cible) - a matrix changes shape, it is never cut (docs/adr/0088).
+MAX_REPORT_MATRIX_AXIS: Final = 30
+#: Plateaus a report compares, pair by pair: counted on the scope already read, before the
+#: first comparison (docs/adr/0088).
+MAX_REPORT_PLATEAUS: Final = 6
 
 ReportFormat = Literal["html", "pdf", "docx"]
 SubjectKind = Literal["package", "diagram", "query"]
@@ -80,7 +102,18 @@ class ElementTableSection:
 
 @dataclass(frozen=True, slots=True)
 class DiagramSection:
-    """The diagram of the subject, or every diagram of a package."""
+    """The diagram of the subject, or every diagram of a package.
+
+    With a `title`, the section has a heading and says `empty` when it draws nothing; with
+    `viewpoints`, it draws only the diagrams that declare one of them (docs/adr/0081).
+    """
+
+    title: str | None = None
+    viewpoints: frozenset[ViewpointId] | None = None
+    empty: str = "Aucun diagramme."
+
+    def draws(self, detail: DiagramDetail) -> bool:
+        return self.viewpoints is None or detail.diagram.viewpoint in self.viewpoints
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,9 +126,79 @@ class DocumentsSection:
     title: str = "Documents"
 
 
+type CatalogueColumn = Literal["name", "type", "layer", "description", "valid_from", "valid_until"]
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogueSection:
+    """The elements of the scope of some types or layers, in a table (docs/adr/0088)."""
+
+    title: str
+    element_types: frozenset[ElementType] = frozenset()
+    layers: frozenset[Layer] = frozenset()
+    columns: tuple[CatalogueColumn, ...] = ("name", "type", "description")
+    empty: str = "Aucun élément."
+
+    def admits(self, element: Element) -> bool:
+        return element.element_type in self.element_types or (
+            element.element_type.layer in self.layers
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class MatrixSection:
+    """The links between two sets of elements of the scope, a grid while both axes fit.
+
+    Past `MAX_REPORT_MATRIX_AXIS` on either axis the same links are listed, after a sentence
+    saying so: a matrix cut at 30 rows would read as a complete one (docs/adr/0088).
+    """
+
+    title: str
+    rows: frozenset[ElementType]
+    cols: frozenset[ElementType]
+    empty: str
+
+    def __post_init__(self) -> None:
+        if self.rows & self.cols:
+            msg = "a matrix crosses two disjoint sets of element types"
+            raise ValueError(msg)
+
+
+type CoverageView = Literal["summary", "requirements", "traces", "gaps"]
+
+
+@dataclass(frozen=True, slots=True)
+class CoverageSection:
+    """The requirements coverage of the scope (docs/adr/0067): rates, list, traces or gaps."""
+
+    title: str
+    view: CoverageView = "summary"
+
+
+type PlateauView = Literal["plateaus", "gaps"]
+
+
+@dataclass(frozen=True, slots=True)
+class PlateausSection:
+    """The plateaus of the scope, in order, or what changes between consecutive ones."""
+
+    title: str
+    view: PlateauView = "plateaus"
+
+
 type Section = (
-    TextSection | ElementTableSection | DiagramSection | RelationsSection | DocumentsSection
+    TextSection
+    | ElementTableSection
+    | DiagramSection
+    | RelationsSection
+    | DocumentsSection
+    | CatalogueSection
+    | MatrixSection
+    | CoverageSection
+    | PlateausSection
 )
+
+type TemplateFamily = Literal["general", "togaf"]
 
 _PLACEHOLDER: Final = re.compile(r"\{\{\s*subject\.(\w+)\s*\}\}")
 _MARKDOWN_SPECIALS: Final = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~&])")
@@ -124,6 +227,9 @@ class ReportTemplate:
     title: str
     subjects: frozenset[SubjectKind]
     sections: tuple[Section, ...]
+    family: TemplateFamily = "general"
+    #: The TOGAF deliverable a template produces (docs/adr/0084), `None` for a general one.
+    deliverable_kind: DeliverableKind | None = None
 
     def __post_init__(self) -> None:
         blank = dict.fromkeys(SUBJECT_FIELDS, "")
@@ -134,6 +240,18 @@ class ReportTemplate:
     @property
     def needs_documents(self) -> bool:
         return any(isinstance(section, DocumentsSection) for section in self.sections)
+
+    @property
+    def needs_diagrams(self) -> bool:
+        return any(isinstance(section, DiagramSection) for section in self.sections)
+
+    @property
+    def needs_coverage(self) -> bool:
+        return any(isinstance(section, CoverageSection) for section in self.sections)
+
+    @property
+    def needs_plateaus(self) -> bool:
+        return any(isinstance(section, PlateausSection) for section in self.sections)
 
 
 DIAGRAM_SHEET: Final = ReportTemplate(
@@ -165,19 +283,6 @@ PACKAGE_INVENTORY: Final = ReportTemplate(
     ),
 )
 
-BUILT_IN_TEMPLATES: Final[Mapping[str, ReportTemplate]] = MappingProxyType(
-    {DIAGRAM_SHEET.id: DIAGRAM_SHEET, PACKAGE_INVENTORY.id: PACKAGE_INVENTORY}
-)
-
-
-def template_by_id(template_id: str) -> ReportTemplate:
-    try:
-        return BUILT_IN_TEMPLATES[template_id]
-    except KeyError:
-        msg = f"no report template {template_id!r}; GET /report-templates lists them"
-        raise UnknownReportTemplateError(msg) from None
-
-
 # --- Scope read by the service ---------------------------------------------
 
 
@@ -196,6 +301,32 @@ class ReportScope:
     diagrams: tuple[DiagramDetail, ...]
     elements: tuple[Element, ...]
     relationships: tuple[Relationship, ...]
+    #: Read only for a template that needs it, and already narrowed to the scope.
+    coverage: Coverage | None = None
+    timeline: ScopedTimeline | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ScopedTimeline:
+    """The plateaus of a scope, earliest first, and each consecutive pair compared."""
+
+    plateaus: tuple[Element, ...]
+    comparisons: tuple[PlateauComparison, ...] = field(default=())
+
+
+def chronological(plateaus: Iterable[Element]) -> tuple[Element, ...]:
+    """Plateaus earliest first, an undated one last, then by name (`sort_plateaus`'s order)."""
+    summaries = (PlateauSummary(p, Lifespan.read_tolerant(p.properties), 0) for p in plateaus)
+    return tuple(summary.element for summary in sort_plateaus(summaries))
+
+
+def coverage_within(coverage: Coverage, element_ids: Collection[UUID]) -> Coverage:
+    """The traces whose requirement is in the scope; a design or a test outside it is kept.
+
+    The coverage is computed on the whole model, then narrowed: computed on the scope alone, a
+    requirement realized by an element of another package would read as a gap (docs/adr/0088).
+    """
+    return Coverage(tuple(t for t in coverage.traces if t.requirement.id in element_ids))
 
 
 # --- The neutral document ---------------------------------------------------
@@ -258,7 +389,11 @@ _COLUMN_HEADERS: Final = {
     "type": "Type",
     "layer": "Couche",
     "description": "Description",
+    "valid_from": "Début",
+    "valid_until": "Fin",
 }
+#: What a cell says when the model says nothing.
+NONE_CELL: Final = "—"
 
 
 def _layer_label(element: Element) -> str:
@@ -273,8 +408,241 @@ def _cell(element: Element, column: str) -> str:
             return element.element_type.label
         case "layer":
             return _layer_label(element)
+        case "valid_from" | "valid_until":
+            return element.properties.get(column, "").strip() or NONE_CELL
         case _:
             return element.description
+
+
+def _diagrams(section: DiagramSection, details: Sequence[DiagramDetail]) -> list[Block]:
+    drawn = [detail for detail in details if section.draws(detail)]
+    blocks: list[Block] = []
+    if section.title is not None:
+        blocks.append(Heading(2, section.title))
+        if not drawn:
+            blocks.append(Paragraph(section.empty))
+    level = 2 if section.title is None else 3
+    for detail in drawn:
+        blocks += [
+            Heading(level, detail.diagram.name),
+            Figure(render_svg(detail), detail.diagram.name),
+        ]
+    return blocks
+
+
+def _catalogue(section: CatalogueSection, ordered: Sequence[Element]) -> list[Block]:
+    listed = [element for element in ordered if section.admits(element)]
+    if not listed:
+        return [Heading(2, section.title), Paragraph(section.empty)]
+    return [
+        Heading(2, section.title),
+        Table(
+            headers=tuple(_COLUMN_HEADERS[c] for c in section.columns),
+            rows=tuple(tuple(_cell(e, c) for c in section.columns) for e in listed),
+        ),
+    ]
+
+
+def _matrix(
+    section: MatrixSection, ordered: Sequence[Element], relationships: Sequence[Relationship]
+) -> list[Block]:
+    rows = [e for e in ordered if e.element_type in section.rows]
+    cols = [e for e in ordered if e.element_type in section.cols]
+    blocks: list[Block] = [Heading(2, section.title)]
+    if not rows or not cols:
+        return [*blocks, Paragraph(section.empty)]
+    on_rows = {e.id for e in rows}
+    on_cols = {e.id for e in cols}
+    links = [
+        r
+        for r in relationships
+        if (r.source_id in on_rows and r.target_id in on_cols)
+        or (r.source_id in on_cols and r.target_id in on_rows)
+    ]
+    if len(rows) > MAX_REPORT_MATRIX_AXIS or len(cols) > MAX_REPORT_MATRIX_AXIS:
+        names = {e.id: e.name for e in (*rows, *cols)}
+        blocks.append(
+            Paragraph(
+                f"{len(rows)} lignes et {len(cols)} colonnes : au-delà de "
+                f"{MAX_REPORT_MATRIX_AXIS} par axe, la matrice est donnée en liste, "
+                "avec tous ses liens."
+            )
+        )
+        if not links:
+            return [*blocks, Paragraph("Aucune relation.")]
+        listed = sorted((names[r.source_id], verb_of(r), names[r.target_id]) for r in links)
+        return [*blocks, Table(("Source", "Relation", "Cible"), tuple(listed))]
+    cells: dict[tuple[UUID, UUID], list[str]] = {}
+    for r in links:
+        if r.source_id in on_rows:
+            cells.setdefault((r.source_id, r.target_id), []).append(verb_of(r))
+        else:
+            cells.setdefault((r.target_id, r.source_id), []).append(f"← {verb_of(r)}")
+    blocks.append(
+        Paragraph(
+            "Chaque case nomme les relations de la ligne vers la colonne ; "
+            "« ← » marque une relation de la colonne vers la ligne."
+        )
+    )
+    blocks.append(
+        Table(
+            headers=("", *(c.name for c in cols)),
+            rows=tuple(
+                (row.name, *("; ".join(sorted(cells.get((row.id, c.id), []))) for c in cols))
+                for row in rows
+            ),
+        )
+    )
+    return blocks
+
+
+_STATUS_LABELS: Final = {
+    "proposed": "proposée",
+    "approved": "approuvée",
+    "implemented": "mise en œuvre",
+    "verified": "vérifiée",
+    "rejected": "rejetée",
+    UNSET: NONE_CELL,
+}
+_PRIORITY_LABELS: Final = {
+    "must": "doit",
+    "should": "devrait",
+    "could": "pourrait",
+    UNSET: NONE_CELL,
+}
+_VERIFICATION_LABELS: Final = {
+    Verification.VERIFIED: "vérifiée",
+    Verification.FAILING: "en échec",
+    Verification.UNVERIFIED: "non vérifiée",
+}
+_GAP_LABELS: Final = {
+    Gap.DESIGN: "aucune conception ne la réalise",
+    Gap.VERIFICATION: "aucun test réussi ne la vérifie",
+}
+
+
+def _percent(rate: float | None) -> str:
+    return NONE_CELL if rate is None else f"{round(rate * 100)} %"
+
+
+def _names(elements: Iterable[Element]) -> str:
+    return ", ".join(e.name for e in elements) or NONE_CELL
+
+
+def _identifier(trace: RequirementTrace) -> str:
+    return trace.identifier or NONE_CELL
+
+
+def _coverage(section: CoverageSection, coverage: Coverage | None) -> list[Block]:
+    blocks: list[Block] = [Heading(2, section.title)]
+    if coverage is None:
+        return [*blocks, Paragraph("Couverture non lue.")]
+    if not coverage.traces:
+        return [*blocks, Paragraph("Aucune exigence dans ce périmètre.")]
+    match section.view:
+        case "summary":
+            rows: tuple[tuple[str, ...], ...] = (
+                ("Exigences et contraintes", str(coverage.total)),
+                ("Actives (hors rejetées)", str(coverage.active)),
+                ("Réalisées par une conception", str(coverage.designed)),
+                ("Vérifiées", str(coverage.verified)),
+                ("En échec", str(coverage.failing)),
+                ("Non vérifiées", str(coverage.unverified)),
+                ("Taux de conception", _percent(coverage.design_rate)),
+                ("Taux de vérification", _percent(coverage.verification_rate)),
+            )
+            return [*blocks, Table(("Indicateur", "Valeur"), rows)]
+        case "requirements":
+            rows = tuple(
+                (
+                    _identifier(t),
+                    t.requirement.name,
+                    t.requirement.element_type.label,
+                    _STATUS_LABELS[t.status],
+                    _PRIORITY_LABELS[t.priority],
+                    t.requirement.properties.get(SOURCE_PROPERTY, "").strip() or NONE_CELL,
+                )
+                for t in coverage.traces
+            )
+            headers: tuple[str, ...] = (
+                "Identifiant",
+                "Exigence",
+                "Type",
+                "Statut",
+                "Priorité",
+                "Source",
+            )
+            return [*blocks, Table(headers, rows)]
+        case "traces":
+            rows = tuple(
+                (
+                    _identifier(t),
+                    t.requirement.name,
+                    _names(t.designed_by),
+                    _names(t.tested_by),
+                    _VERIFICATION_LABELS[t.verification],
+                )
+                for t in coverage.traces
+            )
+            headers = ("Identifiant", "Exigence", "Conçue par", "Testée par", "Vérification")
+            return [*blocks, Table(headers, rows)]
+        case "gaps":
+            gaps = [t for t in coverage.traces if t.gap is not Gap.NONE]
+            if not gaps:
+                return [*blocks, Paragraph("Aucun écart.")]
+            rows = tuple((_identifier(t), t.requirement.name, _GAP_LABELS[t.gap]) for t in gaps)
+            return [*blocks, Table(("Identifiant", "Exigence", "Écart"), rows)]
+
+
+def _day(day: date | None) -> str:
+    return day.isoformat() if day is not None else "ouvert"
+
+
+def _plateaus(section: PlateausSection, timeline: ScopedTimeline | None) -> list[Block]:
+    blocks: list[Block] = [Heading(2, section.title)]
+    if timeline is None:
+        return [*blocks, Paragraph("Plateaux non lus.")]
+    if section.view == "plateaus":
+        if not timeline.plateaus:
+            return [*blocks, Paragraph("Aucun plateau dans ce périmètre.")]
+        rows: list[tuple[str, ...]] = []
+        for plateau in timeline.plateaus:
+            lifespan = Lifespan.read_tolerant(plateau.properties)
+            rows.append(
+                (
+                    plateau.name,
+                    _day(lifespan.start),
+                    _day(lifespan.end),
+                    plateau.description or NONE_CELL,
+                )
+            )
+        return [*blocks, Table(("Plateau", "Début", "Fin", "Description"), tuple(rows))]
+    if not timeline.comparisons:
+        return [
+            *blocks,
+            Paragraph("Aucun écart : il faut au moins deux plateaux dans ce périmètre."),
+        ]
+    for comparison in timeline.comparisons:
+        blocks.append(Heading(3, f"{comparison.a.name} → {comparison.b.name}"))
+        moves = (
+            ("sort", comparison.diff.only_in_a),
+            ("arrive", comparison.diff.only_in_b),
+            ("reste", comparison.diff.common),
+            ("écart dessiné", comparison.gaps),
+        )
+        moved = [(move, e.name, e.element_type.label) for move, found in moves for e in found]
+        if not moved:
+            blocks.append(Paragraph("Aucun élément dans ces deux plateaux."))
+        else:
+            blocks.append(Table(("Mouvement", "Élément", "Type"), tuple(moved)))
+        if comparison.gaps_truncated:
+            blocks.append(
+                Paragraph(
+                    f"Plus de {MAX_GAPS_LISTED} écarts dessinés entre ces deux plateaux : "
+                    "seuls les premiers, par nom, sont listés."
+                )
+            )
+    return blocks
 
 
 def build_model(
@@ -294,11 +662,15 @@ def build_model(
             case TextSection():
                 blocks.append(MarkdownBlock(substitute(section.markdown, fields)))
             case DiagramSection():
-                for detail in scope.diagrams:
-                    blocks += [
-                        Heading(2, detail.diagram.name),
-                        Figure(render_svg(detail), detail.diagram.name),
-                    ]
+                blocks += _diagrams(section, scope.diagrams)
+            case CatalogueSection():
+                blocks += _catalogue(section, ordered)
+            case MatrixSection():
+                blocks += _matrix(section, ordered, scope.relationships)
+            case CoverageSection():
+                blocks += _coverage(section, scope.coverage)
+            case PlateausSection():
+                blocks += _plateaus(section, scope.timeline)
             case ElementTableSection():
                 blocks.append(Heading(2, section.title))
                 if not ordered:

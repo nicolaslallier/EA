@@ -5,20 +5,29 @@ from __future__ import annotations
 import io
 import logging
 import zipfile
+from datetime import UTC, datetime
 from typing import NoReturn
 
 import pytest
 
 import ea.repositories.report_renderers as renderers
+from ea.domain.archimate import ElementType, RelationshipType
 from ea.domain.diagram_render import render_svg
+from ea.domain.model import Element, Relationship
+from ea.domain.report_templates import template_by_id
 from ea.domain.reports import (
     Figure,
     Heading,
     MarkdownBlock,
     Paragraph,
     ReportModel,
+    ReportScope,
+    ScopedTimeline,
     Table,
+    build_model,
 )
+from ea.domain.requirements import compute_coverage
+from ea.domain.timeline import PlateauComparison, diff_plateaus
 from ea.repositories.report_renderers import (
     RefusingFetcher,
     available_renderers,
@@ -216,3 +225,69 @@ class TestTheEngineNeverFetches:
         pdf = engine(model(Paragraph("<img src='http://127.0.0.1:9/x.png'>")))
 
         assert pdf.startswith(b"%PDF")
+
+
+def a_togaf_model(template_id: str) -> ReportModel:
+    """A TOGAF deliverable over a small package: every section has something to print."""
+    now = datetime(2026, 11, 29, tzinfo=UTC)
+
+    def made(kind: ElementType, name: str, **properties: str) -> Element:
+        return Element.create(element_type=kind, name=name, now=now, properties=properties)
+
+    app = made(ElementType.APPLICATION_COMPONENT, "Facturation Ελληνικά")
+    node = made(ElementType.NODE, "Serveur")
+    requirement = made(ElementType.REQUIREMENT, "Tracer", req_id="REQ-1")
+    a = made(ElementType.PLATEAU, "Actuel", valid_from="2026-01-01")
+    b = made(ElementType.PLATEAU, "Cible", valid_from="2028-01-01")
+    elements = (
+        app,
+        node,
+        requirement,
+        a,
+        b,
+        made(ElementType.STAKEHOLDER, "DAF"),
+        made(ElementType.GOAL, "Réduire les délais"),
+        made(ElementType.WORK_PACKAGE, "Lot 1", valid_from="2026-06-01"),
+    )
+    links = (
+        Relationship.between(RelationshipType.SERVING, node, app, now=now),
+        Relationship.between(RelationshipType.REALIZATION, app, requirement, now=now),
+    )
+    scope = ReportScope(
+        "package",
+        "Finance",
+        "Le SI finance",
+        (),
+        elements,
+        links,
+        coverage=compute_coverage(elements, links),
+        timeline=ScopedTimeline(
+            (a, b), (PlateauComparison(a, b, diff_plateaus((app,), (app, node)), ()),)
+        ),
+    )
+    return build_model(template_by_id(template_id), scope, (), now=now)
+
+
+TOGAF_IDS = (
+    "togaf-architecture-vision",
+    "togaf-architecture-definition",
+    "togaf-requirements-specification",
+    "togaf-migration-plan",
+)
+
+
+class TestTheTogafDeliverables:
+    @pytest.mark.parametrize("template_id", TOGAF_IDS)
+    def test_every_togaf_template_serialises_to_docx(self, template_id: str) -> None:
+        content = docx_renderer()(a_togaf_model(template_id))
+
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            document = archive.read("word/document.xml").decode()
+        assert "Finance" in document
+        assert "Word ne porte pas les dessins" in document
+
+    @pytest.mark.parametrize("template_id", TOGAF_IDS)
+    def test_every_togaf_template_serialises_to_pdf(self, template_id: str) -> None:
+        engine = a_pdf_engine()
+
+        assert engine(a_togaf_model(template_id)).startswith(b"%PDF")

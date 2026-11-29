@@ -9,7 +9,19 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { useMe } from '../../lib/me'
-import { useReport, type ReportFormat, type SubjectKind } from './useReport'
+import {
+  useReport,
+  type ReportFormat,
+  type ReportTemplateRead,
+  type SubjectKind,
+  type TemplateFamily,
+} from './useReport'
+
+/** How each family of templates is titled in the list; which template is in which is the server's. */
+const FAMILY_LABELS: Record<TemplateFamily, string> = {
+  general: 'Rapports',
+  togaf: 'Livrables TOGAF',
+}
 
 const props = defineProps<{
   subjectKind: SubjectKind
@@ -26,6 +38,13 @@ const template = ref('')
 const format = ref<ReportFormat>('html')
 
 const options = computed(() => report.templatesFor(props.subjectKind))
+const groups = computed(() => {
+  const byFamily = new Map<TemplateFamily, ReportTemplateRead[]>()
+  for (const candidate of options.value) {
+    byFamily.set(candidate.family, [...(byFamily.get(candidate.family) ?? []), candidate])
+  }
+  return [...byFamily].map(([family, templates]) => ({ label: FAMILY_LABELS[family], templates }))
+})
 const formats = computed(
   () => options.value.find((candidate) => candidate.id === template.value)?.formats ?? [],
 )
@@ -81,9 +100,11 @@ async function deposit(): Promise<void> {
         <div class="field">
           <label for="report-template">Modèle</label>
           <select id="report-template" v-model="template">
-            <option v-for="candidate in options" :key="candidate.id" :value="candidate.id">
-              {{ candidate.title }}
-            </option>
+            <optgroup v-for="group in groups" :key="group.label" :label="group.label">
+              <option v-for="candidate in group.templates" :key="candidate.id" :value="candidate.id">
+                {{ candidate.title }}
+              </option>
+            </optgroup>
           </select>
         </div>
         <div class="field">

@@ -116,9 +116,16 @@ class TimelineService:
             if max(len(members_a), len(members_b)) > self._max_members:
                 msg = f"a plateau holds more than {self._max_members} elements: too many to compare"
                 raise ScopeTooLargeError(msg)
-            gaps = await self._repository.gaps_between(a.id, b.id, limit=MAX_GAPS_LISTED)
+            # One past the ceiling, so a cut list is known to be one (and said).
+            gaps = await self._repository.gaps_between(a.id, b.id, limit=MAX_GAPS_LISTED + 1)
             diff = await off_the_loop(lease, diff_plateaus, members_a, members_b)
-        return PlateauComparison(a=a, b=b, diff=diff, gaps=gaps)
+        return PlateauComparison(
+            a=a,
+            b=b,
+            diff=diff,
+            gaps=gaps[:MAX_GAPS_LISTED],
+            gaps_truncated=len(gaps) > MAX_GAPS_LISTED,
+        )
 
     async def create_gap(self, a_id: UUID, b_id: UUID, name: str | None = None) -> Element:
         """Draw the gap between two plateaus: a `gap` element associated to both.

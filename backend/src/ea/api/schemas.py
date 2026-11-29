@@ -225,6 +225,7 @@ from ea.domain.reports import (
     ReportSubject,
     ReportTemplate,
     SubjectKind,
+    TemplateFamily,
 )
 from ea.domain.requirements import RESULT_PROPERTY, Coverage, Gap, RequirementTrace, Verification
 from ea.domain.saved_queries import (
@@ -2447,6 +2448,9 @@ class PlateauGapRead(BaseModel):
     only_in_b: list[ElementRead] = Field(description="What arrives: in `b`, not in `a`.")
     common: list[ElementRead]
     gaps: list[ElementRead] = Field(description="The gap elements already associated to both.")
+    gaps_truncated: bool = Field(
+        description="More gaps are drawn than listed: `gaps` holds the first 100 by name."
+    )
 
     @classmethod
     def of(cls, comparison: PlateauComparison, *, freezes: Freezes) -> PlateauGapRead:
@@ -2460,6 +2464,7 @@ class PlateauGapRead(BaseModel):
             only_in_b=[read(e) for e in comparison.diff.only_in_b],
             common=[read(e) for e in comparison.diff.common],
             gaps=[read(e) for e in comparison.gaps],
+            gaps_truncated=comparison.gaps_truncated,
         )
 
 
@@ -2959,6 +2964,12 @@ class ReportTemplateRead(BaseModel):
     title: str
     subjects: list[SubjectKind] = Field(description="The kinds of subject the template takes.")
     formats: list[ReportFormat] = Field(description="The formats this deployment can produce.")
+    family: TemplateFamily = Field(
+        description="`togaf` for a TOGAF deliverable (docs/adr/0088), `general` otherwise."
+    )
+    deliverable_kind: DeliverableKind | None = Field(
+        description="The TOGAF deliverable the template produces; null for a general one."
+    )
 
     @classmethod
     def of(cls, template: ReportTemplate, formats: Sequence[ReportFormat]) -> ReportTemplateRead:
@@ -2968,6 +2979,8 @@ class ReportTemplateRead(BaseModel):
             title=template.title,
             subjects=sorted(template.subjects),
             formats=list(formats),
+            family=template.family,
+            deliverable_kind=template.deliverable_kind,
         )
 
 

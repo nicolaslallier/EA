@@ -241,6 +241,8 @@ class PlateauComparison:
     b: Element
     diff: PlateauGap
     gaps: tuple[Element, ...]
+    #: More gaps are drawn than `MAX_GAPS_LISTED`: `gaps` holds the first ones, and says so.
+    gaps_truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)

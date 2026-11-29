@@ -6537,6 +6537,11 @@
             "title": "Gaps",
             "type": "array"
           },
+          "gaps_truncated": {
+            "description": "More gaps are drawn than listed: `gaps` holds the first 100 by name.",
+            "title": "Gaps Truncated",
+            "type": "boolean"
+          },
           "only_in_a": {
             "description": "What leaves: in `a`, not in `b`.",
             "items": {
@@ -6560,7 +6565,8 @@
           "only_in_a",
           "only_in_b",
           "common",
-          "gaps"
+          "gaps",
+          "gaps_truncated"
         ],
         "title": "PlateauGapRead",
         "type": "object"
@@ -7696,6 +7702,21 @@
       },
       "ReportTemplateRead": {
         "properties": {
+          "deliverable_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeliverableKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The TOGAF deliverable the template produces; null for a general one."
+          },
+          "family": {
+            "$ref": "#/components/schemas/TemplateFamily",
+            "description": "`togaf` for a TOGAF deliverable (docs/adr/0088), `general` otherwise."
+          },
           "formats": {
             "description": "The formats this deployment can produce.",
             "items": {
@@ -7740,7 +7761,9 @@
           "version",
           "title",
           "subjects",
-          "formats"
+          "formats",
+          "family",
+          "deliverable_kind"
         ],
         "title": "ReportTemplateRead",
         "type": "object"
@@ -9297,6 +9320,13 @@
         ],
         "title": "TemplateBodySchema",
         "type": "object"
+      },
+      "TemplateFamily": {
+        "enum": [
+          "general",
+          "togaf"
+        ],
+        "type": "string"
       },
       "TemplateGroupSchema": {
         "additionalProperties": false,

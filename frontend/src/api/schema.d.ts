@@ -5234,6 +5234,11 @@ export interface components {
              */
             gaps: components["schemas"]["ElementRead"][];
             /**
+             * Gaps Truncated
+             * @description More gaps are drawn than listed: `gaps` holds the first 100 by name.
+             */
+            gaps_truncated: boolean;
+            /**
              * Only In A
              * @description What leaves: in `a`, not in `b`.
              */
@@ -5781,6 +5786,10 @@ export interface components {
         };
         /** ReportTemplateRead */
         ReportTemplateRead: {
+            /** @description The TOGAF deliverable the template produces; null for a general one. */
+            deliverable_kind: components["schemas"]["DeliverableKind"] | null;
+            /** @description `togaf` for a TOGAF deliverable (docs/adr/0088), `general` otherwise. */
+            family: components["schemas"]["TemplateFamily"];
             /**
              * Formats
              * @description The formats this deployment can produce.
@@ -6439,6 +6448,8 @@ export interface components {
              */
             version: 1;
         };
+        /** @enum {string} */
+        TemplateFamily: "general" | "togaf";
         /** TemplateGroupSchema */
         TemplateGroupSchema: {
             /** Colour */
