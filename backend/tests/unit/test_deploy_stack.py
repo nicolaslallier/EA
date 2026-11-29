@@ -166,7 +166,9 @@ def test_the_spa_image_is_built_for_the_realm() -> None:
     assert "VITE_AUTH_CLIENT_ID=ea-spa" in workflow
 
 
-@pytest.mark.parametrize(("service", "image"), [("api", "backend"), ("web", "frontend")])
+@pytest.mark.parametrize(
+    ("service", "image"), [("api", "backend"), ("web", "frontend"), ("worker", "pipelines")]
+)
 def test_the_stack_pulls_each_image_from_ghcr_pinned_by_digest(service: str, image: str) -> None:
     """The mini is a Portainer Agent environment: compose cannot build there (docs/adr/0079)."""
     block = _stack_service(service)
@@ -196,7 +198,7 @@ def test_the_images_are_built_on_github_hosted_runners_for_both_arches() -> None
     assert "self-hosted" not in workflow
     assert "pull_request" not in workflow
     assert "ubuntu-24.04-arm" in workflow and "ubuntu-latest" in workflow
-    assert "component: [backend, frontend]" in workflow
+    assert "component: [backend, frontend, pipelines]" in workflow
     assert f"IMAGE: {REGISTRY_IMAGE}" in workflow
     assert "packages: write" in workflow
     # `latest` and the immutable `sha-<commit>` the deploy resolves.
@@ -358,6 +360,7 @@ THE_KEY = "ptr_SECRET_KEY_0123"
 THE_URL = "https://portainer.example.test"
 BACKEND_DIGEST = "sha256:" + "a" * 64
 FRONTEND_DIGEST = "sha256:" + "b" * 64
+PIPELINES_DIGEST = "sha256:" + "e" * 64
 
 needs_tools = pytest.mark.skipif(
     shutil.which("bash") is None or shutil.which("jq") is None, reason="bash ou jq absent"
@@ -385,7 +388,8 @@ def _run_portainer(
         # GHCR: an anonymous token, then the digest of a tag, per image.
         '*"https://ghcr.io/token"*) echo \'{"token":"anonymous"}\';;\n'
         '*"https://ghcr.io/v2/"*) [ -n "$FAKE_GHCR_DOWN" ] && exit 22\n'
-        '  case "$*" in *ea-backend*) d="$BACKEND_DIGEST";; *) d="$FRONTEND_DIGEST";; esac\n'
+        '  case "$*" in *ea-backend*) d="$BACKEND_DIGEST";;\n'
+        '  *ea-pipelines*) d="$PIPELINES_DIGEST";; *) d="$FRONTEND_DIGEST";; esac\n'
         "  printf 'HTTP/2 200\\r\\nDocker-Content-Digest: %s\\r\\n\\r\\n' \"$d\";;\n"
         "*) { cat; printf '\\n\\036\\n'; } >>\"$BODIES\"\n"
         '  case "$*" in\n*"/api/endpoints"*) echo \'[{"Type":1,"Id":1}]\';;\n'
@@ -410,6 +414,7 @@ def _run_portainer(
         "BODIES": str(tmp_path / "bodies"),
         "BACKEND_DIGEST": BACKEND_DIGEST,
         "FRONTEND_DIGEST": FRONTEND_DIGEST,
+        "PIPELINES_DIGEST": PIPELINES_DIGEST,
         **{k: v.replace("$CA", str(ca)) for k, v in env.items()},
     }
     done = subprocess.run(
@@ -620,7 +625,10 @@ def test_the_ca_is_inlined_and_matches_the_file_in_git() -> None:
 
 # --- Les images viennent de GHCR, épinglées par digest (docs/adr/0079) --------
 
-REQUIRED_VARIABLES = "EA_POSTGRES_PASSWORD=pw\nEA_S3_ACCESS_KEY=ea\nEA_S3_SECRET_KEY=s3\n"
+REQUIRED_VARIABLES = (
+    "EA_POSTGRES_PASSWORD=pw\nEA_S3_ACCESS_KEY=ea\nEA_S3_SECRET_KEY=s3\n"
+    "PIPELINES_EA_CLIENT_SECRET=cs\nEA_PREFECT_AUTH_STRING=admin:pf\n"
+)
 
 
 def _up(
@@ -656,11 +664,13 @@ def test_up_pins_the_digests_latest_points_at(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     assert any("ghcr.io/v2/nicolaslallier/ea-backend/manifests/latest" in c for c in calls)
     assert any("ghcr.io/v2/nicolaslallier/ea-frontend/manifests/latest" in c for c in calls)
+    assert any("ghcr.io/v2/nicolaslallier/ea-pipelines/manifests/latest" in c for c in calls)
     redeploy = [b for b in bodies if "RepullImageAndRedeploy" in b]
     assert len(redeploy) == 1, bodies
     variables = _stack_variables(redeploy[0])
     assert variables["EA_BACKEND_DIGEST"] == BACKEND_DIGEST
     assert variables["EA_FRONTEND_DIGEST"] == FRONTEND_DIGEST
+    assert variables["EA_PIPELINES_DIGEST"] == PIPELINES_DIGEST
     assert variables["EA_IMAGE_TAG"] == "latest"
 
 
@@ -728,10 +738,16 @@ THE_BAO_TOKEN = "s.BAO_SECRET_0123"
 
 
 THE_VAULT = {"EA_DB_PASSWORD": "pw", "EA_S3_SECRET_KEY": "s3"}
+#: infra/ea (docs/adr/0090): the worker's client secret and its Prefect's auth string.
+THE_EA_VAULT = {"PIPELINES_EA_CLIENT_SECRET": "cs", "EA_PREFECT_AUTH_STRING": "admin:pf"}
 
 
 def _render_env(
-    tmp_path: Path, *, renew_ok: bool = True, vault: dict[str, object] | None = None
+    tmp_path: Path,
+    *,
+    renew_ok: bool = True,
+    vault: dict[str, object] | None = None,
+    ea_vault: dict[str, object] | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
     """Run vault-render-env.sh as the Deploy job does: BAO_TOKEN in the environment, a fake curl."""
     bin_dir = tmp_path / "bin"
@@ -742,6 +758,7 @@ def _render_env(
         '*"/v1/auth/token/renew-self"*) [ -n "$RENEW_FAILS" ] && exit 22\n'
         "  echo '{\"auth\":{}}';;\n"
         '*"/v1/infra/data/env"*) cat "$VAULT";;\n'
+        '*"/v1/infra/data/ea"*) [ -f "$VAULT_EA" ] || exit 22; cat "$VAULT_EA";;\n'
         "*) exit 22;;\nesac\n"
     )
     (bin_dir / "curl").chmod(0o755)
@@ -749,6 +766,10 @@ def _render_env(
     ca.write_text("x")
     payload = tmp_path / "vault.json"
     payload.write_text(json.dumps({"data": {"data": THE_VAULT if vault is None else vault}}))
+    ea_payload = tmp_path / "vault-ea.json"
+    if ea_vault != {"absent": True}:
+        ea_data = THE_EA_VAULT if ea_vault is None else ea_vault
+        ea_payload.write_text(json.dumps({"data": {"data": ea_data}}))
     out = tmp_path / "ea.env"
     out.write_text("EA_S3_ACCESS_KEY=ea\n")
     done = subprocess.run(
@@ -767,6 +788,7 @@ def _render_env(
             "EA_STACK_ENV": str(out),
             "RENEW_FAILS": "" if renew_ok else "1",
             "VAULT": str(payload),
+            "VAULT_EA": str(ea_payload),
         },
     )
     calls_file = tmp_path / "calls"
@@ -826,3 +848,41 @@ def test_a_vault_without_the_optional_settings_still_renders(tmp_path: Path) -> 
     assert "EA_QUALITY_REQUIRED" not in rendered
     assert "EA_APPROVAL_SEPARATION" not in rendered
     assert "EA_POSTGRES_PASSWORD=pw" in rendered
+
+
+@needs_tools
+def test_the_worker_secrets_are_rendered_from_infra_ea(tmp_path: Path) -> None:
+    """docs/adr/0090: the client secret of `ea-pipelines` and the Prefect auth string."""
+    done, calls, rendered = _render_env(tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    assert any("/v1/infra/data/ea" in c for c in calls)
+    lines = rendered.splitlines()
+    assert "PIPELINES_EA_CLIENT_SECRET=cs" in lines
+    assert "EA_PREFECT_AUTH_STRING=admin:pf" in lines
+    assert "EA_POSTGRES_PASSWORD=pw" in lines
+
+
+@needs_tools
+@pytest.mark.parametrize("missing", ["PIPELINES_EA_CLIENT_SECRET", "EA_PREFECT_AUTH_STRING"])
+def test_a_key_missing_from_infra_ea_stops_the_render_naming_it(
+    tmp_path: Path, missing: str
+) -> None:
+    """The stack would refuse it anyway, but later, and as a Portainer error."""
+    ea_vault = {k: v for k, v in THE_EA_VAULT.items() if k != missing}
+
+    done, _, rendered = _render_env(tmp_path, ea_vault=ea_vault)
+
+    assert done.returncode != 0
+    assert missing in done.stderr and "infra/ea" in done.stderr
+    assert "EA_POSTGRES_PASSWORD" not in rendered, "nothing is written on a failed render"
+
+
+@needs_tools
+def test_a_vault_without_infra_ea_stops_the_render_naming_the_path(tmp_path: Path) -> None:
+    """Before the secrets of the worker are in OpenBao, Deploy stops here, readably."""
+    done, _, rendered = _render_env(tmp_path, ea_vault={"absent": True})
+
+    assert done.returncode != 0
+    assert "infra/ea" in done.stderr
+    assert "EA_POSTGRES_PASSWORD" not in rendered

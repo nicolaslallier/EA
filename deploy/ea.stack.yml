@@ -1,10 +1,11 @@
-# EA — l'API et le SPA, déployés comme stack Portainer sur le Mac mini
+# EA — l'API, le SPA et le worker des pipelines (docs/adr/0090), déployés
+# comme stack Portainer sur le Mac mini
 # (environnement 7, 192.168.2.68) et servis par le NGINX de l'Infra, sur le
 # laptop (192.168.2.10), à https://ea.infra.famillelallier.net (docs/adr/0078).
 #
 # La stack ne construit rien : le mini est un environnement *Agent* de Portainer,
 # où le build de compose échoue (BuildKit veut du HTTP/2, l'agent relaie en
-# HTTP/1.1). Le workflow Images (.github/workflows/images.yml) construit les deux
+# HTTP/1.1). Le workflow Images (.github/workflows/images.yml) construit les trois
 # images et les pousse sur GHCR ; la stack les tire, épinglées par digest
 # (docs/adr/0079). `make app-up` résout ces digests (EA_IMAGE_TAG, `latest` par
 # défaut) et les passe en variables de stack. Stack *Git* quand même : le
@@ -132,6 +133,79 @@ services:
       infra-net:
         aliases:
           - ea-web
+
+  # Le serveur Prefect des flows d'EA (docs/adr/0090) — pas celui de l'Infra,
+  # dont le jeton vaut root sur le démon du laptop, ni sa base `prefect`. Son
+  # état (déploiements, passages, artefacts) est en SQLite sur un volume :
+  # jetable, le perdre ne perd rien du modèle. Aucun port publié, aucun vhost,
+  # et hors d'infra-net : seul le worker lui parle. Un passage à la main :
+  #   docker exec <worker> prefect deployment run rafraichir-references/quotidien
+  prefect:
+    # Même image que pipelines/docker-compose.yml : le tag suit la version de
+    # `prefect` verrouillée dans pipelines/uv.lock (test_stack.py).
+    image: prefecthq/prefect:3.9.5-python3.12@sha256:d53099b76398b124f3e26d5c31d669f3d75eee3f8a5b1a840046f3873091c0f7
+    command: prefect server start --host 0.0.0.0
+    restart: unless-stopped
+    environment:
+      # La base SQLite par défaut est $PREFECT_HOME/prefect.db : sur le volume.
+      PREFECT_HOME: /var/lib/prefect
+      # Sans lui, tout conteneur du réseau de la stack lirait ou lancerait les passages.
+      PREFECT_SERVER_API_AUTH_STRING: ${EA_PREFECT_AUTH_STRING:?EA_PREFECT_AUTH_STRING est obligatoire (OpenBao infra/ea, utilisateur:motdepasse)}
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      # Personne ne peut l'ouvrir (aucun port) : inutile de la servir.
+      PREFECT_UI_ENABLED: "false"
+    volumes:
+      - ea-prefect-data:/var/lib/prefect
+    healthcheck:
+      # Pas de curl dans l'image : urllib de la stdlib.
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:4200/api/health')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - default
+
+  # Le worker : `python -m pipelines` sert les flows de PIPELINES_FLOWS, avec
+  # leurs planifications (pipelines/registry.py, America/Toronto). Il écrit dans
+  # EA par l'API REST seulement (docs/adr/0028), joint sous son alias ea-api, et
+  # s'y présente avec un jeton du client confidentiel `ea-pipelines` du realm.
+  # Il ne reçoit que ses PIPELINES_* et de quoi parler à `prefect` — jamais un
+  # secret de l'API (base, S3, jetons tiers) : test_stack.py le vérifie.
+  worker:
+    image: ghcr.io/nicolaslallier/ea-pipelines:${EA_IMAGE_TAG:-latest}@${EA_PIPELINES_DIGEST:?EA_PIPELINES_DIGEST est obligatoire (make app-up le résout sur GHCR)}
+    restart: unless-stopped
+    depends_on:
+      prefect:
+        condition: service_healthy
+    extra_hosts:
+      - "keycloak.famillelallier.net:192.168.2.10"
+    environment:
+      PREFECT_API_URL: http://prefect:4200/api
+      PREFECT_API_AUTH_STRING: ${EA_PREFECT_AUTH_STRING:?EA_PREFECT_AUTH_STRING est obligatoire (OpenBao infra/ea, utilisateur:motdepasse)}
+      # Les flows servies, séparées par des virgules. Chacune exige ses réglages
+      # et le worker refuse de démarrer en nommant celui qui manque :
+      # alimenter-catalogue (LiteLLM, S3) n'est pas servie ici.
+      PIPELINES_FLOWS: ${PIPELINES_FLOWS:-rafraichir-references}
+      PIPELINES_EA_BASE_URL: http://ea-api:8000
+      PIPELINES_AUTH_ISSUER: ${EA_AUTH_ISSUER:-https://keycloak.famillelallier.net/realms/ea}
+      PIPELINES_EA_CLIENT_SECRET: ${PIPELINES_EA_CLIENT_SECRET:?PIPELINES_EA_CLIENT_SECRET est obligatoire (OpenBao infra/ea, client ea-pipelines du realm ea)}
+      PIPELINES_CA_CERT: /etc/ssl/certs/infra-ca.pem
+    configs:
+      - source: infra-ca
+        target: /etc/ssl/certs/infra-ca.pem
+    networks:
+      - default
+      - infra-net
+
+volumes:
+  ea-prefect-data:
 
 configs:
   # `content:` et non `file:` : en compose simple, `file:` devient un bind mount

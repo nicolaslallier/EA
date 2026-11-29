@@ -7,10 +7,11 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from pipelines.settings import Settings
+from pipelines.settings import MissingSettingError, Settings
 
-#: The four secrets `Settings` requires — every test that builds one supplies
-#: them, exactly as a deployment's `pipelines/.env` would.
+#: The four secrets of `Settings` — every test that builds one supplies them,
+#: exactly as a deployment's `pipelines/.env` would. Only the EA one is required
+#: by `Settings` itself; the other three belong to `alimenter-catalogue`.
 REQUIRED_SECRETS = {
     "litellm_api_key": "litellm-key",
     "s3_access_key": "s3-access",
@@ -32,7 +33,8 @@ def test_defaults() -> None:
     assert settings.s3_endpoint == "minio.famillelallier.net"
     assert settings.s3_secure is True
     assert settings.s3_bucket == "ea-catalogue"
-    assert settings.s3_ca_cert is None
+    assert settings.ca_cert is None
+    assert settings.flows == ("rafraichir-references",)
     assert settings.max_source_chars == 60000
     assert settings.auth_issuer == "https://keycloak.famillelallier.net/realms/ea"
     assert settings.ea_client_id == "ea-pipelines"
@@ -91,3 +93,78 @@ def test_a_dotenv_in_the_working_directory_is_not_read(
     settings = _settings()
 
     assert settings.ea_base_url == "http://host.docker.internal:8000"
+
+
+# --- The secrets of one flow are that flow's business (docs/adr/0090) ---------
+
+
+def test_a_worker_that_serves_no_llm_flow_builds_without_the_llm_and_s3_keys() -> None:
+    """`rafraichir-references` reaches EA only: no LiteLLM key, no MinIO key in production."""
+    settings = Settings(ea_client_secret="ea-secret")  # type: ignore[arg-type]
+
+    assert settings.litellm_api_key is None
+    assert settings.s3_access_key is None
+    assert settings.s3_secret_key is None
+
+
+def test_an_empty_variable_is_an_absent_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stack passes `${VAR:-}` for a flow it does not serve: "" must not be a key."""
+    monkeypatch.setenv("PIPELINES_EA_CLIENT_SECRET", "ea-secret")
+    monkeypatch.setenv("PIPELINES_LITELLM_API_KEY", "")
+
+    assert Settings().litellm_api_key is None  # type: ignore[call-arg]
+
+
+def test_require_returns_a_secret_that_is_there() -> None:
+    assert _settings().require("litellm_api_key").get_secret_value() == "litellm-key"
+
+
+def test_require_names_the_variable_that_is_missing() -> None:
+    settings = Settings(ea_client_secret="ea-secret")  # type: ignore[arg-type]
+
+    with pytest.raises(MissingSettingError, match="PIPELINES_LITELLM_API_KEY"):
+        settings.require("litellm_api_key")
+
+
+def test_require_refuses_a_name_that_is_not_a_setting() -> None:
+    with pytest.raises(AttributeError):
+        _settings().require("no_such_setting")
+
+
+def test_the_flows_are_a_comma_separated_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PIPELINES_EA_CLIENT_SECRET", "ea-secret")
+    monkeypatch.setenv("PIPELINES_FLOWS", " rafraichir-references , alimenter-catalogue,")
+
+    assert Settings().flows == (  # type: ignore[call-arg]
+        "rafraichir-references",
+        "alimenter-catalogue",
+    )
+
+
+def test_an_empty_list_of_flows_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A worker serving nothing is a mistake, and Prefect's `serve()` would wait forever."""
+    monkeypatch.setenv("PIPELINES_EA_CLIENT_SECRET", "ea-secret")
+    monkeypatch.setenv("PIPELINES_FLOWS", " , ")
+
+    with pytest.raises(ValidationError, match="PIPELINES_FLOWS"):
+        Settings()  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("variable", ["PIPELINES_CA_CERT", "PIPELINES_S3_CA_CERT"])
+def test_the_ca_is_read_under_its_name_and_its_former_one(
+    monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    """The CA verifies Keycloak and the EA API too, not only MinIO: it lost its `S3_`."""
+    monkeypatch.setenv("PIPELINES_EA_CLIENT_SECRET", "ea-secret")
+    monkeypatch.setenv(variable, "/etc/ssl/certs/infra-ca.pem")
+
+    assert Settings().ca_cert == "/etc/ssl/certs/infra-ca.pem"  # type: ignore[call-arg]
+
+
+def test_the_ca_is_given_by_its_field_name() -> None:
+    assert _settings(ca_cert="/certs/ca.pem").ca_cert == "/certs/ca.pem"
+
+
+def test_require_is_for_secrets_only() -> None:
+    with pytest.raises(TypeError):
+        _settings().require("ea_base_url")

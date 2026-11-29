@@ -1,12 +1,13 @@
-"""`python -m pipelines`: what the worker container runs — serve the flows."""
+"""`python -m pipelines`: what the worker container runs — serve `PIPELINES_FLOWS`.
+
+Everything that can be wrong is decided by `pipelines.registry.deployments`,
+before `serve` opens anything (docs/adr/0090); this module only wires it.
+"""
 
 from prefect import serve
 
-from pipelines.catalogue import alimenter_catalogue
-from pipelines.references import rafraichir_references
+from pipelines.registry import deployments
+from pipelines.settings import Settings
 
 if __name__ == "__main__":
-    serve(
-        alimenter_catalogue.to_deployment(name="manuel", concurrency_limit=1),  # type: ignore[arg-type]  # sync context: not a coroutine
-        rafraichir_references.to_deployment(name="manuel", concurrency_limit=1),  # type: ignore[arg-type]
-    )
+    serve(*deployments(Settings()))  # type: ignore[call-arg]  # the secrets come from the environment

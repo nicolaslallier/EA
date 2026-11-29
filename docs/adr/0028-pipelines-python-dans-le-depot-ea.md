@@ -1,14 +1,16 @@
 ---
 titre: Pipelines Python dans le dépôt EA — Prefect 3 et LiteLLM, auto-hébergés
 date: 2026-09-13
-statut: Proposition
+statut: Accepté (amendé par 0090)
 affects: pipelines/, Makefile, .github/workflows/ci.yml, .github/dependabot.yml, .pre-commit-config.yaml
 ---
 
 # 28. Pipelines Python dans le dépôt EA
 
 Date : 2026-09-13
-Statut : Proposition
+Statut : Accepté, amendé par [`0090`](0090-le-worker-pipelines-en-production.md)
+(2026-11-29) — le déploiement du worker en production, son registre de flows et ses secrets ;
+la pile locale décrite ici reste l'outil de développement.
 
 ## Contexte
 
@@ -123,6 +125,10 @@ discipline que `docs/adr/0026` pour Neo4j et PostgreSQL.
 - **Prefect 3.8 tire `redis` et `pydocket` comme dépendances Python transitives** (`pipelines/uv.lock`).
   Ce sont des paquets, pas une infrastructure Redis : aucun serveur Redis n'est déployé, et
   l'alternative écartée plus haut le reste.
+- **Amendement (2026-11-29, [`0090`](0090-le-worker-pipelines-en-production.md))** : le worker est
+  déployé dans la pile `ea` du Mac mini, avec son propre Prefect en SQLite, un registre de flows
+  choisi par `PIPELINES_FLOWS` et ses secrets dans OpenBao (`infra/ea`) ; la décision passe à
+  *Accepté*. Le paragraphe suivant est gardé tel qu'il a été écrit.
 - **Ce statut reste *Proposition* tant qu'aucun conteneur n'a tourné** : la note Obsidian source
   documente une configuration validée syntaxiquement mais jamais déployée. Le faire passer à
   *Accepté* attend une vérification de bout en bout : la stack démarrée et une exécution réelle du

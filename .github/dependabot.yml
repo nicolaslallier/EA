@@ -77,9 +77,21 @@ updates:
   - package-ecosystem: docker
     directories:
       - /frontend
-      - /pipelines
     schedule:
       interval: weekly
+
+  # pipelines/ à part : son Python suit celui de l'image du serveur Prefect
+  # (python3.12, test_stack.py), pour lequel les roues du lock existent. Une
+  # montée seule vers 3.15 n'a rien construit (asyncpg sans roue, pas de
+  # compilateur). Les correctifs passent ; changer de Python se fait à la main,
+  # avec le tag du serveur Prefect (docs/adr/0090).
+  - package-ecosystem: docker
+    directory: /pipelines
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-minor, version-update:semver-major]
 
   # backend/ à part : son venv est construit dans l'image uv et copié dans
   # l'image python, et il ne marche que sous le Python qui l'a construit.

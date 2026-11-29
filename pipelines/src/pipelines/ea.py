@@ -249,7 +249,7 @@ class EaClient:
 def ea_client(settings: Settings) -> EaClient:
     """One pooled client for the EA API, carrying its base URL, timeout and token."""
     verify: ssl.SSLContext | bool = (
-        ssl.create_default_context(cafile=settings.s3_ca_cert) if settings.s3_ca_cert else True
+        ssl.create_default_context(cafile=settings.ca_cert) if settings.ca_cert else True
     )
     credentials = ClientCredentials(
         token_url=f"{settings.auth_issuer.rstrip('/')}/protocol/openid-connect/token",

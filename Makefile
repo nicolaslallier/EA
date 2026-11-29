@@ -335,6 +335,7 @@ app-stack: ## Rappelle comment déployer l'API et le SPA sur le Mac mini, derri�
 	@printf "  2. cp deploy/ea.env.example deploy/ea.env, puis le remplir\n"
 	@printf "  3. make app-up PORTAINER_URL=https://portainer.infra.famillelallier.net PORTAINER_CA_CERT=<infra-ca.crt>\n"
 	@printf "     main doit être poussé, et le workflow Images passé : Portainer tire ghcr.io/nicolaslallier/ea-*:latest\n"
+	@printf "     OpenBao infra/ea doit porter PIPELINES_EA_CLIENT_SECRET et EA_PREFECT_AUTH_STRING (docs/adr/0090)\n"
 	@printf "  4. Portainer, environnement Mac-mini, puis : curl -k https://ea.infra.famillelallier.net/api/health\n"
 
 # La stack « ea » vit sur le Mac mini, environnement 7 du Portainer de l'Infra.
@@ -363,7 +364,7 @@ runner-pull: ## Retire l'image du runner et le recrée (GitHub refuse les vieill
 	$(RUNNER_COMPOSE) pull
 	$(RUNNER_COMPOSE) up -d
 
-app-env: ## Rend les secrets de deploy/ea.env depuis OpenBao (infra/env)
+app-env: ## Rend les secrets de deploy/ea.env depuis OpenBao (infra/env et infra/ea)
 	scripts/vault-render-env.sh
 
 app-up: app-env ## Crée ou redéploie la stack EA dans Portainer (GitHub main, images GHCR de EA_IMAGE_TAG, latest par défaut)

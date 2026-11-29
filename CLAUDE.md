@@ -13,13 +13,24 @@ Two more tables, `diagrams` and `diagram_nodes` (migration `0004`), hold the **s
 **`audit_events`** (migration `0011`) is the history of every write; **`baselines`** and the `baseline_*` copies (`0012`) freeze the model; the review state is columns of `elements` (`0013`); the validity indexes are `0014`; the external references are `0019` (and `0021`, the time a refresh was last tried). Their sections below say what is decided.
 
 A second Python project, `pipelines/`, sits beside `backend/` with its own
-lockfile: Prefect 3 and LiteLLM, self-hosted, running one flow,
-`alimenter-catalogue` — it reads a source file from MinIO, asks an LLM for the
-ArchiMate elements and relationships it describes, and writes them into the
-same catalogue through the EA API, never through `/mcp`, never through a
-repository (see `docs/adr/0028`). **Nothing here has been deployed**: the
-Docker stack (Prefect server, LiteLLM, the worker) has never run against the
-shared cluster, so `docs/adr/0028` is still a *Proposition*.
+lockfile: Prefect 3 and LiteLLM, self-hosted. Its flows write into the same
+catalogue through the EA API, never through `/mcp`, never through a repository
+(see `docs/adr/0028`): `alimenter-catalogue` reads a source file from MinIO and
+asks an LLM for the ArchiMate elements and relationships it describes;
+`rafraichir-references` refreshes the cache of the external references. **The
+worker is deployed** (`docs/adr/0090`, amending `0028`): two services of the
+`ea` stack, `prefect` (its own server, SQLite on the volume `ea-prefect-data`,
+no port) and `worker` (`ghcr.io/nicolaslallier/ea-pipelines`, built by
+`images.yml`). `pipelines/registry.py` holds one entry per flow — deployment,
+cron in `America/Toronto`, the settings it requires, the parameters of a
+scheduled run — and `PIPELINES_FLOWS` picks which are served (production:
+`rafraichir-references`, `quotidien`, `0 5 * * *`); an unknown name or a served
+flow missing a setting stops the start, naming the variable. Adding a flow to
+the worker is one entry there. The worker receives its `PIPELINES_*` and its
+Prefect's address and auth string, never a secret of the API
+(`pipelines/tests/test_stack.py`); its secrets come from OpenBao `infra/ea`
+(`scripts/vault-render-env.sh`). The local `pipelines/docker-compose.yml`
+(Prefect on PostgreSQL, LiteLLM) stays the development stack.
 
 **Every caller is authenticated by Keycloak**, realm `ea`: the API, `/mcp` and the pipeline's worker each verify or present a bearer token, every read needs a caller and every write the realm role `ea-editor`, decided in `services/` and nowhere else (see `docs/adr/0032`, still a *Proposition* — the realm has not been imported and the stack not redeployed). Approving is a second realm role, `ea-approver`, that does **not** imply `ea-editor`: writing still needs `ea-editor` (see `docs/adr/0048`, also a *Proposition* — the realm import, in the Infra repository, must gain the role).
 
@@ -47,7 +58,7 @@ shared cluster, so `docs/adr/0028` is still a *Proposition*.
 | Frontend routing | `vue-router` 5, `history` mode | Routes and menu are both derived from one section catalogue — see `docs/adr/0008` |
 | Frontend tests | Vitest + Testing Library, Playwright for E2E | Unit/component in-process, E2E against a real stack |
 | Containers | Docker + `docker compose` for the throwaway PostgreSQL the integration tests run against | Reproducible, and a destructive test never reaches a shared database — see `docs/adr/0024` |
-| Pipeline orchestration | Prefect 3, `flow.serve(name="manuel", limit=1)` — no work pool, no `prefect.yaml` | One flow, triggered by hand while the process runs, is the whole need so far — see `docs/adr/0028` |
+| Pipeline orchestration | Prefect 3, `serve()` of the registry's deployments, `concurrency_limit=1`, cron schedules — no work pool, no `prefect.yaml` | A few flows, scheduled or by hand, served by one process — see `docs/adr/0028`, `docs/adr/0090` |
 | LLM gateway | LiteLLM, behind the aliases `smart`/`fast` only (`pipelines/litellm.yaml`) | The code never names a real model; the deployment decides which one answers each alias — see `docs/adr/0028` |
 | Pipeline object storage | MinIO of the `~/OpenCode/Infra` stack, read-only from `pipelines/` | The pipeline reads a source file, it is not that store's lifecycle manager — see `docs/adr/0028` |
 
@@ -146,7 +157,9 @@ pipelines/                             # second Python project, own pyproject.to
     storage.py                         # MinIO read-only access: list a prefix, read one object as text
     auth.py                            # ClientCredentials: the worker's token, as the client ea-pipelines
     catalogue.py                       # the alimenter-catalogue flow and its @task steps
-    __main__.py                        # `python -m pipelines` — alimenter_catalogue.serve(...)
+    references.py                      # the rafraichir-references flow
+    registry.py                        # flow -> deployment, cron, required settings; serves PIPELINES_FLOWS — docs/adr/0090
+    __main__.py                        # `python -m pipelines` — serve(*deployments(Settings()))
   tests/                               # MockTransport / fake S3 doubles, its own socket guard
   docker-compose.yml                   # Prefect server + LiteLLM + the worker, ports on 127.0.0.1 only
   Dockerfile                           # the worker image only
@@ -1145,7 +1158,7 @@ Rules that matter here: every bug fix starts with a regression test reproducing 
 - Frontend: no `dangerouslySetInnerHTML` without sanitisation; tokens in memory (`oidc-client-ts`'s `InMemoryWebStorage`), never `localStorage` — only the single-use PKCE state goes to `sessionStorage`. A 401 restarts the login once per page load, and not at all right after a login completed (`REAUTH_GUARD_MS`), so an API refusing a token Keycloak accepts cannot loop the browser.
 - `bandit`, `pip-audit --skip-editable` and `npm audit --audit-level=high` run in CI (`.github/workflows/ci.yml`) and locally as `make audit`. The npm audit of production dependencies tolerates nothing; the development one accepts the advisories named in `frontend/audit-exceptions.json` until they expire (`scripts/npm_audit.py`, `docs/audit-exceptions.md`). A false positive in `src` is silenced at the line, `# nosec BXXX` with its reason — never by a global exclusion. Dependabot (`.github/dependabot.yml`) keeps the actions, both lockfiles and the compose images current. **`main` refuses a red merge** (`docs/adr/0080`): the repository ruleset « Protection de main » requires a pull request and the five jobs of `ci.yml` (from GitHub Actions only), forbids force-push and deletion, and has no bypass, administrator included — and a merge to `main` is a deploy (`docs/adr/0079`). **A job's name in `ci.yml` is part of that contract**: renaming, adding or dropping a required job means changing the ruleset in the same PR, or a check required under its old name never reports and every PR waits forever.
 - Stack images are pinned by tag *and* digest (`deploy/*.stack.yml`), so a redeploy from Portainer cannot change server without a commit — except EA's own two images, whose digest is a stack variable that `make app-up` (or Deploy) resolves on GHCR and sends to Portainer (`docs/adr/0079`): a redeploy still never changes image on its own.
-- `pipelines/.env` follows the same rule as `backend/.env`: never committed (`.gitignore`), every secret in `pipelines/.env.example` left blank. The passwords embedded in its two new PostgreSQL URLs (`PREFECT_DATABASE_URL`, `LITELLM_DATABASE_URL`) are generated with `openssl rand -hex 32`, never chosen by hand, and Prefect's and LiteLLM's own connection strings are the one place a DSN is written as a URL rather than assembled field by field (the exception recorded under *The relational store holds the documents and their index*, above). Every port `pipelines/docker-compose.yml` publishes is bound to `127.0.0.1`, enforced by `pipelines/tests/test_stack.py`; the infra CA certificate is mandatory and mounted read-only (`INFRA_CA_CERT` on the host, at the path compose fixes as `PIPELINES_S3_CA_CERT`), never baked into the image — an empty file in its place would fail every TLS call to MinIO. `pipelines/.env` is read by `docker compose --env-file` only: `Settings` has no `env_file`, and the worker has none either, receiving by name only the `PIPELINES_*` variables `Settings` reads — never `ANTHROPIC_API_KEY`, `LITELLM_MASTER_KEY` or the two database URLs (`test_stack.py` checks both).
+- `pipelines/.env` follows the same rule as `backend/.env`: never committed (`.gitignore`), every secret in `pipelines/.env.example` left blank. The passwords embedded in its two new PostgreSQL URLs (`PREFECT_DATABASE_URL`, `LITELLM_DATABASE_URL`) are generated with `openssl rand -hex 32`, never chosen by hand, and Prefect's and LiteLLM's own connection strings are the one place a DSN is written as a URL rather than assembled field by field (the exception recorded under *The relational store holds the documents and their index*, above). Every port `pipelines/docker-compose.yml` publishes is bound to `127.0.0.1`, enforced by `pipelines/tests/test_stack.py`; the infra CA certificate is mandatory and mounted read-only (`INFRA_CA_CERT` on the host, at the path compose fixes as `PIPELINES_CA_CERT`, the former `PIPELINES_S3_CA_CERT` still read), never baked into the image — an empty file in its place would fail every TLS call to MinIO. `pipelines/.env` is read by `docker compose --env-file` only: `Settings` has no `env_file`, and the worker has none either, receiving by name only the `PIPELINES_*` variables `Settings` reads — never `ANTHROPIC_API_KEY`, `LITELLM_MASTER_KEY` or the two database URLs (`test_stack.py` checks both).
 
 ## SDLC
 

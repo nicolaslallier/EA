@@ -183,6 +183,8 @@ def llm_client(settings: Settings) -> httpx.Client:
     """One pooled client for the gateway, carrying its base URL, key and timeout."""
     return httpx.Client(
         base_url=settings.litellm_base_url,
-        headers={"Authorization": f"Bearer {settings.litellm_api_key.get_secret_value()}"},
+        headers={
+            "Authorization": f"Bearer {settings.require('litellm_api_key').get_secret_value()}"
+        },
         timeout=settings.llm_timeout_seconds,
     )

@@ -193,8 +193,8 @@ def test_the_infra_ca_is_mandatory_and_mounted_where_settings_reads_it() -> None
     (mount,) = [str(volume) for volume in volumes if INFRA_CA_IN_CONTAINER in str(volume)]
     assert mount.startswith("${INFRA_CA_CERT:?"), mount
     assert mount.endswith(f":{INFRA_CA_IN_CONTAINER}:ro"), mount
-    assert _environment("worker")["PIPELINES_S3_CA_CERT"] == INFRA_CA_IN_CONTAINER
-    assert not re.search(r"^PIPELINES_S3_CA_CERT=", _text(ENV_EXAMPLE), re.M)
+    assert _environment("worker")["PIPELINES_CA_CERT"] == INFRA_CA_IN_CONTAINER
+    assert not re.search(r"^PIPELINES_(S3_)?CA_CERT=", _text(ENV_EXAMPLE), re.M)
 
 
 def test_the_prefect_ui_calls_the_api_on_loopback() -> None:
@@ -230,3 +230,159 @@ def test_no_real_model_id_appears_under_src() -> None:
         text = path.read_text(encoding="utf-8")
         for needle in forbidden:
             assert needle not in text, (path, needle)
+
+
+# --- The deployed stack: `prefect` and `worker` in `deploy/ea.stack.yml` (docs/adr/0090) ----
+
+DEPLOYED = REPO_ROOT / "deploy" / "ea.stack.yml"
+#: What the worker may receive beside its own `PIPELINES_*`: the address of its
+#: Prefect server and the string that opens it.
+PREFECT_CLIENT = {"PREFECT_API_URL", "PREFECT_API_AUTH_STRING"}
+#: The API's secrets. The worker reaches EA through the API, never past it.
+THE_API_SECRETS = (
+    "EA_POSTGRES_PASSWORD",
+    "EA_S3_SECRET_KEY",
+    "EA_S3_ACCESS_KEY",
+    "EA_EXTERNAL_TOKENS",
+)
+
+
+def _deployed() -> dict[str, object]:
+    return yaml.safe_load(_text(DEPLOYED))
+
+
+def _deployed_service(name: str) -> dict[str, object]:
+    services = _deployed()["services"]
+    assert isinstance(services, dict)
+    service = services[name]
+    assert isinstance(service, dict)
+    return service
+
+
+def _deployed_environment(name: str) -> dict[str, str]:
+    environment = _deployed_service(name).get("environment", {})
+    assert isinstance(environment, dict)
+    return {key: str(value) for key, value in environment.items()}
+
+
+def _settings_variables() -> set[str]:
+    """Every variable `Settings` reads: `PIPELINES_<FIELD>`, and each alias it declares."""
+    variables = {f"PIPELINES_{name.upper()}" for name in Settings.model_fields}
+    for info in Settings.model_fields.values():
+        choices = getattr(info.validation_alias, "choices", [])
+        variables |= {str(c).upper() for c in choices if str(c).upper().startswith("PIPELINES_")}
+    return variables
+
+
+def test_the_deployed_prefect_is_the_server_the_local_stack_pins() -> None:
+    """Same tag (the locked client version) and the same digest: one server, tested once."""
+    assert _deployed_service("prefect")["image"] == _services()["prefect-server"]["image"]
+
+
+def test_neither_prefect_nor_the_worker_publishes_a_port() -> None:
+    """No vhost, no port: the runs are read in the artifacts, a run is started by `docker exec`."""
+    for name in ("prefect", "worker"):
+        assert "ports" not in _deployed_service(name), name
+
+
+def test_the_deployed_prefect_keeps_its_state_in_sqlite_on_its_own_volume() -> None:
+    """Not the Infra's Prefect (its token is root on the laptop), not its `prefect` database."""
+    prefect = _deployed_service("prefect")
+    environment = _deployed_environment("prefect")
+
+    assert "PREFECT_API_DATABASE_CONNECTION_URL" not in environment
+    assert "PREFECT_SERVER_DATABASE_CONNECTION_URL" not in environment
+    assert environment["PREFECT_HOME"] == "/var/lib/prefect"
+    assert prefect["volumes"] == ["ea-prefect-data:/var/lib/prefect"]
+    volumes = _deployed()["volumes"]
+    assert isinstance(volumes, dict) and "ea-prefect-data" in volumes
+
+
+def test_the_deployed_prefect_and_its_worker_share_one_required_auth_string() -> None:
+    server = _deployed_environment("prefect")["PREFECT_SERVER_API_AUTH_STRING"]
+    client = _deployed_environment("worker")["PREFECT_API_AUTH_STRING"]
+
+    assert server.startswith("${EA_PREFECT_AUTH_STRING:?"), server
+    assert client.startswith("${EA_PREFECT_AUTH_STRING:?"), client
+
+
+def test_the_deployed_prefect_is_off_the_shared_network() -> None:
+    """Only the worker talks to it, never another container of the mini's infra-net."""
+    assert _deployed_service("prefect")["networks"] == ["default"]
+    assert _deployed_environment("worker")["PREFECT_API_URL"] == "http://prefect:4200/api"
+
+
+def test_the_deployed_worker_receives_only_its_own_settings_and_its_prefect() -> None:
+    environment = _deployed_environment("worker")
+    settings = _settings_variables()
+
+    for name in environment:
+        assert name in PREFECT_CLIENT or name in settings, name
+    assert "env_file" not in _deployed_service("worker")
+
+
+def test_the_deployed_worker_never_receives_a_secret_of_the_api() -> None:
+    for name, value in _deployed_environment("worker").items():
+        for secret in THE_API_SECRETS:
+            assert secret not in name and secret not in value, (name, secret)
+
+
+def test_the_deployed_worker_requires_its_client_secret() -> None:
+    secret = _deployed_environment("worker")["PIPELINES_EA_CLIENT_SECRET"]
+
+    assert secret.startswith("${PIPELINES_EA_CLIENT_SECRET:?"), secret
+
+
+def test_the_deployed_worker_serves_by_default_only_what_it_has_settings_for() -> None:
+    """The default list must start with the variables the stack hands over: none missing."""
+    from pipelines.registry import REGISTRY
+
+    flows = _deployed_environment("worker")["PIPELINES_FLOWS"]
+    match = re.fullmatch(r"\$\{PIPELINES_FLOWS:-([a-z,-]+)\}", flows)
+    assert match, flows
+    assert match.group(1) == "rafraichir-references"
+    passed = set(_deployed_environment("worker"))
+    for name in match.group(1).split(","):
+        for setting in REGISTRY[name].requires:
+            assert f"PIPELINES_{setting.upper()}" in passed, (name, setting)
+
+
+def test_the_deployed_worker_reaches_the_api_by_its_alias_and_keycloak_on_the_laptop() -> None:
+    worker = _deployed_service("worker")
+    environment = _deployed_environment("worker")
+
+    assert environment["PIPELINES_EA_BASE_URL"] == "http://ea-api:8000"
+    assert "ea-api" in str(_deployed_service("api")["networks"])
+    assert set(worker["networks"]) == {"default", "infra-net"}  # type: ignore[arg-type]
+    assert worker["extra_hosts"] == ["keycloak.famillelallier.net:192.168.2.10"]
+
+
+def test_the_deployed_worker_trusts_the_infra_ca_from_git() -> None:
+    worker = _deployed_service("worker")
+
+    assert _deployed_environment("worker")["PIPELINES_CA_CERT"] == INFRA_CA_IN_CONTAINER
+    assert worker["configs"] == [{"source": "infra-ca", "target": INFRA_CA_IN_CONTAINER}]
+
+
+def test_the_deployed_worker_waits_for_a_healthy_prefect() -> None:
+    assert _deployed_service("worker")["depends_on"] == {
+        "prefect": {"condition": "service_healthy"}
+    }
+    assert "healthcheck" in _deployed_service("prefect")
+
+
+def test_the_dockerfile_runs_the_registry() -> None:
+    assert 'CMD ["python", "-m", "pipelines"]' in _text(DOCKERFILE)
+
+
+def test_the_worker_runs_the_python_its_prefect_server_runs() -> None:
+    """The lock's wheels are known to exist for the server's Python, not for any newer one.
+
+    A Dependabot bump to `python:3.15-slim` built nothing: `asyncpg`, which
+    `prefect` pulls in, had no wheel for 3.15 and the slim image has no compiler.
+    """
+    server = _services()["prefect-server"]["image"]
+    assert isinstance(server, str)
+    server_python = re.search(r"-python(\d+\.\d+)@", server)
+    (base,) = re.findall(r"^FROM\s+python:(\d+\.\d+)", _text(DOCKERFILE), re.M)
+    assert server_python and base == server_python.group(1), (base, server)

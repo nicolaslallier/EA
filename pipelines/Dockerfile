@@ -3,7 +3,11 @@
 # installed with pip, so the Dockerfile does not need network access beyond
 # the base images and the locked packages themselves.
 
-FROM python:3.15-slim@sha256:94d3426f1def7db4a106a232ac121bfd975393e5dfd40a619b955fae45fe7913
+# The Python of the Prefect server image (python3.12, test_stack.py): the lock's
+# wheels exist for it. `asyncpg`, which prefect pulls in, has none for 3.15 and
+# this slim image has no compiler — a bump to 3.15 built nothing. Same image as
+# backend/Dockerfile's runtime stage.
+FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 COPY --from=ghcr.io/astral-sh/uv:0.12.13@sha256:b485bd65cc2cf1c9a93b3554012c9c3778cf7b1b5fd3d3096ce9e1226c97e1e6 /uv /uvx /usr/local/bin/
 
 WORKDIR /app
