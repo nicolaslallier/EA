@@ -363,7 +363,38 @@ def test_the_deployed_worker_reaches_the_api_by_its_alias_and_keycloak_on_the_la
     assert environment["PIPELINES_EA_BASE_URL"] == "http://ea-api:8000"
     assert "ea-api" in str(_deployed_service("api")["networks"])
     assert set(worker["networks"]) == {"default", "infra-net"}  # type: ignore[arg-type]
-    assert worker["extra_hosts"] == ["keycloak.famillelallier.net:192.168.2.10"]
+    assert worker["extra_hosts"] == [
+        "keycloak.famillelallier.net:192.168.2.10",
+        "inventaire.infra.famillelallier.net:192.168.2.10",
+    ]
+
+
+def test_the_deployed_worker_reads_the_inventory_on_the_vhost_its_ca_signs() -> None:
+    """docs/adr/0092: the Infra's facade, by the name its certificate carries, pinned to NGINX."""
+    environment = _deployed_environment("worker")
+
+    assert environment["PIPELINES_INVENTORY_URL"] == "https://inventaire.infra.famillelallier.net"
+    assert Settings.model_fields["inventory_url"].default == environment["PIPELINES_INVENTORY_URL"]
+
+
+def test_the_inventory_token_is_optional_in_the_stack_and_never_has_a_value_there() -> None:
+    """Without it the stack still deploys; the registry refuses the flow if it is served."""
+    assert (
+        _deployed_environment("worker")["PIPELINES_INVENTORY_TOKEN"]
+        == "${PIPELINES_INVENTORY_TOKEN:-}"
+    )
+
+
+def test_the_scheduled_discovery_is_a_dry_run_unless_the_stack_says_otherwise() -> None:
+    """Read the artifact of a dry run in production first, then switch without a commit."""
+    environment = _deployed_environment("worker")
+
+    assert environment["PIPELINES_DISCOVERY_DRY_RUN"] == "${PIPELINES_DISCOVERY_DRY_RUN:-true}"
+    assert Settings.model_fields["discovery_dry_run"].default is True
+    assert environment["PIPELINES_DRIFT_GRACE_DAYS"] == "${PIPELINES_DRIFT_GRACE_DAYS:-2}"
+    assert environment["PIPELINES_DRIFT_MAX_RATIO"] == "${PIPELINES_DRIFT_MAX_RATIO:-0.3}"
+    assert Settings.model_fields["drift_grace_days"].default == 2
+    assert Settings.model_fields["drift_max_ratio"].default == 0.3
 
 
 def test_the_deployed_worker_trusts_the_infra_ca_from_git() -> None:

@@ -190,6 +190,8 @@ services:
         condition: service_healthy
     extra_hosts:
       - "keycloak.famillelallier.net:192.168.2.10"
+      # La façade d'inventaire de l'Infra, derrière son NGINX (docs/adr/0092).
+      - "inventaire.infra.famillelallier.net:192.168.2.10"
     environment:
       PREFECT_API_URL: http://ea-prefect:4200/api
       PREFECT_API_AUTH_STRING: ${EA_PREFECT_AUTH_STRING:?EA_PREFECT_AUTH_STRING est obligatoire (OpenBao infra/ea, utilisateur:motdepasse)}
@@ -201,6 +203,15 @@ services:
       PIPELINES_AUTH_ISSUER: ${EA_AUTH_ISSUER:-https://keycloak.famillelallier.net/realms/ea}
       PIPELINES_EA_CLIENT_SECRET: ${PIPELINES_EA_CLIENT_SECRET:?PIPELINES_EA_CLIENT_SECRET est obligatoire (OpenBao infra/ea, client ea-pipelines du realm ea)}
       PIPELINES_CA_CERT: /etc/ssl/certs/infra-ca.pem
+      # decouvrir-homelab (docs/adr/0092). Le jeton est facultatif ici : sans lui,
+      # le worker refuse de démarrer seulement si PIPELINES_FLOWS nomme la flow.
+      # Le passage planifié reste à blanc tant que PIPELINES_DISCOVERY_DRY_RUN
+      # n'est pas false (OpenBao infra/ea) : on lit d'abord son artefact.
+      PIPELINES_INVENTORY_URL: https://inventaire.infra.famillelallier.net
+      PIPELINES_INVENTORY_TOKEN: ${PIPELINES_INVENTORY_TOKEN:-}
+      PIPELINES_DISCOVERY_DRY_RUN: ${PIPELINES_DISCOVERY_DRY_RUN:-true}
+      PIPELINES_DRIFT_GRACE_DAYS: ${PIPELINES_DRIFT_GRACE_DAYS:-2}
+      PIPELINES_DRIFT_MAX_RATIO: ${PIPELINES_DRIFT_MAX_RATIO:-0.3}
     configs:
       - source: infra-ca
         target: /etc/ssl/certs/infra-ca.pem

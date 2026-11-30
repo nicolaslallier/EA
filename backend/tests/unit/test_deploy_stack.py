@@ -738,12 +738,14 @@ THE_BAO_TOKEN = "s.BAO_SECRET_0123"
 
 
 THE_VAULT = {"EA_DB_PASSWORD": "pw", "EA_S3_SECRET_KEY": "s3"}
-#: infra/ea (docs/adr/0090): the worker's client secret and its Prefect's auth string.
-#: A key of a later flow (lot 7) is already there: no line of the stack reads it, none is rendered.
+#: infra/ea (docs/adr/0090): the worker's client secret and its Prefect's auth string, and
+#: the inventory token of `decouvrir-homelab` (docs/adr/0092). A key no line of the script
+#: names is never rendered.
 THE_EA_VAULT = {
     "PIPELINES_EA_CLIENT_SECRET": "cs",
     "EA_PREFECT_AUTH_STRING": "admin:pf",
     "PIPELINES_INVENTORY_TOKEN": "inventory-token",
+    "PIPELINES_GITHUB_TOKEN": "github-token",
 }
 
 
@@ -866,8 +868,64 @@ def test_the_worker_secrets_are_rendered_from_infra_ea(tmp_path: Path) -> None:
     assert "PIPELINES_EA_CLIENT_SECRET=cs" in lines
     assert "EA_PREFECT_AUTH_STRING=admin:pf" in lines
     assert "EA_POSTGRES_PASSWORD=pw" in lines
+    assert "PIPELINES_GITHUB_TOKEN" not in rendered
+    assert "github-token" not in rendered + done.stdout + done.stderr
+
+
+@needs_tools
+def test_the_discovery_settings_are_rendered_from_infra_ea_when_it_holds_them(
+    tmp_path: Path,
+) -> None:
+    """docs/adr/0092: the inventory token, and the switch from a dry run to a real one."""
+    ea_vault = {
+        **THE_EA_VAULT,
+        "PIPELINES_DISCOVERY_DRY_RUN": "false",
+        "PIPELINES_FLOWS": "rafraichir-references,decouvrir-homelab",
+    }
+
+    done, _, rendered = _render_env(tmp_path, ea_vault=ea_vault)
+
+    assert done.returncode == 0, done.stderr
+    lines = rendered.splitlines()
+    assert "PIPELINES_INVENTORY_TOKEN=inventory-token" in lines
+    assert "PIPELINES_DISCOVERY_DRY_RUN=false" in lines
+    # The flows served are the vault's to choose; the stack's default stays its own.
+    assert "PIPELINES_FLOWS=rafraichir-references,decouvrir-homelab" in lines
+    assert "inventory-token" not in done.stdout + done.stderr
+
+
+@needs_tools
+def test_a_vault_without_the_discovery_settings_still_renders(tmp_path: Path) -> None:
+    """Before the token is in OpenBao, the stack deploys and serves what it served."""
+    ea_vault = {k: v for k, v in THE_EA_VAULT.items() if k != "PIPELINES_INVENTORY_TOKEN"}
+
+    done, _, rendered = _render_env(tmp_path, ea_vault=ea_vault)
+
+    assert done.returncode == 0, done.stderr
     assert "PIPELINES_INVENTORY_TOKEN" not in rendered
-    assert "inventory-token" not in rendered + done.stdout + done.stderr
+    assert "PIPELINES_DISCOVERY_DRY_RUN" not in rendered
+    assert "PIPELINES_FLOWS" not in rendered, "absent from the vault: the stack's default"
+
+
+def test_every_secret_of_the_stack_is_required_or_without_a_default() -> None:
+    """A secret with a non-empty `:-` default would be printed by `overrides` in the Deploy log
+    (and a default secret is a secret in git). Only `:?` or an empty `:-` keeps both out."""
+    variables = re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(:[-?])([^}]*)\}", _code(STACK))
+    secrets = [v for v in variables if re.search(r"TOKEN|SECRET|PASSWORD|KEY", v[0])]
+
+    assert {"PIPELINES_INVENTORY_TOKEN", "EA_POSTGRES_PASSWORD"} <= {name for name, _, _ in secrets}
+    for name, operator, default in secrets:
+        assert operator == ":?" or default == "", (name, operator, default)
+
+
+def test_no_optional_setting_of_the_stack_is_printed_by_the_override_check() -> None:
+    """`overrides` names a variable that contradicts a default; an empty `:-` is no default,
+    and the value it would print may be a secret (EA_EXTERNAL_TOKENS, the inventory token)."""
+    script = _code(REPO_ROOT / "scripts" / "portainer-stack.sh")
+
+    assert ":-[^}]+" in script and ":-[^}]*" not in script
+    assert "${PIPELINES_INVENTORY_TOKEN:-}" in _code(STACK)
+    assert "${EA_EXTERNAL_TOKENS:-}" in _code(STACK)
 
 
 @needs_tools

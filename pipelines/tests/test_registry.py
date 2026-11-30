@@ -6,6 +6,7 @@ import pytest
 from prefect.schedules import Cron
 
 from pipelines.catalogue import alimenter_catalogue
+from pipelines.homelab import decouvrir_homelab
 from pipelines.references import rafraichir_references
 from pipelines.registry import (
     REGISTRY,
@@ -32,9 +33,10 @@ def test_every_entry_is_registered_under_its_flow_name() -> None:
         assert served.flow.name == name
 
 
-def test_the_registry_holds_the_two_flows_of_this_repository() -> None:
+def test_the_registry_holds_the_three_flows_of_this_repository() -> None:
     assert REGISTRY["rafraichir-references"].flow is rafraichir_references
     assert REGISTRY["alimenter-catalogue"].flow is alimenter_catalogue
+    assert REGISTRY["decouvrir-homelab"].flow is decouvrir_homelab
 
 
 def test_it_serves_exactly_the_flows_it_is_told() -> None:
@@ -50,10 +52,11 @@ def test_it_serves_them_in_the_order_given() -> None:
 
 
 def test_an_unknown_flow_stops_the_start_and_lists_the_known_ones() -> None:
-    with pytest.raises(UnknownFlowError, match="decouvrir-homelab") as refused:
-        deployments(_settings("rafraichir-references,decouvrir-homelab"))
+    with pytest.raises(UnknownFlowError, match="importer-depots") as refused:
+        deployments(_settings("rafraichir-references,importer-depots"))
 
     assert "alimenter-catalogue" in str(refused.value)
+    assert "decouvrir-homelab" in str(refused.value)
     assert "rafraichir-references" in str(refused.value)
 
 
@@ -114,5 +117,41 @@ def test_every_scheduled_entry_is_a_valid_cron_in_the_one_timezone() -> None:
 
 def test_an_entry_hands_its_parameters_to_the_deployment() -> None:
     """A scheduled run is not a manual one: a flow with `dry_run` gets it from here."""
+    settings = _settings("rafraichir-references")
     for name, served in REGISTRY.items():
-        assert served.flow.parameters.properties.keys() >= served.parameters.keys(), name
+        parameters = served.parameters(settings)
+        assert served.flow.parameters.properties.keys() >= parameters.keys(), name
+
+
+def test_the_homelab_is_discovered_every_night_before_the_references_are_refreshed() -> None:
+    (deployment,) = deployments(_settings("decouvrir-homelab", inventory_token="t"))
+
+    assert deployment.name == "quotidien"
+    (schedule,) = deployment.schedules
+    assert schedule.schedule.cron == "0 4 * * *"  # type: ignore[union-attr]
+    assert schedule.schedule.timezone == "America/Toronto"  # type: ignore[union-attr]
+
+
+def test_the_discovery_needs_its_inventory_token() -> None:
+    with pytest.raises(MissingSettingError, match="PIPELINES_INVENTORY_TOKEN"):
+        deployments(_settings("rafraichir-references,decouvrir-homelab"))
+
+
+def test_a_scheduled_discovery_is_a_dry_run_until_the_setting_says_otherwise() -> None:
+    """Read the artifact of a dry run in production first, then switch, without a commit."""
+    (dry,) = deployments(_settings("decouvrir-homelab", inventory_token="t"))
+    (real,) = deployments(
+        Settings(
+            flows="decouvrir-homelab",  # type: ignore[arg-type]
+            ea_client_secret="ea-secret",  # type: ignore[arg-type]
+            inventory_token="t",  # type: ignore[arg-type]
+            discovery_dry_run=False,
+        )
+    )
+
+    assert dry.parameters == {"dry_run": True}
+    assert real.parameters == {"dry_run": False}
+
+
+def test_a_manual_discovery_is_a_dry_run_unless_told_otherwise() -> None:
+    assert decouvrir_homelab.parameters.properties["dry_run"]["default"] is True

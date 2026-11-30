@@ -17,8 +17,9 @@ parameter and field this module uses still exists in `backend/openapi.json`.
 from __future__ import annotations
 
 import ssl
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, NoReturn
+from typing import Any, Literal, NoReturn
 from uuid import UUID
 
 import httpx
@@ -29,6 +30,8 @@ from pipelines.settings import Settings
 #: `api/schemas.py`: `Limit = Annotated[int, Field(ge=1, le=200)]` — the API's
 #: own maximum, shared by `GET /elements` and `GET /relationships`.
 _PAGE_LIMIT = 200
+#: `domain/packages.py`: `MAX_MOVE_BATCH`, the `maxItems` of `MoveElements.element_ids`.
+_MOVE_BATCH = 100
 
 
 @dataclass
@@ -64,6 +67,23 @@ class StaleReference:
     id: UUID
     target: str
     kind: str
+
+
+@dataclass(frozen=True)
+class Found:
+    """An element as `decouvrir-homelab` reads it back: what it compares, nothing else."""
+
+    id: UUID
+    element_type: str
+    name: str
+    properties: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Package:
+    id: UUID
+    name: str
+    parent_id: UUID | None
 
 
 @dataclass(frozen=True)
@@ -210,10 +230,8 @@ class EaClient:
             _raise_for_unexpected_status(response)
         return response.json()["stale"] is False
 
-    def ensure_relationship(
-        self, relationship_type: str, source_id: UUID, target_id: UUID
-    ) -> Literal["created", "existing"]:
-        """Link the two elements, unless that exact link already exists."""
+    def has_relationship(self, relationship_type: str, source_id: UUID, target_id: UUID) -> bool:
+        """Whether that exact link, from `source_id` to `target_id`, is already there — a read."""
         offset = 0
         while True:
             response = self.http.get(
@@ -228,11 +246,21 @@ class EaClient:
             if response.status_code != httpx.codes.OK:
                 _raise_for_unexpected_status(response)
             page = response.json()
-            if any(UUID(item["target_id"]) == target_id for item in page):
-                return "existing"
+            if any(
+                UUID(item["source_id"]) == source_id and UUID(item["target_id"]) == target_id
+                for item in page
+            ):
+                return True
             if len(page) < _PAGE_LIMIT:
-                break
+                return False
             offset += _PAGE_LIMIT
+
+    def ensure_relationship(
+        self, relationship_type: str, source_id: UUID, target_id: UUID
+    ) -> Literal["created", "existing"]:
+        """Link the two elements, unless that exact link already exists."""
+        if self.has_relationship(relationship_type, source_id, target_id):
+            return "existing"
         response = self.http.post(
             "/relationships",
             json={
@@ -244,6 +272,176 @@ class EaClient:
         if response.status_code != httpx.codes.CREATED:
             _raise_for_unexpected_status(response)
         return "created"
+
+    # --- decouvrir-homelab (docs/adr/0092) ---------------------------------------------
+
+    def search_by_property(self, key: str, value: str) -> list[Found]:
+        """`POST /elements/search` with one equality test on `properties[key]`, every page.
+
+        A read, though a `POST`: the structured query is a body. No `as_of`, so an element
+        whose `valid_until` is past is found too — which is how a retired one comes back.
+        """
+        found: list[Found] = []
+        offset = 0
+        while True:
+            response = self.http.post(
+                "/elements/search",
+                json={
+                    "version": 1,
+                    "element_types": [],
+                    "layers": [],
+                    "text": None,
+                    "package_id": None,
+                    "include_subpackages": True,
+                    "root_only": False,
+                    "properties": [{"key": key, "op": "eq", "value": value}],
+                    "relations": [],
+                    "order": "created_at",
+                    "limit": _PAGE_LIMIT,
+                    "offset": offset,
+                },
+            )
+            if response.status_code != httpx.codes.OK:
+                _raise_for_unexpected_status(response)
+            page = response.json()
+            found += [_found(item) for item in page["items"]]
+            offset += _PAGE_LIMIT
+            if offset >= page["total"] or not page["items"]:
+                return found
+
+    def get_element(self, element_id: UUID | str) -> Found:
+        response = self.http.get(f"/elements/{element_id}")
+        if response.status_code != httpx.codes.OK:
+            _raise_for_unexpected_status(response)
+        return _found(response.json())
+
+    def create_element(
+        self, element_type: str, name: str, description: str, properties: Mapping[str, str]
+    ) -> UUID:
+        """`POST /elements`, and nothing else: a 409 is the caller's to read, never adopted.
+
+        Unlike `ensure_element`, an element of the same name is not taken over — it was
+        written by someone else, and converging onto it would overwrite what they wrote.
+        """
+        response = self.http.post(
+            "/elements",
+            json={
+                "element_type": element_type,
+                "name": name,
+                "description": description,
+                "properties": dict(properties),
+            },
+        )
+        if response.status_code != httpx.codes.CREATED:
+            _raise_for_unexpected_status(response)
+        return UUID(response.json()["id"])
+
+    def patch_properties(
+        self,
+        element_id: UUID | str,
+        changes: Mapping[str, str],
+        remove: Iterable[str] = (),
+    ) -> bool:
+        """Read, merge, write the whole map back; False, and no write, when nothing changes.
+
+        `PATCH /elements/{id}` *replaces* `properties`: sending only the changed keys would
+        erase every other one. The merge here keeps them; what it cannot close is a person
+        editing the same element between the read and the write — that write is lost, a race
+        accepted and recorded in docs/adr/0092.
+        """
+        current = self.get_element(element_id).properties
+        merged = {**current, **changes}
+        for key in remove:
+            merged.pop(key, None)
+        if merged == current:
+            return False
+        response = self.http.patch(f"/elements/{element_id}", json={"properties": merged})
+        if response.status_code != httpx.codes.OK:
+            _raise_for_unexpected_status(response)
+        return True
+
+    def packages(self) -> list[Package]:
+        response = self.http.get("/packages")
+        if response.status_code != httpx.codes.OK:
+            _raise_for_unexpected_status(response)
+        return [
+            Package(
+                UUID(item["id"]),
+                str(item["name"]),
+                None if item["parent_id"] is None else UUID(item["parent_id"]),
+            )
+            for item in response.json()
+        ]
+
+    def find_package(self, path: Sequence[str]) -> UUID | None:
+        """The package at `path` (names from the root), or None — a read only."""
+        return _walk(self.packages(), path)[0]
+
+    def ensure_package(self, path: Sequence[str]) -> UUID:
+        """The package at `path`, creating whichever part of it is missing, top down."""
+        if not path:
+            msg = "a package path holds at least one name"
+            raise ValueError(msg)
+        tree = self.packages()
+        found, parent, depth = _walk(tree, path)
+        if found is not None:
+            return found
+        for name in path[depth:]:
+            response = self.http.post(
+                "/packages",
+                json={"name": name, "parent_id": None if parent is None else str(parent)},
+            )
+            if response.status_code != httpx.codes.CREATED:
+                _raise_for_unexpected_status(response)
+            parent = UUID(response.json()["id"])
+        return parent  # type: ignore[return-value]  # set by the loop: the path is not empty
+
+    def move_elements(self, element_ids: Sequence[UUID | str], package_id: UUID) -> None:
+        """`POST /elements/move`, `MAX_MOVE_BATCH` (100) at a time."""
+        for start in range(0, len(element_ids), _MOVE_BATCH):
+            batch = element_ids[start : start + _MOVE_BATCH]
+            response = self.http.post(
+                "/elements/move",
+                json={"element_ids": [str(i) for i in batch], "package_id": str(package_id)},
+            )
+            if response.status_code != httpx.codes.NO_CONTENT:
+                _raise_for_unexpected_status(response)
+
+    def permitted_relationships(self, source_type: str, target_type: str) -> tuple[str, ...]:
+        """`GET /metamodel/relationships`: what may run from one type to the other, strongest
+        first — asked, never restated (CLAUDE.md, « The SPA holds no copy of the metamodel »)."""
+        response = self.http.get(
+            "/metamodel/relationships", params={"source": source_type, "target": target_type}
+        )
+        if response.status_code != httpx.codes.OK:
+            _raise_for_unexpected_status(response)
+        return tuple(str(value) for value in response.json())
+
+
+def _found(item: Mapping[str, Any]) -> Found:
+    return Found(
+        UUID(str(item["id"])),
+        str(item["element_type"]),
+        str(item["name"]),
+        {str(k): str(v) for k, v in item["properties"].items()},
+    )
+
+
+def _walk(tree: Sequence[Package], path: Sequence[str]) -> tuple[UUID | None, UUID | None, int]:
+    """Follow `path` down `tree`: (the package, or None; the deepest found; how deep).
+
+    Names are compared case-folded, as the API refuses two siblings that differ by case only.
+    """
+    parent: UUID | None = None
+    for depth, name in enumerate(path):
+        match = next(
+            (p.id for p in tree if p.parent_id == parent and p.name.casefold() == name.casefold()),
+            None,
+        )
+        if match is None:
+            return None, parent, depth
+        parent = match
+    return parent, parent, len(path)
 
 
 def ea_client(settings: Settings) -> EaClient:
