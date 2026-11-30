@@ -96,7 +96,13 @@ def read_inventory() -> Inventory:
 @task(retries=2, retry_delay_seconds=_RETRY_DELAYS, cache_policy=NONE)
 def read_known() -> list[Known]:
     return [
-        Known(str(found.id), found.element_type, found.name, found.properties)
+        Known(
+            str(found.id),
+            found.element_type,
+            found.name,
+            found.properties,
+            None if found.package_id is None else str(found.package_id),
+        )
         for found in _run.get().search_by_property("source", SOURCE)
     ]
 
@@ -216,27 +222,31 @@ def _carry_out(done: Plan, known: list[Known], dry_run: bool, rows: list[Row]) -
         _row(f"notice:{notice.kind}", notice.scope, "", notice.detail) for notice in done.notices
     ]
     ids: dict[str, str] = {k.properties[KEY]: k.id for k in known if KEY in k.properties}
+    # Whatever is at the root is filed: what an earlier night created and could not file (the
+    # API restarting, the worker killed, an answer lost) converges here. What a person moved
+    # has a package and is not touched.
     to_file: dict[tuple[str, ...], list[str]] = {}
+    for filing in done.files:
+        to_file.setdefault(filing.package, []).append(filing.element_id)
 
+    pending: BaseException | None = None
     try:
         for create in done.creates:
             desired = create.desired
             if dry_run:
                 rows.append(_row("create", desired.name, desired.key, "planned"))
+                to_file.setdefault(desired.package, [])
                 continue
             outcome, element_id = create_one(desired)
             rows.append(_row("create", desired.name, desired.key, outcome))
             if element_id is not None:
                 ids[desired.key] = element_id
                 to_file.setdefault(desired.package, []).append(element_id)
-    finally:
-        # Filed even when a create failed for good: an element is filed at its creation
-        # only, so one left at the root now would stay there.
-        if dry_run:
-            for path in sorted({c.desired.package for c in done.creates}):
-                rows.append(_row("file", " / ".join(path), "", "planned"))
-        for path, element_ids in sorted(to_file.items()):
-            rows.append(_row("file", " / ".join(path), "", file_in(path, element_ids)))
+    except BaseException as error:  # filed below first, then raised again
+        pending = error
+    failures = _file_all(to_file, dry_run, rows)
+    if pending is not None:
+        raise pending
 
     for update in done.updates:
         what = "+".join(update.reasons)
@@ -249,6 +259,26 @@ def _carry_out(done: Plan, known: list[Known], dry_run: bool, rows: list[Row]) -
     choices: dict[tuple[str, str], tuple[str, ...] | str] = {}
     for link in done.links:
         rows += _link(link, ids, names, choices, dry_run)
+    if failures:  # neither an update nor a link needs a package: the run fails after them
+        raise failures[0]
+
+
+def _file_all(
+    to_file: Mapping[tuple[str, ...], list[str]], dry_run: bool, rows: list[Row]
+) -> list[Exception]:
+    """File each package's elements; one that fails is a row, and the others are still filed."""
+    failures: list[Exception] = []
+    for path, element_ids in sorted(to_file.items()):
+        if dry_run:
+            outcome = "planned"
+        else:
+            try:
+                outcome = file_in(path, element_ids)
+            except Exception as error:  # the next night files it: it is still at the root
+                failures.append(error)
+                outcome = "error"
+        rows.append(_row("file", " / ".join(path), "", outcome))
+    return failures
 
 
 def _link(

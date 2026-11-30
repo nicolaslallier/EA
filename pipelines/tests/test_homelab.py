@@ -80,6 +80,8 @@ class FakeEa:
     #: The POST /elements numbered so (1-based) answers a 500, as a sick API would.
     fail_create_at: int | None = None
     refuse_metamodel: bool = False
+    #: How many of the next POST /elements/move answer a 500.
+    fail_moves: int = 0
     creates_seen: int = 0
     permitted: dict[tuple[str, str], list[str]] = field(default_factory=lambda: dict(PERMITTED))
     calls: list[tuple[str, str]] = field(default_factory=list)
@@ -146,6 +148,9 @@ class FakeEa:
         if (method, path) == ("POST", "/elements/move"):
             if self.frozen:
                 return httpx.Response(409, json={"error": "package_frozen", "detail": "v1"})
+            if self.fail_moves:
+                self.fail_moves -= 1
+                return httpx.Response(500, json={"error": "internal_error", "detail": "down"})
             for identifier in body["element_ids"]:
                 self.elements[identifier]["package_id"] = body["package_id"]
             return httpx.Response(204)
@@ -505,3 +510,69 @@ def test_a_metamodel_that_refuses_is_a_row_not_a_failure(world: World) -> None:
     assert state.is_completed()
     links = [r for r in rows(state) if r["action"] == "link"]
     assert len(links) == 5 and {r["outcome"] for r in links} == {"not_authorised"}
+
+
+def test_an_element_left_at_the_root_is_filed_by_the_next_run_without_a_duplicate(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API went down between the create and the move: the next night converges."""
+    monkeypatch.setattr(homelab.file_in, "retries", 0)
+    world.ea.fail_moves = 99
+
+    first = run(dry_run=False)
+
+    assert first.is_failed()
+    created = list(world.ea.elements.values())
+    assert len(created) == 6 and all(e["package_id"] is None for e in created)
+    assert {r["outcome"] for r in rows(first) if r["action"] == "file"} == {"error"}
+
+    world.ea.fail_moves = 0
+    second = run(dry_run=False)
+
+    assert second.is_completed()
+    assert len(world.ea.elements) == 6
+    assert all(world.ea.path_of(e["id"]).startswith("Homelab / Découvert") for e in created)
+    assert {r["outcome"] for r in rows(second) if r["action"] == "file"} == {"filed"}
+
+
+def test_a_dry_run_lists_the_filing_of_an_element_at_the_root_and_writes_nothing(
+    world: World,
+) -> None:
+    run(dry_run=False)
+    service = next(e for e in world.ea.elements.values() if e["name"] == "ea/api @ Mac-mini")
+    service["package_id"] = None
+    world.ea.calls.clear()
+
+    state = run(dry_run=True)
+
+    assert world.ea.writes() == []
+    assert [(r["element"], r["outcome"]) for r in rows(state) if r["action"] == "file"] == [
+        ("Homelab / Découvert / Mac-mini", "planned")
+    ]
+
+
+def test_an_element_a_person_moved_is_not_filed_again(world: World) -> None:
+    run(dry_run=False)
+    service = next(e for e in world.ea.elements.values() if e["name"] == "ea/api @ Mac-mini")
+    service["package_id"] = world.ea.packages[0]["id"]
+    world.ea.calls.clear()
+
+    run(dry_run=False)
+
+    assert world.ea.writes() == []
+
+
+def test_a_filing_that_fails_does_not_stop_the_others_and_the_run_fails(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(homelab.file_in, "retries", 0)
+    world.ea.fail_moves = 1
+
+    state = run(dry_run=False)
+
+    assert state.is_failed()
+    filed = sorted(r["outcome"] for r in rows(state) if r["action"] == "file")
+    assert filed == ["error", "filed"]
+    assert any(r["action"].startswith("link") for r in rows(state)), (
+        "a link does not depend on a package: the links are still written, the run fails after"
+    )

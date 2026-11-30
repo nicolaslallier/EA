@@ -74,8 +74,15 @@ def empty_environment(**over: object) -> dict[str, object]:
 
 
 def apply(done: Plan, known: list[Known]) -> list[Known]:
-    """What the catalogue holds once the flow has carried `done` out, links aside."""
+    """What the catalogue holds once the flow has carried `done` out, links aside.
+
+    A created or re-filed element lands in its package: the package's path stands for its id.
+    """
     by_id = {element.id: element for element in known}
+    for filing in done.files:
+        by_id[filing.element_id] = replace(
+            by_id[filing.element_id], package_id=" / ".join(filing.package)
+        )
     for update in done.updates:
         current = dict(by_id[update.element_id].properties)
         current.update(update.set)
@@ -89,6 +96,7 @@ def apply(done: Plan, known: list[Known]) -> list[Known]:
             create.desired.element_type,
             create.desired.name,
             dict(create.desired.properties),
+            package_id=" / ".join(create.desired.package),
         )
     return list(by_id.values())
 
@@ -668,3 +676,100 @@ def test_an_image_of_an_environment_gone_from_the_inventory_is_never_marked() ->
     image = by_key(known, "image:ghcr.io/nicolaslallier/seul-studio")
     assert not [u for u in done.updates if u.element_id == image.id]
     assert writes(done) == 0
+
+
+class TestFilingConverges:
+    """An element is filed whenever it has no package — not only the night it is created."""
+
+    def test_a_known_element_left_at_the_root_is_filed(self) -> None:
+        known = apply(plan(inventory(an_environment()), [], DAY, POLICY), [])
+        service = by_key(known, SERVICE_KEY)
+        image = by_key(known, "image:ghcr.io/nicolaslallier/ea-api")
+        known = [
+            replace(k, package_id=None) if k.id in (service.id, image.id) else k for k in known
+        ]
+
+        done = plan(inventory(an_environment()), known, DAY, POLICY)
+
+        assert {(f.element_id, f.package) for f in done.files} == {
+            (service.id, ("Homelab", "Découvert", "Mac-mini")),
+            (image.id, ("Homelab", "Découvert")),
+        }
+        assert done.creates == () and done.updates == ()
+
+    def test_an_element_a_person_moved_is_left_where_it_is(self) -> None:
+        known = apply(plan(inventory(an_environment()), [], DAY, POLICY), [])
+        service = by_key(known, SERVICE_KEY)
+        known = [replace(k, package_id="ailleurs") if k.id == service.id else k for k in known]
+
+        assert plan(inventory(an_environment()), known, DAY, POLICY).files == ()
+
+    def test_a_retired_or_unreachable_element_is_filed_too(self) -> None:
+        """Filing writes no fact: it is done even where drift would do nothing."""
+        known = apply(plan(inventory(an_environment()), [], DAY, POLICY), [])
+        service = by_key(known, SERVICE_KEY)
+        known = [replace(k, package_id=None) if k.id == service.id else k for k in known]
+        silent = empty_environment(status="unreachable")
+
+        done = plan(inventory(silent), known, DAY, POLICY)
+
+        assert [f.element_id for f in done.files] == [service.id]
+
+    def test_once_filed_nothing_more_is_planned(self) -> None:
+        known = apply(plan(inventory(an_environment()), [], DAY, POLICY), [])
+        known = [replace(k, package_id=None) for k in known]
+        known = apply(plan(inventory(an_environment()), known, DAY, POLICY), known)
+
+        again = plan(inventory(an_environment()), known, DAY, POLICY)
+
+        assert (again.creates, again.updates, again.files, again.notices) == ((), (), (), ())
+
+
+def test_an_image_frozen_by_a_vanished_environment_says_so() -> None:
+    mini = env_of([a_service(service=f"s{n}", networks=[], volumes=[]) for n in range(4)])
+    studio = an_environment(
+        id=2,
+        name="Mac-Studio",
+        services=[a_service(project="seul", service="studio", networks=[], volumes=[])],
+        stacks=[],
+        networks=[],
+        volumes=[],
+    )
+    known = apply(plan(inventory(mini, studio), [], DAY, POLICY), [])
+
+    done = plan(inventory(mini), known, DAY, POLICY)
+
+    images = [n for n in done.notices if n.scope == "images"]
+    assert [n.kind for n in images] == ["drift_suspended"]
+
+
+def test_with_two_reachable_environments_an_image_no_one_uses_is_marked() -> None:
+    mini = env_of([a_service(service=f"s{n}", networks=[], volumes=[]) for n in range(4)])
+    studio = an_environment(
+        id=2,
+        name="Mac-Studio",
+        services=[a_service(project="seul", service="studio", networks=[], volumes=[])],
+        stacks=[],
+        networks=[],
+        volumes=[],
+    )
+    known = apply(plan(inventory(mini, studio), [], DAY, POLICY), [])
+    studio_without = an_environment(
+        id=2,
+        name="Mac-Studio",
+        services=[
+            a_service(
+                project="seul", service="studio", networks=[], volumes=[], image_repository=None
+            )
+        ],
+        stacks=[],
+        networks=[],
+        volumes=[],
+    )
+
+    done = plan(inventory(mini, studio_without), known, DAY, POLICY)
+
+    image = by_key(known, "image:ghcr.io/nicolaslallier/seul-studio")
+    marked = [dict(u.set) for u in done.updates if u.element_id == image.id]
+    assert marked == [{"discovery_missing_since": "2026-12-01"}]
+    assert not [n for n in done.notices if n.scope == "images"]

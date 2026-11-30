@@ -895,6 +895,22 @@ def test_the_discovery_settings_are_rendered_from_infra_ea_when_it_holds_them(
 
 
 @needs_tools
+@pytest.mark.parametrize(
+    "flows", ["", "decouvrir-homelab,", "decouvrir homelab", "Decouvrir-Homelab", "a,,b", "x;id"]
+)
+def test_a_list_of_flows_that_is_not_one_stops_the_render(tmp_path: Path, flows: str) -> None:
+    """An empty or malformed PIPELINES_FLOWS would stop the worker at start — after Deploy.
+    Better stop here, naming it, with nothing written."""
+    ea_vault = {**THE_EA_VAULT, "PIPELINES_FLOWS": flows}
+
+    done, _, rendered = _render_env(tmp_path, ea_vault=ea_vault)
+
+    assert done.returncode != 0
+    assert "PIPELINES_FLOWS" in done.stderr
+    assert "EA_POSTGRES_PASSWORD" not in rendered, "nothing is written on a failed render"
+
+
+@needs_tools
 def test_a_vault_without_the_discovery_settings_still_renders(tmp_path: Path) -> None:
     """Before the token is in OpenBao, the stack deploys and serves what it served."""
     ea_vault = {k: v for k, v in THE_EA_VAULT.items() if k != "PIPELINES_INVENTORY_TOKEN"}

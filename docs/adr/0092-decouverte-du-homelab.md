@@ -79,8 +79,10 @@ déjà découvert qui n'est plus utilisé n'est pas supprimé : il suit la déri
 Chaque liste se termine par `association`. **Le type n'est pas affirmé par la flow** : elle demande
 `GET /metamodel/relationships?source=&target=` une fois par paire de types et prend le premier de sa
 liste que le métamodèle permet ; aucune règle n'est recopiée. Une paire sans aucun type permis est une
-ligne. Les paquets sont créés s'ils manquent, et **un élément n'est rangé qu'à sa création** : un
-élément qu'une personne a déplacé n'est pas ramené. Un volume anonyme (64 chiffres hexadécimaux) n'est
+ligne. Les paquets sont créés s'ils manquent, et **un élément de la flow resté à la racine est rangé
+à chaque passage** (`package_id` nul, lu par `POST /elements/search`) : un élément qu'une personne a
+déplacé a un paquet et n'est pas ramené. Le rangement converge donc d'une nuit à l'autre, même si
+celle de la création s'est arrêtée entre la création et le rangement. Un volume anonyme (64 chiffres hexadécimaux) n'est
 pas modélisé : c'est du bruit, pas de l'architecture. Un réseau ne porte qu'un `cidr`, le premier de
 ses sous-réseaux qui se lit, écrit dans l'orthographe canonique que l'API stocke ; un réseau sans
 sous-réseau (`host`, `none`) n'en porte pas.
@@ -125,8 +127,12 @@ une ligne de l'artefact et le passage continue ; un refus de `GET /metamodel/rel
 sur chaque lien de la paire. Une façade illisible (jeton refusé, 5xx, contrat changé) fait échouer le
 passage **avant toute écriture**. Une panne de l'API au milieu (un 5xx après les trois essais d'une
 tâche) le fait échouer aussi, mais les lignes déjà écrites restent dans l'artefact (elles sont
-ajoutées au fil de l'eau) et **ce qui a été créé est rangé avant l'arrêt** : la création se fait dans
-un `try`, le rangement dans son `finally`, puisqu'un élément n'est rangé qu'à sa création.
+ajoutées au fil de l'eau). Le rangement est tenté même après une création qui échoue, et chaque
+paquet est rangé indépendamment des autres : un rangement qui échoue est une ligne `file` en
+`error`, les autres continuent, et le passage échoue ensuite (l'exception d'origine d'abord). Ce qui
+reste à la racine — un rangement échoué, un worker tué, une réponse perdue — **est rangé au passage
+suivant** : la convergence, pas un `finally`, est ce qui garantit l'arbre. Au passage à blanc, ce
+rangement apparaît en ligne `file` `planned`, sans écriture.
 
 ### `dry_run`, vrai par défaut
 
@@ -166,7 +172,8 @@ liens existants) et liste chaque création, rangement, mise à jour et lien qu'u
 | `PATCH` de fusion côté API | Ferme la course | Change l'API, son contrat et ses deux adaptateurs pour un lot de pipeline | Reportée (point ouvert n° 2) |
 | Une clé « vu le » | Dit la fraîcheur | Une écriture par élément et par nuit, revue relancée | Écartée |
 | Une image par (dépôt, tag) | Le tag sur l'image | Un élément de plus à chaque déploiement, jamais retiré avant la grâce | Écartée : le tag et le digest sont sur le service |
-| Re-ranger à chaque passage | Arbre toujours net | Défait le rangement d'une personne chaque nuit | Écartée : rangé à la création |
+| Re-ranger tout à chaque passage | Arbre toujours net | Défait le rangement d'une personne chaque nuit | Écartée : seul ce qui est à la racine est rangé |
+| Ranger à la création seulement | Une écriture de moins | Un arrêt entre création et rangement laisse l'élément à la racine pour toujours | Écartée : convergence |
 
 ## Conséquences
 
@@ -189,8 +196,15 @@ liens existants) et liste chaque création, rangement, mise à jour et lien qu'u
   `uq_elements_vrf_cidr` tant que l'ancien porte encore ce préfixe : création refusée (409
   `duplicate`), une ligne par nuit, jusqu'à ce que l'ancien soit retiré et son `cidr` effacé à la main.
 - **Un environnement réenregistré dans Portainer sous un autre id** change toutes ses clés : la flow
-  tente de recréer ses éléments sous les mêmes noms et bute sur les homonymes (409 `duplicate`), pendant
-  que les anciens dérivent. Réenregistrer un environnement demande un nettoyage à la main.
+  tente de recréer ses éléments sous les mêmes noms et bute sur les homonymes (409 `duplicate`). Les
+  anciens **ne dérivent pas** : leur id n'est plus listé, la portée est `absent` et figée (un avis par
+  nuit), et elle gèle aussi la dérive des images (avis `drift_suspended` sur `images`), puisqu'on ne
+  sait plus ce que cet environnement utilisait. Réenregistrer un environnement demande un nettoyage à
+  la main.
+- **Une pile arrêtée dérive** : ses services disparaissent de l'inventaire d'un environnement `ok`,
+  comme s'ils étaient retirés. Après la grâce, ils portent `valid_until` ; redémarrée, la pile
+  revient et la flow retire ses marques. Une pile arrêtée plus longtemps que la grâce, exprès, se
+  lit donc retirée tant qu'elle l'est.
 - **Revenir au passage à blanc**, c'est écrire `PIPELINES_DISCOVERY_DRY_RUN=true` dans `infra/ea` et
   redéployer — pas supprimer la clé : `vault-render-env.sh` ne retire pas une ligne que le coffre ne
   porte plus d'un `ea.env` existant, et le Deploy repart de zéro, mais `make app-up` depuis un poste
