@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -37,17 +37,71 @@ HEAD = (
 TAIL = b"\r\n--B--\r\n"
 
 
+class ManualClock:
+    """The time of the body delays, moved by the test and by nothing else (`BodyClock`).
+
+    On a slow runner, a client meant to be "slow but steady" with real sleeps can lose to the
+    scheduler instead of to the delay. Here a second passes when someone says so: a `Wire`
+    with a `delay` spends it before each message, a test spends it with `advance` while a
+    client is silent. A wait is decided on this time alone — a message that arrives once its
+    delay has passed is lost, as it would be with `asyncio.wait_for`.
+    """
+
+    def __init__(self) -> None:
+        self.time = 0.0
+        self._moved: set[asyncio.Future[None]] = set()
+
+    def now(self) -> float:
+        return self.time
+
+    def advance(self, seconds: float) -> None:
+        self.time += seconds
+        for moved in self._moved:
+            if not moved.done():
+                moved.set_result(None)
+
+    async def within(self, step: Awaitable[dict[str, Any]], timeout: float) -> dict[str, Any]:
+        deadline = self.time + timeout
+        task = asyncio.ensure_future(step)
+        try:
+            while not task.done() and self.time < deadline:
+                moved = asyncio.get_running_loop().create_future()
+                self._moved.add(moved)
+                try:
+                    await asyncio.wait({task, moved}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    self._moved.discard(moved)
+            if self.time >= deadline:
+                raise TimeoutError
+            return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+
 class Wire:
     """The client's end: a multipart body of `size` bytes, handed out on demand and counted."""
 
-    def __init__(self, size: int = 100, *, stall: bool = False, delay: float = 0.0) -> None:
+    def __init__(
+        self,
+        size: int = 100,
+        *,
+        stall: bool = False,
+        delay: float = 0.0,
+        clock: ManualClock | None = None,
+    ) -> None:
+        if delay and clock is None:
+            raise ValueError("a delay is spent on a ManualClock, never slept for real")
         self.size = size
-        self.delay = delay  # a slow but steady client
+        self.delay = delay  # a slow but steady client, `delay` seconds before each message
+        self.clock = clock
         self.stall = stall  # never finishes sending: the client is slow
         self.sent = 0
         self.reads = 0
         self._chunks = self._generate()
         self.answer: list[dict[str, Any]] = []
+        self.silent = asyncio.Event()  # set once a stalled client has gone quiet
 
     def _generate(self) -> Any:
         yield HEAD, True
@@ -68,11 +122,13 @@ class Wire:
 
     async def receive(self) -> dict[str, Any]:
         self.reads += 1
-        if self.delay:
-            await asyncio.sleep(self.delay)
+        if self.delay and self.clock is not None:
+            self.clock.advance(self.delay)
+            await asyncio.sleep(0)
         item = next(self._chunks, None)
         if item is None or (self.stall and self.sent > 1000):
             if self.stall:
+                self.silent.set()
                 await asyncio.Event().wait()
             return {"type": "http.disconnect"}
         chunk, more = item
@@ -111,6 +167,7 @@ def build(
     parser: Parser,
     *,
     verifier: StaticVerifier | None = None,
+    clock: ManualClock | None = None,
     **settings: Any,
 ) -> Any:
     app = create_app(
@@ -123,6 +180,7 @@ def build(
         architecture_service=service,
         exchanges=store,  # type: ignore[arg-type]
         verifier=verifier,
+        body_clock=clock,
     )
     app.state.exchange_service = ExchangeService(store, service, parser=parser)
     return app
@@ -287,11 +345,7 @@ async def test_the_place_is_kept_until_the_analysing_thread_has_really_finished(
 
     parser.release.set()
     await asyncio.gather(held[1][1])
-    for _ in range(50):
-        if app.state.import_admission.in_flight == 0:
-            break
-        await asyncio.sleep(0.01)
-    assert app.state.import_admission.in_flight == 0
+    await until(lambda: app.state.import_admission.in_flight == 0, "the thread's place to return")
 
 
 async def test_neither_an_anonymous_caller_nor_a_reader_takes_a_place(
@@ -328,7 +382,7 @@ async def test_six_big_sends_at_once_hold_at_most_two_bodies(
         await settle()
         if wire is wires[1]:
             await asyncio.to_thread(parser.entered.wait, 5)
-    await asyncio.sleep(0.2)
+    await until(lambda: sum(1 for w in wires if w.answer) == 4, "the four refusals")
 
     refused = [w for w in wires if w.answer and w.status == 409]
     assert len(refused) == 4 and all(w.sent == 0 for w in refused)
@@ -339,23 +393,50 @@ async def test_six_big_sends_at_once_hold_at_most_two_bodies(
 
 
 # --- A client that stops sending holds no place for ever -------------------------------------
+#
+# The delays are measured on a `ManualClock`: time passes when a test says so, so a runner's
+# speed decides none of these outcomes. One test keeps the event loop's own clock, to prove
+# the deployment's wiring cuts a silent client too.
 
 
-def quick(service: ArchitectureService, store: InMemoryExchange, parser: Parser) -> Any:
-    return build(service, store, parser, exchange_read_timeout_s=0.15, exchange_read_total_s=1.0)
+@pytest.fixture
+def clock() -> ManualClock:
+    return ManualClock()
+
+
+def quick(
+    service: ArchitectureService, store: InMemoryExchange, parser: Parser, clock: ManualClock
+) -> Any:
+    return build(
+        service,
+        store,
+        parser,
+        clock=clock,
+        exchange_read_timeout_s=0.15,
+        exchange_read_total_s=1.0,
+    )
 
 
 async def test_two_silent_connections_are_cut_with_a_408_and_their_places_given_back(
-    service: ArchitectureService, exchange_store: InMemoryExchange, parser: Parser
+    service: ArchitectureService,
+    exchange_store: InMemoryExchange,
+    parser: Parser,
+    clock: ManualClock,
 ) -> None:
-    app = quick(service, exchange_store, parser)
+    app = quick(service, exchange_store, parser, clock)
     parser.block = False
     silent = [Wire(size=5_000_000, stall=True) for _ in range(2)]
     tasks = [run(app, wire) for wire in silent]
-    await settle()
+    # Set inside the `receive` the door is waiting on: the delay is running from here.
+    await asyncio.wait_for(asyncio.gather(*(wire.silent.wait() for wire in silent)), 5)
     assert app.state.import_admission.in_flight == 2  # both hold a place while they stall
 
-    await asyncio.gather(*tasks)
+    clock.advance(0.14)  # silent, but not yet for long enough
+    await settle()
+    assert not any(task.done() for task in tasks)
+    clock.advance(0.02)
+    # a safety net, not a delay under test: a broken cut fails here instead of hanging
+    await asyncio.wait_for(asyncio.gather(*tasks), 5)
 
     assert [wire.status for wire in silent] == [408, 408]
     assert app.state.import_admission.in_flight == 0
@@ -364,59 +445,148 @@ async def test_two_silent_connections_are_cut_with_a_408_and_their_places_given_
     assert third.status == 200  # a normal import enters
 
 
-async def test_the_408_is_the_typed_envelope(
+async def test_the_408_is_the_typed_envelope_on_the_event_loops_own_clock(
     service: ArchitectureService, exchange_store: InMemoryExchange, parser: Parser
 ) -> None:
     import json
 
-    app = quick(service, exchange_store, parser)
+    # No clock injected: the deployment's. A stalled client is cut however slow the runner
+    # is - the only way this test can fail is by the delay not running at all.
+    app = build(
+        service, exchange_store, parser, exchange_read_timeout_s=0.05, exchange_read_total_s=0.2
+    )
     wire = Wire(size=5_000_000, stall=True)
 
-    await run(app, wire)
+    await asyncio.wait_for(run(app, wire), 5)  # a safety net: a delay that never runs fails
 
+    assert wire.status == 408
     body = next(m["body"] for m in wire.answer if m["type"] == "http.response.body")
     assert json.loads(body)["error"] == "body_timeout"
 
 
 async def test_a_slow_but_steady_client_passes_under_the_per_message_delay(
-    service: ArchitectureService, exchange_store: InMemoryExchange, parser: Parser
+    service: ArchitectureService,
+    exchange_store: InMemoryExchange,
+    parser: Parser,
+    clock: ManualClock,
 ) -> None:
-    app = quick(service, exchange_store, parser)
+    app = quick(service, exchange_store, parser, clock)
     parser.block = False
-    wire = Wire(size=100_000, delay=0.02)  # 3 messages of 20 ms: well under 150 ms each
+    # 4 messages, 0.1 s before each: 0.4 s in all, over the 0.15 s between two messages and
+    # under the 1 s of the whole body - each delay restarts with each message.
+    wire = Wire(size=100_000, delay=0.1, clock=clock)
 
     await run(app, wire)
 
     assert wire.status == 200
+    assert clock.now() == pytest.approx(0.4)
 
 
-async def test_a_steady_client_is_cut_by_the_total_delay(
-    service: ArchitectureService, exchange_store: InMemoryExchange, parser: Parser
+async def test_a_client_slower_than_the_per_message_delay_is_cut(
+    service: ArchitectureService,
+    exchange_store: InMemoryExchange,
+    parser: Parser,
+    clock: ManualClock,
 ) -> None:
-    app = build(
-        service, exchange_store, parser, exchange_read_timeout_s=0.15, exchange_read_total_s=0.3
-    )
+    app = quick(service, exchange_store, parser, clock)
     parser.block = False
-    wire = Wire(size=2_000_000, delay=0.02)  # 32 messages: 0.6 s in all, over the 0.2 s total
+    wire = Wire(size=100_000, delay=0.2, clock=clock)  # over the 0.15 s between two messages
 
     await run(app, wire)
 
     assert wire.status == 408
+    assert wire.reads == 1  # cut on its first message
+    assert app.state.import_admission.in_flight == 0
+
+
+async def test_a_steady_client_is_cut_by_the_total_delay(
+    service: ArchitectureService,
+    exchange_store: InMemoryExchange,
+    parser: Parser,
+    clock: ManualClock,
+) -> None:
+    app = build(
+        service,
+        exchange_store,
+        parser,
+        clock=clock,
+        exchange_read_timeout_s=0.15,
+        exchange_read_total_s=0.3,
+    )
+    parser.block = False
+    wire = Wire(size=2_000_000, delay=0.02, clock=clock)  # 33 messages: 0.66 s, over 0.3 s
+
+    await run(app, wire)
+
+    assert wire.status == 408
+    assert wire.reads < 33  # cut on the way, every message having met its own delay
     assert app.state.import_admission.in_flight == 0
 
 
 async def test_the_delays_run_only_while_the_body_is_read(
-    service: ArchitectureService, exchange_store: InMemoryExchange, parser: Parser
+    service: ArchitectureService,
+    exchange_store: InMemoryExchange,
+    parser: Parser,
+    clock: ManualClock,
 ) -> None:
-    app = quick(service, exchange_store, parser)
+    app = quick(service, exchange_store, parser, clock)
     wire = Wire()
     task = run(app, wire)
     await asyncio.to_thread(parser.entered.wait, 5)
 
-    await asyncio.sleep(1.3)  # analysis outlasts both delays: it is not the client's silence
+    clock.advance(3600)  # analysis outlasts both delays: it is not the client's silence
+    await settle()
     assert not task.done()
     parser.release.set()
     await task
+
+    assert wire.status == 200
+
+
+async def test_a_receive_after_the_whole_body_meets_no_delay(clock: ManualClock) -> None:
+    """A response that listens for the client's departure reads `receive` after the body: a
+    disconnect listener, say. That wait is not the client's silence and must not be cut."""
+    from fastapi import FastAPI
+
+    from ea.api.body_limit import LimitingRequestBodies
+
+    host = FastAPI()
+    host.state.settings = Settings(debug=True, auth_enabled=False)
+    listening = asyncio.Event()
+
+    async def inner(scope: Any, receive: Any, send: Any) -> None:
+        while (await receive()).get("more_body", False):
+            pass
+        listening.set()
+        await receive()  # waits for the client to leave, long after the body
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    door = LimitingRequestBodies(
+        inner,
+        path_suffix="/exchanges/imports",
+        limit=10_000_000,
+        read_timeout=0.15,
+        total_timeout=1.0,
+        clock=clock,
+    )
+    wire = Wire(size=1000)
+    left = asyncio.Event()
+
+    async def receive() -> dict[str, Any]:
+        if listening.is_set():
+            await left.wait()
+            return {"type": "http.disconnect"}
+        return await wire.receive()
+
+    scope = {"type": "http", "method": "POST", "path": "/exchanges/imports", "headers": []}
+    task = asyncio.create_task(door({**scope, "app": host}, receive, wire.send))
+    await asyncio.wait_for(listening.wait(), 5)
+
+    clock.advance(3600)
+    await settle()
+    left.set()
+    await asyncio.wait_for(task, 5)
 
     assert wire.status == 200
 
@@ -430,16 +600,26 @@ async def test_the_delays_are_validated_settings() -> None:
 
 
 async def test_on_a_real_server_two_slow_connections_do_not_keep_a_normal_import_out(
-    service: ArchitectureService, exchange_store: InMemoryExchange, parser: Parser
+    service: ArchitectureService,
+    exchange_store: InMemoryExchange,
+    parser: Parser,
+    clock: ManualClock,
 ) -> None:
     import uvicorn
 
     from tests.exchange_files import el, exchange_xml
 
     parser.block = False
-    app = build(service, exchange_store, parser, exchange_read_timeout_s=0.3)
+    app = build(service, exchange_store, parser, clock=clock, exchange_read_timeout_s=0.3)
     server = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_level="error")
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=0,
+            lifespan="off",
+            log_level="error",
+            timeout_graceful_shutdown=2,  # a failed assertion must not hang on open sockets
+        )
     )
     task = asyncio.create_task(server.serve())
     while not server.started:
@@ -458,8 +638,8 @@ async def test_on_a_real_server_two_slow_connections_do_not_keep_a_normal_import
             writer.write((head % 1000) + b"--B\r\n")
             await writer.drain()
             slow.append((reader, writer))
-        await asyncio.sleep(0.1)
-        assert app.state.import_admission.in_flight == 2
+        await until(lambda: app.state.import_admission.in_flight == 2, "two slow places")
+        clock.advance(0.3)  # their silence reaches the delay
         for reader, writer in slow:
             answer = await asyncio.wait_for(reader.read(), 5)
             writer.close()

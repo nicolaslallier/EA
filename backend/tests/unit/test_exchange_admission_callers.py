@@ -120,7 +120,7 @@ async def test_the_key_is_the_verified_sub_never_a_header_or_a_part(
 async def test_the_table_of_callers_is_empty_after_a_hundred_cycles_and_a_hundred_cancellations(
     service: ArchitectureService, exchange_store: InMemoryExchange, parser: Parser
 ) -> None:
-    app = build(service, exchange_store, parser, exchange_read_timeout_s=0.05)
+    app = build(service, exchange_store, parser)
     parser.block = False
 
     for number in range(100):

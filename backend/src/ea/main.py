@@ -20,7 +20,7 @@ from ea.api.architecture import router as architecture_router
 from ea.api.audit import router as audit_router
 from ea.api.auth import Authenticated, verifier_of
 from ea.api.baselines import router as baselines_router
-from ea.api.body_limit import BODY_ENVELOPE_MARGIN, LimitingRequestBodies
+from ea.api.body_limit import BODY_ENVELOPE_MARGIN, BodyClock, LimitingRequestBodies
 from ea.api.change_requests import router as change_requests_router
 from ea.api.compliance import router as compliance_router
 from ea.api.dependencies import (
@@ -954,6 +954,7 @@ def create_app(
     view_sources: ViewSourceResolver | None = None,
     verifier: AccessTokenVerifier | None = None,
     report_renderers: Mapping[ReportFormat, Renderer] | None = None,
+    body_clock: BodyClock | None = None,
 ) -> FastAPI:
     """Assemble the application.
 
@@ -978,6 +979,8 @@ def create_app(
     in tests, a `JwtVerifier` over `httpx.MockTransport` — every route answers
     without reaching Keycloak; given none, the lifespan builds and probes the
     real `JwtVerifier` when `auth_enabled` says so.
+    `body_clock` is the time the delays on an import's body are measured in: a test
+    hands a clock it moves itself; given none, the event loop's.
 
     An injected pair is wired here rather than in the lifespan, because an API
     test drives the app through `ASGITransport` without ever starting it.
@@ -1140,6 +1143,7 @@ def create_app(
         admission=admission,
         read_timeout=settings.exchange_read_timeout_s,
         total_timeout=settings.exchange_read_total_s,
+        clock=body_clock,
     )
     app.add_middleware(AnsweringUnexpectedFailures)
     app.add_middleware(
