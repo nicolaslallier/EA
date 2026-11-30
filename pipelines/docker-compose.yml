@@ -104,6 +104,7 @@ services:
       PIPELINES_DISCOVERY_DRY_RUN:
       PIPELINES_DRIFT_GRACE_DAYS:
       PIPELINES_DRIFT_MAX_RATIO:
+      PIPELINES_DISCOVERY_IGNORE:
       # Là où le volume ci-dessous monte le CA — fixé ici, pas dans .env.
       PIPELINES_CA_CERT: /etc/ssl/certs/infra-ca.pem
     extra_hosts:

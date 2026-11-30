@@ -168,3 +168,32 @@ def test_the_ca_is_given_by_its_field_name() -> None:
 def test_require_is_for_secrets_only() -> None:
     with pytest.raises(TypeError):
         _settings().require("ea_base_url")
+
+
+def test_nothing_is_ignored_by_default() -> None:
+    """docs/adr/0092: the discovery leaves out only what the deployment names."""
+    assert _settings().discovery_ignore == ()
+
+
+def test_the_ignore_list_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PIPELINES_EA_CLIENT_SECRET", "ea-secret")
+    monkeypatch.setenv(
+        "PIPELINES_DISCOVERY_IGNORE", "network:portail-svc-tache-*, image:ghcr.io/x/y"
+    )
+
+    assert Settings().discovery_ignore == (  # type: ignore[call-arg]
+        "network:portail-svc-tache-*",
+        "image:ghcr.io/x/y",
+    )
+
+
+@pytest.mark.parametrize("value", ["container:x", "network:", "network:a,,volume:b", "volume:a b"])
+def test_an_ignore_list_that_does_not_read_stops_the_worker_naming_it(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """At start, not at four in the morning: the worker does not serve a list it cannot read."""
+    monkeypatch.setenv("PIPELINES_EA_CLIENT_SECRET", "ea-secret")
+    monkeypatch.setenv("PIPELINES_DISCOVERY_IGNORE", value)
+
+    with pytest.raises(ValidationError, match="PIPELINES_DISCOVERY_IGNORE"):
+        Settings()  # type: ignore[call-arg]

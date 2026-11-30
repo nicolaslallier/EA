@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any
 
+from pipelines.discovery_ignore import parse_ignore
 from pipelines.discovery_plan import (
     IMAGES_PACKAGE,
     DriftPolicy,
@@ -773,3 +774,242 @@ def test_with_two_reachable_environments_an_image_no_one_uses_is_marked() -> Non
     marked = [dict(u.set) for u in done.updates if u.element_id == image.id]
     assert marked == [{"discovery_missing_since": "2026-12-01"}]
     assert not [n for n in done.notices if n.scope == "images"]
+
+
+# --- PIPELINES_DISCOVERY_IGNORE (docs/adr/0092, « Exclusions ») ---------------------------
+
+#: The value set in OpenBao `infra/ea` after the merge.
+PRODUCTION_IGNORE = parse_ignore(
+    "network:portail-svc-tache-*, service:-/portail-svc-tache-*, "
+    "image:ghcr.io/nicolaslallier/ai-execution"
+)
+EXECUTION = "ghcr.io/nicolaslallier/ai-execution"
+LOCAL = "portainer:env:3"
+
+
+def outside(name: str, image: str | None, networks: list[str]) -> dict[str, object]:
+    """A container started outside any stack: project `-`, named after the container."""
+    return a_service(
+        "-",
+        name,
+        image_repository=image,
+        image_tag="latest",
+        image_digest=None,
+        source_repository=None,
+        networks=networks,
+        volumes=[],
+    )
+
+
+def a_task(number: str, executor: str) -> list[dict[str, object]]:
+    """What the Portail starts for one task: a network, its PostgreSQL, an executor."""
+    network = f"portail-svc-tache-{number}"
+    return [
+        outside(f"{network}_db", "postgres", [network]),
+        outside(executor, EXECUTION, [network]),
+    ]
+
+
+def local(fillers: int = 0) -> dict[str, object]:
+    """The environment `local` as two real runs saw it: two tasks of the Portail running."""
+    services = [
+        outside("portainer_agent", "portainer/agent", ["bridge"]),
+        outside("hindsight", "ghcr.io/nicolaslallier/hindsight", ["bridge"]),
+        outside("portail-test-pg", "postgres", ["bridge"]),
+        outside("rag-dev-postgres", "postgres", ["bridge"]),
+        *a_task("41-1", "pedantic_napier"),
+        *a_task("41-2", "eager_hermann"),
+        *(outside(f"filler-{n}", "postgres", ["bridge"]) for n in range(fillers)),
+    ]
+    networks = [
+        {"name": "bridge", "driver": "bridge", "subnets": ["172.17.0.0/16"]},
+        {"name": "portail-svc-tache-41-1", "driver": "bridge", "subnets": ["172.30.1.0/24"]},
+        {"name": "portail-svc-tache-41-2", "driver": "bridge", "subnets": ["172.30.2.0/24"]},
+    ]
+    return an_environment(
+        id=3, name="local", services=services, stacks=[], networks=networks, volumes=[]
+    )
+
+
+#: The six elements the two runs created, and the executor's image beside them.
+THE_SIX = {
+    f"{LOCAL}:network:portail-svc-tache-41-1",
+    f"{LOCAL}:network:portail-svc-tache-41-2",
+    f"{LOCAL}:service:-/portail-svc-tache-41-1_db",
+    f"{LOCAL}:service:-/portail-svc-tache-41-2_db",
+    f"{LOCAL}:service:-/pedantic_napier",
+    f"{LOCAL}:service:-/eager_hermann",
+}
+
+
+def created(done: Plan) -> set[str]:
+    return {c.desired.key for c in done.creates}
+
+
+class TestExclusions:
+    def test_nothing_declared_leaves_out_nothing_and_says_nothing(self) -> None:
+        done = plan(inventory(local()), [], DAY, POLICY)
+
+        assert created(done) >= THE_SIX
+        assert not [n for n in done.notices if n.kind == "ignored"]
+
+    def test_the_production_value_leaves_out_exactly_the_six_and_the_executor_image(
+        self,
+    ) -> None:
+        everything = created(plan(inventory(local()), [], DAY, POLICY))
+
+        done = plan(inventory(local()), [], DAY, POLICY, ignore=PRODUCTION_IGNORE)
+
+        assert everything - created(done) == {*THE_SIX, f"image:{EXECUTION}"}
+        kept = created(done)
+        for name in ("portainer_agent", "hindsight", "portail-test-pg", "rag-dev-postgres"):
+            assert f"{LOCAL}:service:-/{name}" in kept
+        assert "image:postgres" in kept, "still run by portail-test-pg and rag-dev-postgres"
+        assert f"{LOCAL}:network:bridge" in kept
+
+    def test_no_link_reaches_what_is_left_out(self) -> None:
+        done = plan(inventory(local()), [], DAY, POLICY, ignore=PRODUCTION_IGNORE)
+
+        ends = {key for link in done.links for key in (link.source_key, link.target_key)}
+        assert not ends & {*THE_SIX, f"image:{EXECUTION}"}
+        assert ends <= created(done)
+
+    def test_a_notice_counts_what_each_rule_left_out(self) -> None:
+        done = plan(inventory(local()), [], DAY, POLICY, ignore=PRODUCTION_IGNORE)
+
+        ignored = {n.scope: n.detail for n in done.notices if n.kind == "ignored"}
+        assert ignored == {
+            "network:portail-svc-tache-*": "2 object(s) of the inventory ignored",
+            "service:-/portail-svc-tache-*": "2 object(s) of the inventory ignored",
+            f"image:{EXECUTION}": "2 object(s) of the inventory ignored",
+        }
+
+    def test_a_rule_that_matches_nothing_says_so_too(self) -> None:
+        """A typo in OpenBao is read in the artifact, not guessed from an absence."""
+        done = plan(inventory(local()), [], DAY, POLICY, ignore=parse_ignore("network:nope-*"))
+
+        (notice,) = [n for n in done.notices if n.kind == "ignored"]
+        assert notice.scope == "network:nope-*"
+        assert notice.detail.startswith("0 ")
+
+    def test_a_service_matched_by_two_rules_is_counted_once_by_the_first(self) -> None:
+        rules = parse_ignore(f"service:-/pedantic_*, image:{EXECUTION}")
+
+        done = plan(inventory(local()), [], DAY, POLICY, ignore=rules)
+
+        ignored = {n.scope: n.detail for n in done.notices if n.kind == "ignored"}
+        assert ignored["service:-/pedantic_*"].startswith("1 ")
+        assert ignored[f"image:{EXECUTION}"].startswith("1 ")
+
+    def test_a_service_left_out_by_its_image_is_left_out_whole(self) -> None:
+        done = plan(inventory(local()), [], DAY, POLICY, ignore=parse_ignore(f"image:{EXECUTION}"))
+
+        kept = created(done)
+        assert f"{LOCAL}:service:-/pedantic_napier" not in kept
+        assert f"image:{EXECUTION}" not in kept
+        # Its network is still the database's: used by a service that is kept, so kept.
+        assert f"{LOCAL}:network:portail-svc-tache-41-1" in kept
+
+    def test_a_network_used_only_by_services_left_out_is_not_created(self) -> None:
+        """B3: only what a service uses is modelled — a service that is left out uses nothing."""
+        rules = parse_ignore(f"service:-/portail-svc-tache-*, image:{EXECUTION}")
+
+        done = plan(inventory(local()), [], DAY, POLICY, ignore=rules)
+
+        assert not {k for k in created(done) if ":network:portail-svc-tache-" in k}
+
+    def test_a_network_left_out_is_not_linked_from_a_kept_service(self) -> None:
+        done = plan(
+            inventory(local()), [], DAY, POLICY, ignore=parse_ignore("network:portail-svc-*")
+        )
+
+        assert f"{LOCAL}:service:-/pedantic_napier" in created(done)
+        targets = {
+            link.target_key
+            for link in done.links
+            if link.source_key == f"{LOCAL}:service:-/pedantic_napier"
+        }
+        assert not {t for t in targets if ":network:" in t}
+
+    def test_a_volume_left_out_is_not_created(self) -> None:
+        done = plan(
+            inventory(an_environment()), [], DAY, POLICY, ignore=parse_ignore("volume:ea_*")
+        )
+
+        assert "portainer:env:7:volume:ea_data" not in created(done)
+        assert "portainer:env:7:service:ea/api" in created(done)
+
+    def test_a_stack_whose_every_service_is_left_out_is_not_created(self) -> None:
+        done = plan(
+            inventory(an_environment()), [], DAY, POLICY, ignore=parse_ignore("service:ea/*")
+        )
+
+        assert created(done) == set(), "no service left: no node, no stack, nothing it used"
+
+    def test_a_service_without_an_image_is_not_matched_by_an_image_rule(self) -> None:
+        environment = an_environment(services=[a_service(image_repository=None)])
+
+        done = plan(inventory(environment), [], DAY, POLICY, ignore=parse_ignore("image:*"))
+
+        assert SERVICE_KEY in created(done)
+
+    def test_once_applied_a_second_run_writes_nothing(self) -> None:
+        first = plan(inventory(local()), [], DAY, POLICY, ignore=PRODUCTION_IGNORE)
+        known = apply(first, [])
+
+        again = plan(inventory(local()), known, DAY, POLICY, ignore=PRODUCTION_IGNORE)
+
+        assert writes(again) == 0
+
+
+class TestWhatWasAlreadyThereAndIsNowLeftOut:
+    """Already in EA, then left out: ordinary drift — marked, retired after the grace, kept."""
+
+    def known(self) -> list[Known]:
+        """Two real runs before the rule, ~116 active elements in `local` (prod's count)."""
+        return apply(plan(inventory(local(fillers=104)), [], DAY, POLICY), [])
+
+    def test_the_environment_holds_as_many_as_production(self) -> None:
+        active = [k for k in self.known() if k.properties["discovery_key"].startswith(LOCAL)]
+        assert len(active) == 116
+
+    def test_six_left_out_of_116_are_marked_missing_without_suspending_the_drift(self) -> None:
+        done = plan(
+            inventory(local(fillers=104)), self.known(), DAY, POLICY, ignore=PRODUCTION_IGNORE
+        )
+
+        assert not [n for n in done.notices if n.kind == "drift_suspended"]
+        marked = {u.key for u in done.updates if u.reasons == ("missing",)}
+        assert marked == {*THE_SIX, f"image:{EXECUTION}"}
+        assert all(u.set == {"discovery_missing_since": DAY.isoformat()} for u in done.updates)
+        assert done.creates == ()
+
+    def test_after_the_grace_they_are_retired_and_never_deleted(self) -> None:
+        known = self.known()
+        environment = local(fillers=104)
+        for day in (DAY, DAY + timedelta(days=2)):
+            done = plan(inventory(environment), known, day, POLICY, ignore=PRODUCTION_IGNORE)
+            known = apply(done, known)
+
+        assert {u.key for u in done.updates if u.reasons == ("retired",)} == {
+            *THE_SIX,
+            f"image:{EXECUTION}",
+        }
+        for key in THE_SIX:
+            element = by_key(known, key)
+            assert element.properties["valid_until"] == DAY.isoformat()
+            assert (
+                element.properties["discovery_retired_on"] == (DAY + timedelta(days=2)).isoformat()
+            )
+
+    def test_a_massive_exclusion_suspends_the_drift_of_its_environment_and_says_so(
+        self,
+    ) -> None:
+        """Over `max_ratio` left out at once looks like a stopped Docker: nothing is marked.
+        The ADR says what to do then — a wider ratio for one grace period, or by hand."""
+        known = apply(plan(inventory(local()), [], DAY, POLICY), [])
+
+        done = plan(inventory(local()), known, DAY, POLICY, ignore=PRODUCTION_IGNORE)
+
+        assert [n.scope for n in done.notices if n.kind == "drift_suspended"] == ["local"]
+        assert not [u for u in done.updates if u.key.startswith(LOCAL)]

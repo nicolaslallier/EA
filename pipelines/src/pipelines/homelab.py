@@ -18,6 +18,9 @@ plan out through the EA REST API — never `/mcp`, never a repository (docs/adr/
   adopted) — each is a row of the table artifact, and the run goes on. An inventory that cannot
   be read fails the run before anything is written; an API failing midway fails it too, but the
   rows already written stay in the artifact and what was created is filed first.
+* **What the deployment names is left out** (`PIPELINES_DISCOVERY_IGNORE`): never created nor
+  linked, one `notice:ignored` row per rule counting what it left out; what was already in EA
+  drifts like anything that vanished.
 * **`dry_run`, true by default**, reads everything, writes nothing, and lists in the artifact
   what a real run would do. The scheduled deployment takes it from `PIPELINES_DISCOVERY_DRY_RUN`.
 """
@@ -35,6 +38,7 @@ from prefect import flow, get_run_logger, task
 from prefect.artifacts import create_table_artifact
 from prefect.cache_policies import NONE
 
+from pipelines.discovery_ignore import IgnoreRule, parse_ignore
 from pipelines.discovery_plan import (
     KEY,
     SOURCE,
@@ -78,6 +82,11 @@ def read_inventory_now() -> Inventory:
 def policy() -> DriftPolicy:
     settings = _settings()
     return DriftPolicy(settings.drift_grace_days, settings.drift_max_ratio)
+
+
+def ignored() -> tuple[IgnoreRule, ...]:
+    """What the deployment leaves out (`PIPELINES_DISCOVERY_IGNORE`), already read at start."""
+    return parse_ignore(_settings().discovery_ignore)
 
 
 def today() -> date:
@@ -178,7 +187,7 @@ def decouvrir_homelab(dry_run: bool = True) -> None:
         found = read_inventory()
         with closing(ea()) as client, _running(client):
             known = read_known()
-            done = plan(found, known, today(), policy())
+            done = plan(found, known, today(), policy(), ignored())
             _carry_out(done, known, dry_run, rows)
     finally:
         # `rows` is filled in place: a run that fails halfway still lists what it did.

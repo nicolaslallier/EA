@@ -27,6 +27,8 @@ from typing import Annotated
 from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from pipelines.discovery_ignore import parse_ignore
+
 ENV_PREFIX = "PIPELINES_"
 
 
@@ -101,6 +103,10 @@ class Settings(BaseSettings):
     #: Above this share of an environment's known objects missing at once, nothing is
     #: marked: a stopped Docker looks like everything vanished, and it is not.
     drift_max_ratio: float = Field(default=0.3, gt=0, le=1)
+    #: What the discovery leaves out, `<target>:<glob>` comma-separated
+    #: (`network:portail-svc-tache-*, image:ghcr.io/x/y`, `pipelines.discovery_ignore`).
+    #: Empty: nothing. Validated here, so a list that does not read stops the worker at start.
+    discovery_ignore: Annotated[tuple[str, ...], NoDecode] = ()
 
     @field_validator("flows", mode="before")
     @classmethod
@@ -113,6 +119,13 @@ class Settings(BaseSettings):
                 msg = f"{ENV_PREFIX}FLOWS names no flow"
                 raise ValueError(msg)
             return names
+        return value
+
+    @field_validator("discovery_ignore", mode="before")
+    @classmethod
+    def _read_ignore(cls, value: object) -> object:
+        if isinstance(value, str | list | tuple):
+            return tuple(str(rule) for rule in parse_ignore(value))
         return value
 
     def require(self, name: str) -> SecretStr:

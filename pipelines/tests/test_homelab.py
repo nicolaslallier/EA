@@ -24,6 +24,7 @@ from prefect.states import State
 from prefect.testing.utilities import prefect_test_harness
 
 from pipelines import homelab
+from pipelines.discovery_ignore import IgnoreRule, parse_ignore
 from pipelines.discovery_plan import DriftPolicy
 from pipelines.ea import EaClient
 from pipelines.inventory import Inventory, InventoryRefusedError
@@ -204,6 +205,7 @@ class World:
     ea: FakeEa
     inventory: Inventory
     day: date = DAY
+    ignore: tuple[IgnoreRule, ...] = ()
 
 
 @pytest.fixture
@@ -219,6 +221,7 @@ def world(harness: None, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(homelab, "read_inventory_now", lambda: state.inventory)
     monkeypatch.setattr(homelab, "today", lambda: state.day)
     monkeypatch.setattr(homelab, "policy", lambda: DriftPolicy(2, 0.3))
+    monkeypatch.setattr(homelab, "ignored", lambda: state.ignore)
     return state
 
 
@@ -385,6 +388,27 @@ def test_an_inventory_that_cannot_be_read_fails_the_run_before_any_write(
     assert world.ea.calls == []
 
 
+def test_what_is_ignored_is_neither_created_nor_linked_and_a_row_counts_it(world: World) -> None:
+    """docs/adr/0092, « Exclusions »: the service's volume goes with it (only it used it)."""
+    world.ignore = parse_ignore("volume:ea_*")
+
+    state = run(dry_run=False)
+
+    assert state.is_completed()
+    names = {element["name"] for element in world.ea.elements.values()}
+    assert "ea_data @ Mac-mini" not in names
+    assert "ea/api @ Mac-mini" in names
+    notices = [r for r in rows(state) if r["action"] == "notice:ignored"]
+    assert notices == [
+        {
+            "action": "notice:ignored",
+            "element": "volume:ea_*",
+            "key": "",
+            "outcome": "1 object(s) of the inventory ignored",
+        }
+    ]
+
+
 def test_the_flow_has_no_way_to_delete_anything() -> None:
     source = Path(homelab.__file__).read_text(encoding="utf-8")
 
@@ -459,6 +483,9 @@ class TestTheSeams:
         monkeypatch.setenv("PIPELINES_DRIFT_MAX_RATIO", "0.5")
 
         assert homelab.policy() == DriftPolicy(5, 0.5)
+        assert homelab.ignored() == ()
+        monkeypatch.setenv("PIPELINES_DISCOVERY_IGNORE", "network:a-*, image:b")
+        assert homelab.ignored() == (IgnoreRule("network", "a-*"), IgnoreRule("image", "b"))
         homelab.ea().close()
 
     def test_the_inventory_is_read_once_and_the_client_closed(

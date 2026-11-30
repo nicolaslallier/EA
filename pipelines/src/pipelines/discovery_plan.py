@@ -26,6 +26,13 @@ preference, and the flow takes the first the metamodel permits — `association`
 went missing, `discovery_retired_on` today. Back: the marks go, and `valid_until` only if this flow
 set it. An environment that is unreachable, or no longer in the inventory, changes nothing of its
 own; above `max_ratio` of a scope missing at once, nothing is marked and a notice says so.
+
+**What the deployment leaves out is never planned** (`PIPELINES_DISCOVERY_IGNORE`,
+`pipelines.discovery_ignore`): a network, a volume or a service whose name a rule matches, and a
+service whose image repository one does — whole. A service left out uses nothing, so a network or
+a volume only such services were on is not created either. What was already in EA and is now left
+out drifts like anything that vanished: marked, then retired, never deleted. A notice per rule
+counts what it left out.
 """
 
 from __future__ import annotations
@@ -37,6 +44,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final, Literal
 
+from pipelines.discovery_ignore import IgnoreRule, Target
 from pipelines.inventory import Environment, Inventory, Service
 
 SOURCE: Final = "discovery"
@@ -159,7 +167,7 @@ class Notice:
     """Something the run decided not to do, and why: an environment, or `images`."""
 
     scope: str
-    kind: Literal["unreachable", "absent", "drift_suspended"]
+    kind: Literal["unreachable", "absent", "drift_suspended", "ignored"]
     detail: str
 
 
@@ -176,9 +184,16 @@ def environment_package(name: str) -> tuple[str, ...]:
     return (*PACKAGE_ROOT, name)
 
 
-def plan(inventory: Inventory, known: Sequence[Known], today: date, policy: DriftPolicy) -> Plan:
-    """The actions that make the catalogue say what the inventory says."""
-    desired, links = _desired(inventory)
+def plan(
+    inventory: Inventory,
+    known: Sequence[Known],
+    today: date,
+    policy: DriftPolicy,
+    ignore: Sequence[IgnoreRule] = (),
+) -> Plan:
+    """The actions that make the catalogue say what the inventory says, less what is ignored."""
+    ignored: dict[IgnoreRule, int] = dict.fromkeys(ignore, 0)
+    desired, links = _desired(inventory, ignored)
     by_key = _known_by_key(known)
     creates = tuple(Create(d) for key, d in sorted(desired.items()) if key not in by_key)
 
@@ -188,6 +203,10 @@ def plan(inventory: Inventory, known: Sequence[Known], today: date, policy: Drif
         Notice(e.name, "unreachable", "Portainer did not reach this environment: nothing changed")
         for e in sorted(inventory.environments, key=lambda e: e.id)
         if e.status != "ok"
+    ]
+    notices += [
+        Notice(str(rule), "ignored", f"{count} object(s) of the inventory ignored")
+        for rule, count in ignored.items()
     ]
     scopes: dict[str, list[Known]] = {}
     for key, element in by_key.items():
@@ -354,16 +373,33 @@ def _day(value: str | None) -> date | None:
 # --- What the inventory says should exist -------------------------------------------------
 
 
-def _desired(inventory: Inventory) -> tuple[dict[str, Desired], set[Link]]:
+def _desired(
+    inventory: Inventory, ignored: dict[IgnoreRule, int]
+) -> tuple[dict[str, Desired], set[Link]]:
     desired: dict[str, Desired] = {}
     links: set[Link] = set()
     for environment in sorted(inventory.environments, key=lambda e: e.id):
         if environment.status == "ok":
-            _environment(environment, desired, links)
+            _environment(environment, desired, links, ignored)
     return desired, links
 
 
-def _environment(environment: Environment, desired: dict[str, Desired], links: set[Link]) -> None:
+def _first_rule(
+    ignored: Mapping[IgnoreRule, int], *candidates: tuple[Target, str | None]
+) -> IgnoreRule | None:
+    """The first rule, in the order written, that matches one of the candidate names."""
+    for rule in ignored:
+        if any(name is not None and rule.matches(t, name) for t, name in candidates):
+            return rule
+    return None
+
+
+def _environment(
+    environment: Environment,
+    desired: dict[str, Desired],
+    links: set[Link],
+    ignored: dict[IgnoreRule, int],
+) -> None:
     name = environment.name
     root = f"portainer:env:{environment.id}"
     package = environment_package(name)
@@ -393,13 +429,43 @@ def _environment(environment: Environment, desired: dict[str, Desired], links: s
             )
         )
 
+    # What the deployment leaves out (PIPELINES_DISCOVERY_IGNORE): a service by its name or its
+    # image, whole; a network or a volume by its name. Each is counted once, by the first rule
+    # that matches it — and a network or a volume only if a service is on it, since nothing
+    # else would have been created anyway.
+    services: list[Service] = []
+    for service in environment.services:
+        rule = _first_rule(
+            ignored,
+            ("service", f"{service.compose_project}/{service.compose_service}"),
+            ("image", service.image_repository),
+        )
+        if rule is None:
+            services.append(service)
+        else:
+            ignored[rule] += 1
+    on_any = {n for s in environment.services for n in s.networks}
+    with_any = {v for s in environment.services for v in s.volumes}
+    left_out: set[tuple[Target, str]] = set()
+    used_by_any: tuple[tuple[Target, list[str]], ...] = (
+        ("network", sorted(on_any)),
+        ("volume", sorted(v for v in with_any if not _ANONYMOUS.match(v))),
+    )
+    for target, names in used_by_any:
+        for used in names:
+            rule = _first_rule(ignored, (target, used))
+            if rule is not None:
+                ignored[rule] += 1
+                left_out.add((target, used))
+
     # Only what a service uses is modelled (docs/adr/0092): a node with no service, a stack
-    # that groups none, a network or a volume no service is on would each be an orphan.
-    if not environment.services:
+    # that groups none, a network or a volume no service is on would each be an orphan. A
+    # service left out uses nothing.
+    if not services:
         return
-    used_projects = {s.compose_project for s in environment.services}
-    used_networks = {n for s in environment.services for n in s.networks}
-    used_volumes = {v for s in environment.services for v in s.volumes}
+    used_projects = {s.compose_project for s in services}
+    used_networks = {n for s in services for n in s.networks if ("network", n) not in left_out}
+    used_volumes = {v for s in services for v in s.volumes if ("volume", v) not in left_out}
 
     add("environment", root, f"docker @ {name}", "le moteur Docker", {})
     stacks: dict[str, str] = {}
@@ -436,9 +502,7 @@ def _environment(environment: Environment, desired: dict[str, Desired], links: s
         key = f"{root}:volume:{volume.name}"
         add("volume", key, f"{volume.name} @ {name}", f"le volume Docker {volume.name}", {})
         volumes[volume.name] = key
-    for service in sorted(
-        environment.services, key=lambda s: (s.compose_project, s.compose_service)
-    ):
+    for service in sorted(services, key=lambda s: (s.compose_project, s.compose_service)):
         label = f"{service.compose_project}/{service.compose_service}"
         key = f"{root}:service:{label}"
         add(

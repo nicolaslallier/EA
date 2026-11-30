@@ -32,9 +32,11 @@ ENV_OPTIONAL="EA_QUALITY_REQUIRED=EA_QUALITY_REQUIRED EA_APPROVAL_SEPARATION=EA_
 # decouvrir-homelab (docs/adr/0092) : le jeton de la façade d'inventaire, et de
 # quoi basculer le passage planifié du passage à blanc au vrai sans commit.
 # PIPELINES_FLOWS : la liste des flows servies, choisie dans le coffre ; absente,
-# la pile garde son défaut (rafraichir-references).
+# la pile garde son défaut (rafraichir-references). PIPELINES_DISCOVERY_IGNORE :
+# ce que decouvrir-homelab laisse de côté, `cible:glob` séparés par des virgules ;
+# absente, rien n'est exclu.
 EA_REQUIRED="PIPELINES_EA_CLIENT_SECRET=PIPELINES_EA_CLIENT_SECRET EA_PREFECT_AUTH_STRING=EA_PREFECT_AUTH_STRING"
-EA_OPTIONAL="PIPELINES_INVENTORY_TOKEN=PIPELINES_INVENTORY_TOKEN PIPELINES_DISCOVERY_DRY_RUN=PIPELINES_DISCOVERY_DRY_RUN PIPELINES_DRIFT_GRACE_DAYS=PIPELINES_DRIFT_GRACE_DAYS PIPELINES_DRIFT_MAX_RATIO=PIPELINES_DRIFT_MAX_RATIO PIPELINES_FLOWS=PIPELINES_FLOWS"
+EA_OPTIONAL="PIPELINES_INVENTORY_TOKEN=PIPELINES_INVENTORY_TOKEN PIPELINES_DISCOVERY_DRY_RUN=PIPELINES_DISCOVERY_DRY_RUN PIPELINES_DRIFT_GRACE_DAYS=PIPELINES_DRIFT_GRACE_DAYS PIPELINES_DRIFT_MAX_RATIO=PIPELINES_DRIFT_MAX_RATIO PIPELINES_FLOWS=PIPELINES_FLOWS PIPELINES_DISCOVERY_IGNORE=PIPELINES_DISCOVERY_IGNORE"
 
 die() { echo "vault-render-env.sh: $*" >&2; exit 1; }
 CA="${VAULT_CA_CERT:-$INFRA_DIR/certs/infra-ca.crt}"
@@ -97,5 +99,15 @@ if grep -q '^PIPELINES_FLOWS=' "$tmp"; then
   flows="$(grep '^PIPELINES_FLOWS=' "$tmp" | tail -n 1)"; flows="${flows#PIPELINES_FLOWS=}"
   [[ "$flows" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] \
     || die "PIPELINES_FLOWS vide ou mal écrite (noms en minuscules séparés par des virgules)."
+fi
+# De même pour les exclusions de decouvrir-homelab (docs/adr/0092) : vide, rien
+# n'est exclu ; sinon des `cible:glob` (network, volume, service, image), un glob
+# non vide et sans espace, séparés par des virgules. Le worker relit la même règle.
+if grep -q '^PIPELINES_DISCOVERY_IGNORE=' "$tmp"; then
+  ignore="$(grep '^PIPELINES_DISCOVERY_IGNORE=' "$tmp" | tail -n 1)"
+  ignore="${ignore#PIPELINES_DISCOVERY_IGNORE=}"
+  rule='(network|volume|service|image):[^,[:space:]]+'
+  [[ -z "$ignore" || "$ignore" =~ ^\ *$rule\ *(,\ *$rule\ *)*$ ]] \
+    || die "PIPELINES_DISCOVERY_IGNORE mal écrite (cible:glob séparés par des virgules, cibles network, volume, service, image)."
 fi
 cat "$tmp" > "$OUT"

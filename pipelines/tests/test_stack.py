@@ -397,6 +397,14 @@ def test_the_scheduled_discovery_is_a_dry_run_unless_the_stack_says_otherwise() 
     assert Settings.model_fields["drift_max_ratio"].default == 0.3
 
 
+def test_the_deployed_discovery_ignores_nothing_unless_the_stack_says_otherwise() -> None:
+    """docs/adr/0092, « Exclusions »: the list is OpenBao's to state, empty by default."""
+    environment = _deployed_environment("worker")
+
+    assert environment["PIPELINES_DISCOVERY_IGNORE"] == "${PIPELINES_DISCOVERY_IGNORE:-}"
+    assert Settings.model_fields["discovery_ignore"].default == ()
+
+
 def test_the_deployed_worker_trusts_the_infra_ca_from_git() -> None:
     worker = _deployed_service("worker")
 
