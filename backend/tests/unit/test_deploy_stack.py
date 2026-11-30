@@ -910,6 +910,50 @@ def test_a_list_of_flows_that_is_not_one_stops_the_render(tmp_path: Path, flows:
     assert "EA_POSTGRES_PASSWORD" not in rendered, "nothing is written on a failed render"
 
 
+#: The value set in OpenBao `infra/ea` once the exclusions are merged (docs/adr/0092).
+PRODUCTION_IGNORE = (
+    "network:portail-svc-tache-*, service:-/portail-svc-tache-*, "
+    "image:ghcr.io/nicolaslallier/ai-execution"
+)
+
+
+@needs_tools
+@pytest.mark.parametrize("value", [PRODUCTION_IGNORE, "volume:tmp-*", "image:registry:5000/x", ""])
+def test_the_discovery_ignore_list_is_rendered_from_infra_ea(tmp_path: Path, value: str) -> None:
+    """docs/adr/0092, « Exclusions »: optional, rendered as written when the vault holds it."""
+    ea_vault = {**THE_EA_VAULT, "PIPELINES_DISCOVERY_IGNORE": value}
+
+    done, _, rendered = _render_env(tmp_path, ea_vault=ea_vault)
+
+    assert done.returncode == 0, done.stderr
+    assert f"PIPELINES_DISCOVERY_IGNORE={value}" in rendered.splitlines()
+
+
+@needs_tools
+@pytest.mark.parametrize(
+    "value",
+    [
+        "container:x",
+        "network:",
+        "network:a,",
+        "network:a,,volume:b",
+        "network:a b",
+        "Network:a",
+        "portail-svc-tache-*",
+    ],
+)
+def test_an_ignore_list_that_does_not_read_stops_the_render(tmp_path: Path, value: str) -> None:
+    """The worker would refuse it at start — after Deploy. Stopped here, naming it, and
+    nothing is written."""
+    ea_vault = {**THE_EA_VAULT, "PIPELINES_DISCOVERY_IGNORE": value}
+
+    done, _, rendered = _render_env(tmp_path, ea_vault=ea_vault)
+
+    assert done.returncode != 0
+    assert "PIPELINES_DISCOVERY_IGNORE" in done.stderr
+    assert "EA_POSTGRES_PASSWORD" not in rendered, "nothing is written on a failed render"
+
+
 @needs_tools
 def test_a_vault_without_the_discovery_settings_still_renders(tmp_path: Path) -> None:
     """Before the token is in OpenBao, the stack deploys and serves what it served."""
@@ -921,6 +965,7 @@ def test_a_vault_without_the_discovery_settings_still_renders(tmp_path: Path) ->
     assert "PIPELINES_INVENTORY_TOKEN" not in rendered
     assert "PIPELINES_DISCOVERY_DRY_RUN" not in rendered
     assert "PIPELINES_FLOWS" not in rendered, "absent from the vault: the stack's default"
+    assert "PIPELINES_DISCOVERY_IGNORE" not in rendered
 
 
 def test_every_secret_of_the_stack_is_required_or_without_a_default() -> None:

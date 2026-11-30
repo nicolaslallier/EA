@@ -212,6 +212,9 @@ services:
       PIPELINES_DISCOVERY_DRY_RUN: ${PIPELINES_DISCOVERY_DRY_RUN:-true}
       PIPELINES_DRIFT_GRACE_DAYS: ${PIPELINES_DRIFT_GRACE_DAYS:-2}
       PIPELINES_DRIFT_MAX_RATIO: ${PIPELINES_DRIFT_MAX_RATIO:-0.3}
+      # Ce que la découverte laisse de côté (`cible:glob`, séparés par des
+      # virgules) : vide, rien n'est exclu. Choisi dans OpenBao infra/ea.
+      PIPELINES_DISCOVERY_IGNORE: ${PIPELINES_DISCOVERY_IGNORE:-}
     configs:
       - source: infra-ca
         target: /etc/ssl/certs/infra-ca.pem

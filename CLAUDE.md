@@ -164,7 +164,8 @@ pipelines/                             # second Python project, own pyproject.to
     catalogue.py                       # the alimenter-catalogue flow and its @task steps
     references.py                      # the rafraichir-references flow
     inventory.py                       # the Infra's homelab inventory: strict models of version 1, its client — docs/adr/0092
-    discovery_plan.py                  # pure: (inventory, known elements, today) -> creates, updates, links, notices
+    discovery_plan.py                  # pure: (inventory, known elements, today, ignore) -> creates, updates, links, notices
+    discovery_ignore.py                # pure: PIPELINES_DISCOVERY_IGNORE, `target:glob` rules matched by fnmatchcase
     homelab.py                         # the decouvrir-homelab flow and its @task steps
     registry.py                        # flow -> deployment, cron, required settings; serves PIPELINES_FLOWS — docs/adr/0090
     __main__.py                        # `python -m pipelines` — serve(*deployments(Settings()))
@@ -503,7 +504,15 @@ environment, `discovery_missing_since`; still absent `PIPELINES_DRIFT_GRACE_DAYS
 (the day it went missing) and `discovery_retired_on`; back, the marks go — `valid_until` only if the
 flow set it, and a `valid_until` a person wrote is never overwritten. An `unreachable` environment, one
 no longer listed (which also freezes the images: `drift_suspended`), or a scope missing more than
-`PIPELINES_DRIFT_MAX_RATIO` at once marks nothing and says so; a stopped stack drifts like a removed one; links are never removed. `dry_run` is true by default; the scheduled run takes
+`PIPELINES_DRIFT_MAX_RATIO` at once marks nothing and says so; a stopped stack drifts like a removed one; links are never removed.
+**What the deployment names is left out**: `PIPELINES_DISCOVERY_IGNORE` (default empty, rendered from
+`infra/ea` and checked by the render like `PIPELINES_FLOWS`, read strictly at the worker's start) is a
+comma-separated list of `network:`, `volume:`, `service:` (`project/service`, `-` outside a stack) and
+`image:` (the repository; the service goes whole) globs, matched by `fnmatch.fnmatchcase` — never a
+regular expression. A network or a volume only left-out services used is not created either (only
+what a service uses); what was already in EA and is now left out drifts — marked, retired, never
+deleted — and counts in the ratio, so a massive exclusion suspends its environment's drift (widen the
+ratio for one grace period); one `notice:ignored` row per rule counts what it left out. `dry_run` is true by default; the scheduled run takes
 `PIPELINES_DISCOVERY_DRY_RUN` (default `true`, rendered from OpenBao `infra/ea` like
 `PIPELINES_FLOWS`, which the render refuses empty or malformed), so the first production run is read as an artifact before any write. The read-merge-write of
 `properties` loses a person's edit made between the read and the write: accepted, a merge `PATCH` in

@@ -2,7 +2,7 @@
 titre: La découverte du homelab — la flow decouvrir-homelab lit l'inventaire de l'Infra et fait converger la couche Technologie, sans jamais rien supprimer
 date: 2026-11-29
 statut: Proposition
-affects: pipelines/src/pipelines/inventory.py, pipelines/src/pipelines/discovery_plan.py, pipelines/src/pipelines/homelab.py, pipelines/src/pipelines/ea.py, pipelines/src/pipelines/registry.py, pipelines/src/pipelines/settings.py, deploy/ea.stack.yml, deploy/ea.env.example, scripts/vault-render-env.sh, scripts/portainer-stack.sh
+affects: pipelines/src/pipelines/inventory.py, pipelines/src/pipelines/discovery_plan.py, pipelines/src/pipelines/discovery_ignore.py, pipelines/src/pipelines/homelab.py, pipelines/src/pipelines/ea.py, pipelines/src/pipelines/registry.py, pipelines/src/pipelines/settings.py, deploy/ea.stack.yml, deploy/ea.env.example, scripts/vault-render-env.sh, scripts/portainer-stack.sh
 ---
 
 # 92. La découverte du homelab
@@ -45,7 +45,8 @@ lit l'inventaire, relit ce que les passages précédents ont écrit (`POST /elem
 | Module | Rôle |
 |---|---|
 | `inventory.py` | Modèles Pydantic du contrat, `extra="forbid"` partout, `version: Literal[1]` ; client `GET /v1/inventory`, bearer, CA de l'Infra, ni redirection suivie ni proxy de l'environnement. 401/403 → erreur qui nomme `PIPELINES_INVENTORY_TOKEN`, jamais sa valeur. Les champs nullables de la façade (`image_*`, `source_repository`, `git_url`) le sont ici. |
-| `discovery_plan.py` | **Pur**, le jour passé en argument : `(inventaire, éléments connus, aujourd'hui, politique) → créer, mettre à jour, lier, avis`. |
+| `discovery_plan.py` | **Pur**, le jour passé en argument : `(inventaire, éléments connus, aujourd'hui, politique, exclusions) → créer, mettre à jour, lier, avis`. |
+| `discovery_ignore.py` | **Pur** : lit `PIPELINES_DISCOVERY_IGNORE` en règles `cible:glob` (voir *Exclusions*). |
 | `homelab.py` | La flow, une `@task` par étape (`retries=2`), un artefact tableau `decouvrir-homelab`. |
 
 ### L'identité est `discovery_key`, jamais le nom
@@ -118,6 +119,43 @@ qu'on édite rarement. Le correctif propre est un `PATCH` de fusion des proprié
   coup : aucun n'est marqué, un avis le dit (Colima arrêté sur le mini, le 2026-11-29, est exactement
   ce cas). Un élément qui revient revient quand même.
 
+### Exclusions : ce que le déploiement nomme n'est pas modélisé
+
+Ajouté le 2026-11-30, après le premier jour d'écriture en production. Le Portail lance pour chaque
+tâche des conteneurs éphémères — un réseau `portail-svc-tache-<N>-<M>`, un service hors pile
+`-/portail-svc-tache-<N>-<M>_db`, un exécuteur hors pile au nom Docker aléatoire (`-/pedantic_napier`)
+de l'image `ghcr.io/nicolaslallier/ai-execution`. Deux passages à quelques minutes d'écart ont donné
+trois créations et trois marquages « manquant » : chaque tâche aurait laissé trois éléments dans EA.
+
+**`PIPELINES_DISCOVERY_IGNORE`** est une liste de règles **séparées par des virgules** (la forme de
+`PIPELINES_FLOWS`, plus lisible dans OpenBao qu'un JSON), chacune `<cible>:<glob>` :
+
+| Cible | Le nom comparé |
+|---|---|
+| `network:` | le nom du réseau Docker |
+| `volume:` | le nom du volume nommé |
+| `service:` | `pile/service` tel que la flow le construit, `-` pour un conteneur hors pile |
+| `image:` | le dépôt d'image (`image_repository`) ; **un service de cette image est exclu en entier** |
+
+- Un glob se compare par `fnmatch.fnmatchcase` : sensible à la casse, sur le nom entier, **jamais une
+  expression régulière**. La valeur vient du déploiement, pas d'un utilisateur.
+- **Lue strictement au démarrage du worker** (`Settings`) : une cible inconnue, un glob vide, un élément
+  vide (deux virgules, une virgule au bout) ou un blanc dans un glob arrête le démarrage en nommant la
+  variable. `vault-render-env.sh` applique la même règle au rendu, comme pour `PIPELINES_FLOWS` : une
+  liste mal écrite arrête le Deploy avant Portainer, et rien n'est écrit.
+- **Défaut vide** : rien n'est exclu. La pile déclare `${PIPELINES_DISCOVERY_IGNORE:-}`, rendue de
+  `infra/ea` quand le coffre la porte.
+- **Un service exclu n'utilise rien** : un réseau ou un volume que seuls des services exclus utilisent
+  n'est pas créé (« seul ce qu'un service utilise »), une pile dont tous les services sont exclus non
+  plus, ni l'image qu'ils étaient seuls à exécuter. Un réseau exclu n'est pas lié depuis un service gardé.
+- **L'artefact porte une ligne `notice:ignored` par règle**, qui compte ce qu'elle a laissé de côté :
+  les services (comptés une fois, par la première règle qui les vise, dans l'ordre écrit), les réseaux
+  et volumes qu'au moins un service utilisait (le reste n'aurait pas été créé de toute façon). Une règle
+  qui ne vise rien le dit (« 0 ») : une faute de frappe dans le coffre se lit dans l'artefact.
+- **Un élément déjà dans EA qui devient exclu suit la dérive** : absent de ce que la flow veut, il est
+  marqué manquant, puis retiré après la grâce — jamais supprimé. Il compte dans le ratio de suspension :
+  six exclus sur 116 éléments actifs de `local` (5 %) sont marqués normalement.
+
 ### Jamais de suppression, et un refus est une ligne
 
 `EaClient` n'a aucune méthode de suppression ; `test_ea_discovery.py` lit sa source (aucune méthode
@@ -148,12 +186,13 @@ liens existants) et liste chaque création, rangement, mise à jour et lien qu'u
 - Le worker reçoit `PIPELINES_INVENTORY_URL` (fixée, `https://inventaire.infra.famillelallier.net`),
   `PIPELINES_INVENTORY_TOKEN: ${…:-}` (facultatif : sans lui la pile se déploie, et le registre refuse
   la flow seulement si `PIPELINES_FLOWS` la nomme), `PIPELINES_DISCOVERY_DRY_RUN`,
-  `PIPELINES_DRIFT_GRACE_DAYS`, `PIPELINES_DRIFT_MAX_RATIO`, et un `extra_hosts`
+  `PIPELINES_DRIFT_GRACE_DAYS`, `PIPELINES_DRIFT_MAX_RATIO`, `PIPELINES_DISCOVERY_IGNORE: ${…:-}`
+  (vide : rien n'est exclu), et un `extra_hosts`
   `inventaire.infra.famillelallier.net:192.168.2.10` (le NGINX du laptop, certificat de la CA déjà montée).
 - `scripts/vault-render-env.sh` rend ces quatre réglages depuis `infra/ea` quand le coffre les porte
   (`EA_OPTIONAL`), et `PIPELINES_FLOWS` aussi : la liste des flows servies se choisit dans le coffre,
   sans commit. Absente du coffre, la pile garde son défaut (`rafraichir-references`) : la fusion ne
-  change pas ce que sert la production.
+  change pas ce que sert la production. `PIPELINES_DISCOVERY_IGNORE` aussi, vérifiée au rendu.
 - `PIPELINES_INVENTORY_URL` doit être en `https://` : le jeton est porteur, le client refuse avant de
   l'envoyer.
 - **Correctif au passage** : `portainer-stack.sh` nommait chaque variable de la pile dont la valeur
@@ -173,6 +212,9 @@ liens existants) et liste chaque création, rangement, mise à jour et lien qu'u
 | Une clé « vu le » | Dit la fraîcheur | Une écriture par élément et par nuit, revue relancée | Écartée |
 | Une image par (dépôt, tag) | Le tag sur l'image | Un élément de plus à chaque déploiement, jamais retiré avant la grâce | Écartée : le tag et le digest sont sur le service |
 | Re-ranger tout à chaque passage | Arbre toujours net | Défait le rangement d'une personne chaque nuit | Écartée : seul ce qui est à la racine est rangé |
+| Exclusions par expression régulière | Plus expressive | Une expression écrite à la main exécutée dans le processus ; un glob suffit aux noms Docker | Écartée : `fnmatchcase` |
+| Exclusions en JSON | Une virgule possible dans un motif | Illisible dans OpenBao ; aucun nom Docker ne porte de virgule | Écartée : virgules, comme `PIPELINES_FLOWS` |
+| Ne pas compter les exclus dans le ratio | Une exclusion massive retirerait tout d'un coup | Un ratio qui dépend du réglage d'exclusion ; une faute de frappe qui exclut tout retirerait tout | Écartée : une exclusion massive suspend, et le dit |
 | Ranger à la création seulement | Une écriture de moins | Un arrêt entre création et rangement laisse l'élément à la racine pour toujours | Écartée : convergence |
 
 ## Conséquences
@@ -209,6 +251,15 @@ liens existants) et liste chaque création, rangement, mise à jour et lien qu'u
   redéployer — pas supprimer la clé : `vault-render-env.sh` ne retire pas une ligne que le coffre ne
   porte plus d'un `ea.env` existant, et le Deploy repart de zéro, mais `make app-up` depuis un poste
   garderait l'ancienne valeur.
+- **Une exclusion massive suspend la dérive de son environnement.** Des éléments déjà dans EA qui
+  deviennent exclus sont des manquants comme les autres : s'ils dépassent `PIPELINES_DRIFT_MAX_RATIO`
+  des éléments actifs de l'environnement, rien n'y est marqué (avis `drift_suspended`), nuit après nuit,
+  puisque l'exclusion ne s'en va pas. On élargit alors le ratio le temps d'une grâce (marquer, puis
+  retirer), puis on le remet — deux redéploiements par OpenBao — ou on date les éléments à la main.
+  C'est voulu : une faute de frappe (`service:*`) ne retire pas tout un environnement en deux nuits.
+- **L'image d'un service exclu dérive aussi** quand plus aucun service gardé ne l'exécute
+  (`image:ghcr.io/nicolaslallier/ai-execution`, rangée dans `Homelab / Découvert`) : marquée, puis
+  retirée, sous les mêmes règles que les autres images.
 - Changer la carte (un type) est une migration de données : un élément ne change pas de type par
   l'API.
 - Le premier passage réel crée de l'ordre d'une centaine d'éléments et leurs liens, un événement
