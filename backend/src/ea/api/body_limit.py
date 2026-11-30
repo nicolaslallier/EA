@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from fastapi.security.utils import get_authorization_scheme_param
 
@@ -42,11 +42,37 @@ from ea.domain.errors import (
 from ea.services.exchange_admission import Admission, current_lease
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
     from fastapi import FastAPI
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 #: The multipart envelope around a file: boundaries, headers, form fields.
 BODY_ENVELOPE_MARGIN: Final = 64 * 1024
+
+
+class BodyClock(Protocol):
+    """The time the delays on a body are measured in: what time it is, and a bounded wait.
+
+    Injected so that a test decides when time passes instead of waiting for it on a runner
+    whose speed it does not know; a deployment uses the event loop's (`LoopClock`).
+    """
+
+    def now(self) -> float: ...
+
+    async def within(self, step: Awaitable[Message], timeout: float) -> Message:
+        """The result of `step`, or `TimeoutError` once `timeout` seconds have passed."""
+        ...
+
+
+class LoopClock:
+    """The event loop's monotonic time, and `asyncio.wait_for`."""
+
+    def now(self) -> float:
+        return asyncio.get_running_loop().time()
+
+    async def within(self, step: Awaitable[Message], timeout: float) -> Message:
+        return await asyncio.wait_for(step, timeout=timeout)
 
 
 class LimitingRequestBodies:
@@ -59,9 +85,11 @@ class LimitingRequestBodies:
         admission: Admission | None = None,
         read_timeout: float = 15.0,
         total_timeout: float = 120.0,
+        clock: BodyClock | None = None,
     ) -> None:
         self._read_timeout = read_timeout
         self._total_timeout = total_timeout
+        self._clock = clock or LoopClock()
         self._app = app
         self._suffix = path_suffix
         self._limit = limit
@@ -121,7 +149,7 @@ class LimitingRequestBodies:
         exceeded = False
         timed_out = False
         body_complete = False
-        deadline = asyncio.get_running_loop().time() + self._total_timeout
+        deadline = self._clock.now() + self._total_timeout
 
         async def counting() -> Message:
             nonlocal seen, exceeded, timed_out, body_complete
@@ -129,10 +157,10 @@ class LimitingRequestBodies:
                 return await receive()
             # A place is held while the client sends: a silent or crawling one must not keep
             # it. A delay between two pieces, and one for the whole body.
-            left = deadline - asyncio.get_running_loop().time()
+            left = deadline - self._clock.now()
             try:
-                message = await asyncio.wait_for(
-                    receive(), timeout=max(0.0, min(self._read_timeout, left))
+                message = await self._clock.within(
+                    receive(), max(0.0, min(self._read_timeout, left))
                 )
             except TimeoutError:
                 timed_out = True
