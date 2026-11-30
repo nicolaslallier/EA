@@ -451,23 +451,21 @@ async def test_on_a_real_server_the_api_answers_while_a_client_reads_one_byte_at
         writer.write(b"GET /exchanges/export HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
         await writer.drain()
         got = b""
-        for _ in range(5):  # one byte every 100 ms: a client that takes its time
-            got += await reader.read(1)
-            await asyncio.sleep(0.1)
-        assert exchange._exports.in_flight == 1
+        for _ in range(5):  # one byte at a time, and then nothing more for now
+            got += await asyncio.wait_for(reader.read(1), 5)
+        assert len(got) == 5 and exchange._exports.in_flight == 1
 
+        # The order of events, not a duration: the second request is answered while the slow
+        # client has still taken only its five bytes and the export is still being sent.
         async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as other:
-            started = asyncio.get_running_loop().time()
-            health = await other.get("/health")
-            took = asyncio.get_running_loop().time() - started
+            health = await asyncio.wait_for(other.get("/health"), 5)
 
-        assert health.status_code == 200 and took < 1.0  # served while the slow client reads
-        assert exchange._exports.in_flight == 1  # still sending
+        assert health.status_code == 200  # served while the slow client reads
+        assert exchange._exports.in_flight == 1  # still sending: the slow client is not done
         writer.transport.abort()  # the client leaves
-        for _ in range(100):
-            if exchange._exports.in_flight == 0:
-                break
-            await asyncio.sleep(0.05)
+        deadline = asyncio.get_running_loop().time() + 5
+        while exchange._exports.in_flight and asyncio.get_running_loop().time() < deadline:
+            await asyncio.sleep(0.01)
         assert exchange._exports.in_flight == 0
     finally:
         server.should_exit = True

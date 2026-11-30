@@ -101,6 +101,7 @@ class Wire:
         self.reads = 0
         self._chunks = self._generate()
         self.answer: list[dict[str, Any]] = []
+        self.silent = asyncio.Event()  # set once a stalled client has gone quiet
 
     def _generate(self) -> Any:
         yield HEAD, True
@@ -127,6 +128,7 @@ class Wire:
         item = next(self._chunks, None)
         if item is None or (self.stall and self.sent > 1000):
             if self.stall:
+                self.silent.set()
                 await asyncio.Event().wait()
             return {"type": "http.disconnect"}
         chunk, more = item
@@ -425,7 +427,8 @@ async def test_two_silent_connections_are_cut_with_a_408_and_their_places_given_
     parser.block = False
     silent = [Wire(size=5_000_000, stall=True) for _ in range(2)]
     tasks = [run(app, wire) for wire in silent]
-    await until(lambda: all(wire.sent > 1000 for wire in silent), "both clients to fall silent")
+    # Set inside the `receive` the door is waiting on: the delay is running from here.
+    await asyncio.wait_for(asyncio.gather(*(wire.silent.wait() for wire in silent)), 5)
     assert app.state.import_admission.in_flight == 2  # both hold a place while they stall
 
     clock.advance(0.14)  # silent, but not yet for long enough
@@ -454,7 +457,7 @@ async def test_the_408_is_the_typed_envelope_on_the_event_loops_own_clock(
     )
     wire = Wire(size=5_000_000, stall=True)
 
-    await run(app, wire)
+    await asyncio.wait_for(run(app, wire), 5)  # a safety net: a delay that never runs fails
 
     assert wire.status == 408
     body = next(m["body"] for m in wire.answer if m["type"] == "http.response.body")
