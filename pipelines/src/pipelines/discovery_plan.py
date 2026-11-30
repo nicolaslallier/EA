@@ -101,6 +101,8 @@ class Known:
     element_type: str
     name: str
     properties: Mapping[str, str]
+    #: None: at the root — never filed, whatever stopped the night that created it.
+    package_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +136,16 @@ class Update:
 
 
 @dataclass(frozen=True)
+class File:
+    """An element of this flow at the root, to be filed where it belongs."""
+
+    element_id: str
+    key: str
+    name: str
+    package: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Link:
     source_key: str
     target_key: str
@@ -157,6 +169,7 @@ class Plan:
     updates: tuple[Update, ...]
     links: tuple[Link, ...]
     notices: tuple[Notice, ...]
+    files: tuple[File, ...] = ()
 
 
 def environment_package(name: str) -> tuple[str, ...]:
@@ -193,6 +206,16 @@ def plan(inventory: Inventory, known: Sequence[Known], today: date, policy: Drif
                 bool(inventory.environments) and len(reachable) == len(listed) and not vanished
             )
             label = "images"
+            if vanished and any(
+                m.properties[KEY] not in desired and RETIRED_ON not in m.properties for m in members
+            ):
+                notices.append(
+                    Notice(
+                        label,
+                        "drift_suspended",
+                        "an environment known to EA is gone from the inventory: no image marked",
+                    )
+                )
         else:
             env_id = int(scope)
             if env_id not in listed:
@@ -227,6 +250,11 @@ def plan(inventory: Inventory, known: Sequence[Known], today: date, policy: Drif
                 updates.append(update)
 
     present = set(desired)
+    files = tuple(
+        File(element.id, key, element.name, package)
+        for key, element in sorted(by_key.items())
+        if element.package_id is None and (package := _package_of(element)) is not None
+    )
     return Plan(
         creates=creates,
         updates=tuple(updates),
@@ -237,7 +265,16 @@ def plan(inventory: Inventory, known: Sequence[Known], today: date, policy: Drif
             )
         ),
         notices=tuple(notices),
+        files=files,
     )
+
+
+def _package_of(element: Known) -> tuple[str, ...] | None:
+    """Where an element of this flow belongs: its environment's package, or the images'."""
+    if element.properties.get(KIND) == "image":
+        return IMAGES_PACKAGE
+    environment = element.properties.get(ENVIRONMENT)
+    return environment_package(environment) if environment else None
 
 
 def _known_by_key(known: Iterable[Known]) -> dict[str, Known]:

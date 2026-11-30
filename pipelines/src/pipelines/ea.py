@@ -77,6 +77,7 @@ class Found:
     element_type: str
     name: str
     properties: dict[str, str]
+    package_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -424,6 +425,7 @@ def _found(item: Mapping[str, Any]) -> Found:
         str(item["element_type"]),
         str(item["name"]),
         {str(k): str(v) for k, v in item["properties"].items()},
+        None if item.get("package_id") is None else UUID(str(item["package_id"])),
     )
 
 

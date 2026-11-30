@@ -91,4 +91,11 @@ render() { # <chemin> <obligatoires> <facultatives>
 
 render infra/env "$ENV_REQUIRED" "$ENV_OPTIONAL"
 render infra/ea "$EA_REQUIRED" "$EA_OPTIONAL"
+# Une liste de flows vide ou mal écrite arrêterait le worker au démarrage, après
+# le Deploy : on l'arrête ici, en la nommant, et rien n'est écrit.
+if grep -q '^PIPELINES_FLOWS=' "$tmp"; then
+  flows="$(grep '^PIPELINES_FLOWS=' "$tmp" | tail -n 1)"; flows="${flows#PIPELINES_FLOWS=}"
+  [[ "$flows" =~ ^[a-z0-9-]+(,[a-z0-9-]+)*$ ]] \
+    || die "PIPELINES_FLOWS vide ou mal écrite (noms en minuscules séparés par des virgules)."
+fi
 cat "$tmp" > "$OUT"

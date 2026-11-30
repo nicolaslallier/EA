@@ -491,7 +491,9 @@ a row, **never an adoption**. The map is `node` (environment), `grouping` (stack
 (compose service, never a container), `artifact` (image, one per repository whatever the host, filed
 in `Homelab / Découvert`; named volume, anonymous ones skipped), `communication_network` with `cidr` and
 `vrf=docker:<environment>` and no container address; everything else goes in
-`Homelab / Découvert / <environment>`, at creation only — filed even when a later create fails. **Only
+`Homelab / Découvert / <environment>` — filed whenever it is at the root (`package_id` null), so a
+night stopped between a create and its filing converges the next; what a person moved has a package and
+is not touched, and one filing that fails is an `error` row while the others go on. **Only
 what a service uses is modelled**: no node without a service, no stack, network or volume no service
 uses, so the plan makes no orphan; one no longer used drifts like the rest. Each link carries an order of preference and
 the flow takes the first `GET /metamodel/relationships` permits — no rule restated. The flow compares
@@ -500,10 +502,10 @@ that could (`test_ea_discovery.py` reads its source). Drift is two steps: absent
 environment, `discovery_missing_since`; still absent `PIPELINES_DRIFT_GRACE_DAYS` later, `valid_until`
 (the day it went missing) and `discovery_retired_on`; back, the marks go — `valid_until` only if the
 flow set it, and a `valid_until` a person wrote is never overwritten. An `unreachable` environment, one
-no longer listed, or a scope missing more than `PIPELINES_DRIFT_MAX_RATIO` at once marks nothing and
-says so; links are never removed. `dry_run` is true by default; the scheduled run takes
+no longer listed (which also freezes the images: `drift_suspended`), or a scope missing more than
+`PIPELINES_DRIFT_MAX_RATIO` at once marks nothing and says so; a stopped stack drifts like a removed one; links are never removed. `dry_run` is true by default; the scheduled run takes
 `PIPELINES_DISCOVERY_DRY_RUN` (default `true`, rendered from OpenBao `infra/ea` like
-`PIPELINES_FLOWS`), so the first production run is read as an artifact before any write. The read-merge-write of
+`PIPELINES_FLOWS`, which the render refuses empty or malformed), so the first production run is read as an artifact before any write. The read-merge-write of
 `properties` loses a person's edit made between the read and the write: accepted, a merge `PATCH` in
 the API would close it.
 
