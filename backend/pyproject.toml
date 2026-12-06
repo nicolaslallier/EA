@@ -12,7 +12,7 @@ dependencies = [
     "fastapi>=0.165.0",
     # The embedding service is reached over HTTP, and it is the only outbound
     # call this process makes — see docs/adr/0019.
-    "httpx>=0.27",
+    "httpx>=0.29.0",
     "markdown-it-py>=4.3.0",
     "mcp>=2.3.0",
     # Files in the Infra's MinIO — see docs/adr/0036. Same SDK as pipelines/.
@@ -42,7 +42,7 @@ dependencies = [
 dev = [
     "bandit[toml]>=1.9.4",
     # XSD validation of the export, in tests only — docs/adr/0051.
-    "lxml>=5.3",
+    "lxml>=6.2.1",
     "mypy>=2.4.1",
     "pip-audit>=2.9",
     "pytest>=9.2.0",
